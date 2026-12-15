@@ -1,0 +1,37 @@
+name: Schools campus-services policy tests
+on:
+  push:
+    paths: ['supabase/migrations/**','supabase/tests/campus-services.sql','.github/workflows/schools-campus-services.yml']
+  pull_request:
+    paths: ['supabase/migrations/**','supabase/tests/campus-services.sql','.github/workflows/schools-campus-services.yml']
+permissions:
+  contents: read
+jobs:
+  policies:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: disposable-ci
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Apply foundation and campus-services, then run policy tests
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create schema auth;
+          create table auth.users(id uuid primary key);
+          create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+          grant usage on schema auth to anon,authenticated;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216000020_schools_campus_services.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/campus-services.sql
