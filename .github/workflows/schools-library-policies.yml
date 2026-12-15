@@ -1,0 +1,37 @@
+name: Schools library policies
+on:
+  push:
+    branches: [schools-library-ops]
+  pull_request:
+    paths: ['supabase/migrations/*schools_library.sql','supabase/tests/library.sql']
+jobs:
+  library:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 2s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: test-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create schema auth;
+          create table auth.users(id uuid primary key);
+          create function auth.uid() returns uuid language sql stable as $$
+          select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+          $$;
+          grant usage on schema auth to anon,authenticated;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215233100_schools_library.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/library.sql
