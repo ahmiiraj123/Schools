@@ -16,7 +16,7 @@ function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
  requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();
- if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';
+ if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';$('gate').hidden=false;clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
 class ApiError extends Error{constructor(status,code){super('Request failed');this.status=status;this.code=code}}
@@ -88,6 +88,7 @@ async function startSession(session,attempt){
  const user=await api('/auth/v1/user');
  if(attempt!==requestEpoch)return;
  state.account=user;
+ $('set-authenticator').hidden=(user.factors??[]).some(f=>f.factor_type==='totp'&&f.status==='verified');
  const [schools,members,platform]=await Promise.all([
  records('schools','id,name,slug',{school:null,limit:100,order:'name.asc'}),
  records('school_memberships','school_id,role,active',{school:null,filters:{active:'true',user_id:user.id},limit:300}),
@@ -213,7 +214,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  case 'Platform schools':return form('createSchool','Create school',field('School name','text','name','required maxlength="100"')+field('School slug','text','slug','required maxlength="63" pattern="[a-z0-9][a-z0-9-]+"')+field('Owner account UUID','text','user','required maxlength="36"')+field('First branch','text','branch','required maxlength="100"'),'Create school')+
  (rows.length?table(['School','Identifier','Status','Change status'],rows.map(r=>[text(r.name),text(r.slug),status(r.status),'<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',option('pending','Pending')+option('active','Active')+option('suspended','Suspended'))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'));
  case 'Classes':return (editable&&branches.length?form('class','Add class',branchesPicker()+field('Class name','text','name','required maxlength="100"')+field('Academic year','text','year','required maxlength="35"'),'Add class'):'')+
- (rows.length?table(['Class','Branch','Academic year'],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.academic_year)])):empty('No accessible class groups yet.'));
+ (rows.length?table(['Class','Branch','Academic year',...(editable?['Teacher links']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="record-links" class="card" hidden></section>';
  case 'Admissions':return (editable&&branches.length?form('admission','New application',branchesPicker()+field('Applicant name','text','name','required maxlength="100"')+select('Stage','stage',option('enquiry','Enquiry')+option('applied','Applied')),'Create application'):'')+
  (rows.length?table(['Applicant','Branch','Stage','Actions'],rows.map(r=>{
  const next={enquiry:['applied','rejected'],applied:['interview','approved','rejected'],interview:['approved','rejected'],approved:['rejected']}[r.stage]??[];
@@ -223,7 +224,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  return [text(r.applicant_name),text(lookup(branches,r.branch_id)),status(r.stage),controls||'—'];
  })):empty('No accessible applications yet.'));
  case 'Students':return (editable&&classes.length?form('enrol','Enrol student',field('Student number','text','number','required maxlength="30"')+field('Display name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
- (rows.length?table(['Student number','Student','Class'],rows.map(r=>[text(r.student_number),text(r.display_name),text(lookup(classes,r.class_id))])):empty('No accessible students yet.'));
+ (rows.length?table(['Student number','Student','Class',...(editable?['Account links']:[])],rows.map(r=>[text(r.student_number),text(r.display_name),text(lookup(classes,r.class_id)),...(editable?['<button type="button" class="quiet" data-link-kind="guardian" data-link-id="'+text(r.id)+'">Guardian / student links</button>']:[])])):empty('No accessible students yet.'))+'<section id="record-links" class="card" hidden></section>';
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
  (rows.length?table(['Student','Class','Recorded status',...(editable?['Update']:[])],rows.map(r=>[text(r.display_name),text(lookup(classes,r.class_id)),current.has(r.id)?status(current.get(r.id)):'Not recorded',...(editable?['<form class="row" data-form="attendance"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('Status','status',['present','late','absent','excused'].map(v=>option(v,short(v)).replace(' value="'+v+'"', ' value="'+v+'"'+(current.get(r.id)===v?' selected':''))).join(''))+'<button type="submit" class="quiet">Save</button><div role="status"></div></form>']:[])])):empty('No accessible students for the attendance register.'));}
  case 'Timetable':return (editable&&classes.length&&subjects.length?form('lesson','Schedule lesson',classPicker()+subjectPicker()+field('Teacher account UUID','text','teacher','required maxlength="36"')+field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"'),'Schedule lesson'):'')+
@@ -264,9 +265,9 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access']};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students};
  if(!guards[key]?.())return;
- button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null;
+ button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null;
  try {
  switch(key){
  case 'createSchool':if(!uuid(a.user))throw new ApiError(400);await rpc('schools_create_school',{p_name:a.name.trim(),p_slug:a.slug.trim(),p_owner_user_id:a.user,p_branch_name:a.branch.trim()});break;
@@ -281,6 +282,7 @@ async function submitRecord(formEl){
  case 'attendance':await rpc('schools_set_attendance',{...schoolKey,p_student_id:a.id,p_day:state.date,p_status:a.status});break;
  case 'membership':if(!uuid(a.user))throw new ApiError(400);
  await rpc('schools_upsert_membership',{...schoolKey,p_user_id:a.user,p_role:a.role,p_active:a.active==='true'});break;
+ case 'teacherLink':case 'guardianLink':case 'studentLink':{if(!uuid(a.user)||!uuid(a.target))throw new ApiError(400);if(key==='guardianLink'&&a.active==='true'&&a.verified!=='yes')throw new ApiError(400);const fn={teacherLink:'schools_set_teacher_assignment',guardianLink:'schools_set_guardian_link',studentLink:'schools_set_student_account'}[key];await rpc(fn,{...schoolKey,[key==='teacherLink'?'p_class_id':'p_student_id']:a.target,p_user_id:a.user,p_active:a.active==='true'});linkTarget=[key==='teacherLink'?'teacher':'guardian',a.target];break;}
  case 'subject':await payload('school_subjects',{...scope,name:a.name.trim()});break;
  case 'lesson':if(!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
  await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:datetime(a.start),ends_at:datetime(a.end),room:a.room.trim().toLowerCase()});break;
@@ -305,7 +307,7 @@ async function submitRecord(formEl){
  else await payload('school_branch_preferences',{...scope,branch_id:a.id,...details});break;}
  default:return;
  }
- if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);}
+ if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);}
  }catch(error){if(still(ver)){if(error.status===401){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
  finally{button.disabled=false;}
 }
@@ -349,8 +351,67 @@ document.addEventListener('click',e=>{
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
  if(b.hasAttribute('data-refresh')){void openPage(state.screen);return}
  if(b.dataset.page){state.page[state.screen]=Math.max(0,(state.page[state.screen]??0)+Number(b.dataset.page));void openPage(state.screen);return}
+ if(b.dataset.linkKind&&b.dataset.linkId)void recordLinks(b.dataset.linkKind,b.dataset.linkId);
  if(b.dataset.results)void details('results',b.dataset.results);
  if(b.dataset.receipts)void details('receipts',b.dataset.receipts);
 });
 screen.addEventListener('submit',e=>{const formEl=e.target.closest('form[data-form]');if(formEl){e.preventDefault();void submitRecord(formEl)}});
 if(!host){$('login').querySelector('button[type=submit]').disabled=true;authMessage('The secure workspace is not configured. You can still use the fictional design preview.')}
+
+async function recordLinks(kind,id){
+ const ver=controller(),panel=$('record-links');
+ if(!panel||!['teacher','guardian'].includes(kind)||!(kind==='teacher'?can.Classes():can.Students()))return;
+ const row=state.cache.list.find(r=>r.id===id);if(!row)return;
+ const latest=Symbol();panel._links=latest;panel.hidden=false;panel.textContent='Loading account links…';
+ const teacher=kind==='teacher', hidden='<input type="hidden" name="target" value="'+escapeText(id)+'">';
+ try{const links=await rpc(teacher?'schools_class_teacher_links':'schools_student_guardian_links',{p_school_id:state.school.id,[teacher?'p_class_id':'p_student_id']:id});
+ if(!still(ver)||panel._links!==latest)return;
+ let content='<h2>'+escapeText(teacher?'Teacher links: '+row.name:'Account links: '+row.display_name)+'</h2>';
+ if(links?.length){content+=table([teacher?'Teacher account':'Guardian account','Membership',...(!teacher?['Verified']:[])],links.map(x=>[escapeText(x.user_id),status(x.membership_active?'active':'inactive'),...(!teacher?[escapeText(displayDate(x.verified_at))]:[])]));}
+ else content+=empty('No linked accounts yet.');
+ content+='<p class="muted">Each account must already have the correct role in this school.</p>';
+ content+=form(teacher?'teacherLink':'guardianLink',teacher?'Assign or detach teacher':'Link or detach a verified guardian',hidden+field('Existing school account UUID','text','user','required maxlength="36"')+select('Link status','active',option('true','Link')+option('false','Detach'))+(!teacher?'<label><input style="width:auto;min-height:auto" type="checkbox" name="verified" value="yes"> I verified the guardian’s relationship and access rights before linking.</label>':''),'Save link');
+ if(!teacher){content+='<p class="muted">Student login link: '+escapeText(row.user_id||'Not linked')+'</p>'+form('studentLink','Link or detach the student login',hidden+field('Existing student account UUID','text','user','required maxlength="36" value="'+escapeText(row.user_id??'')+'"')+select('Link status','active',option('true','Link')+option('false','Detach')),'Save student login link')}
+ panel.innerHTML=content;panel.scrollIntoView({block:'nearest'});
+ }catch(error){if(still(ver)&&panel._links===latest)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(error))+'</div>'}
+}
+
+let setupFactor=null, setupRun=0;
+function hideSetup(){
+ setupRun++;const factor=setupFactor,token=state.token;setupFactor=null;
+ $('setup-secret').textContent='';$('setup-secret').hidden=true;
+ $('mfa-setup-form').hidden=true;$('setup-code').value='';$('setup-status').textContent='';
+ if(factor&&token)void api('/auth/v1/factors/'+encodeURIComponent(factor),{method:'DELETE',token}).catch(()=>{});
+}
+$('mfa-setup').addEventListener('close',hideSetup);
+$('setup-cancel').addEventListener('click',()=>$('mfa-setup').close());
+$('set-authenticator').addEventListener('click',async ()=>{
+ if(!state.token||$('set-authenticator').hidden||$('mfa-setup').open)return;
+ const run=++setupRun, token=state.token;
+ $('mfa-setup').showModal();$('setup-status').textContent='Creating a private setup key…';
+ try{
+ const setup=await api('/auth/v1/factors',{method:'POST',token,body:{friendly_name:'Schools '+new Date().toISOString().slice(0,16),factor_type:'totp',issuer:'Schools'}});
+ if(run!==setupRun||!$('mfa-setup').open){if(setup?.id)void api('/auth/v1/factors/'+encodeURIComponent(setup.id),{method:'DELETE',token}).catch(()=>{});return}
+ if(typeof setup?.totp?.secret!=='string'||!setup?.id)throw Error();
+ setupFactor=setup.id;
+ $('setup-secret').textContent=setup.totp.secret;$('setup-secret').hidden=false;
+ $('mfa-setup-form').hidden=false;$('setup-status').textContent='Enter the current code after adding the setup key.';
+ }catch(error){if(run===setupRun)$('setup-status').textContent=nameError(error)}
+});
+$('mfa-setup-form').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const submit=e.target.querySelector('button[type=submit]');
+ if(!setupFactor||!state.token||submit.disabled)return;
+ const run=setupRun, token=state.token, factor=encodeURIComponent(setupFactor);
+ submit.disabled=true;$('setup-status').textContent='Checking the code…';
+ try{
+ const challenge=await api('/auth/v1/factors/'+factor+'/challenge',{method:'POST',token,body:{}});
+ if(run!==setupRun)return;
+ if(!challenge?.id)throw Error();
+ const result=await api('/auth/v1/factors/'+factor+'/verify',{method:'POST',token,body:{challenge_id:challenge.id,code:$('setup-code').value.trim()}});
+ if(run!==setupRun)return;
+ if(typeof result?.access_token!=='string')throw Error();
+ setupFactor=null;$('set-authenticator').hidden=true;$('mfa-setup').close();await startSession(result,++requestEpoch);
+ }catch(error){if(run===setupRun)$('setup-status').textContent='The code wasn’t accepted. Try an up-to-date code.';}
+ finally{submit.disabled=false;$('setup-code').value='';}
+});
