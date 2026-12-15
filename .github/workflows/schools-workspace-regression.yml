@@ -1,0 +1,36 @@
+name: Schools workspace regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.html'
+      - '**.js'
+      - '**.mjs'
+      - 'manifest.webmanifest'
+      - 'icons/**'
+      - '.github/workflows/schools-workspace-regression.yml'
+  pull_request:
+    paths:
+      - '**.html'
+      - '**.js'
+      - '**.mjs'
+      - 'manifest.webmanifest'
+      - 'icons/**'
+      - '.github/workflows/schools-workspace-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: schools-workspace-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node tests/workspace-auth.mjs
+      - run: node tests/account-recovery.mjs
+      - run: node tests/pwa-safety.test.mjs
