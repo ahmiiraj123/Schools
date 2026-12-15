@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 const app=readFileSync(new URL('../workspace.js',import.meta.url),'utf8');
 const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,
   addEventListener(n,f){this.events[n]=f},setAttribute(){},focus(){},reset(){},
-  replaceChildren(){this.innerHTML=''},showModal(){this.open=true},close(){this.open=false;this.events.close?.({})},
+  replaceChildren(){this.innerHTML=''},showModal(){this.open=true},close(){this.open=false;this.events.close?.({})},append(){},style:{},
   querySelector(s){return (this.lookup??={})[s]??=el()},classList:{toggle(){},contains(){return false}},
   scrollIntoView(){},
 });
-const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementById:$};
+const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementById:$,createElement:()=>el()};
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false;
+let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
@@ -22,9 +22,18 @@ const fetch=async (url,options)=>{
   if(path.endsWith('/factors')&&options.method==='POST')return jsonResponse(200,{id:'setup',totp:{secret:'TEMP_FIXTURE'}});
   if(path.startsWith('/rest/v1/schools?'))return jsonResponse(200,memberships?[{id:'tenant-a',name:'Authorised school'},{id:'tenant-b',name:'Extra school'}]:[]);
   if(path.includes('school_memberships?'))return jsonResponse(200,memberships?[{school_id:'tenant-a',role,active:true}]:[]);
-  if(path.includes('schools_platform_schools'))return jsonResponse(403,{code:'42501'});
+  if(path.includes('schools_platform_schools'))return isPlatform?jsonResponse(200,[{id:'tenant-a',name:'Platform fixture',slug:'fixture',status:'active'}]):jsonResponse(403,{code:'42501'});
   if(expire)return jsonResponse(401,{code:'mock'});
-  if(path.includes('school_students'))return jsonResponse(200,[{id:'student',display_name:'Fictional student',student_number:'ST-1',class_id:'one'}]);
+  if(path.includes('school_assignments'))return jsonResponse(200,[{id:'assignment',class_id:'one',title:'Fictional activity',published:true,due_at:'2099-01-02T14:00:00Z'}]);
+  if(path.includes('school_assignment_submissions')){
+    if(options.method==='POST')hasResponse=true;
+    return jsonResponse(200,hasResponse?[{student_id:'00000000-0000-4000-8000-000000000001',response:'<Sample student response>'}]:[]);
+  }
+  if(path.includes('school_assignment_feedback')){
+    if(options.method==='POST')hasFeedback=true;
+    return jsonResponse(200,hasFeedback?[{student_id:'00000000-0000-4000-8000-000000000001',feedback:'<Private teacher note>'}]:[]);
+  }
+  if(path.includes('school_students'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000001',user_id:'account',display_name:'Fictional student',student_number:'ST-1',class_id:'one'}]);
   if(path.includes('schools_directory_choices'))return jsonResponse(200,emptyDirectory?[]:[{id:'student',display_name:'Fictional student'}]);
   if(path.includes('school_library_titles'))return jsonResponse(200,[{id:'title',title:'Fictional book',author:'Sample',archived:false}]);
   if(path.includes('school_library_copies'))return jsonResponse(200,[{id:'copy',title_id:'title',barcode:'BOOK-1',status:'available'}]);
@@ -34,9 +43,11 @@ const fetch=async (url,options)=>{
   if(path.includes('school_branches'))return jsonResponse(200,[{id:'first',name:'Main branch'}]);
   return jsonResponse(200,[]);
 };
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData',
-  app+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails};'
-)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}});
+let membershipMount;
+const mountPlanMock=async()=>({mountMembershipPlans:async (el,options)=>{membershipMount=options}});
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock',
+  app.replace("import('./school-memberships.mjs')","mountPlanMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant};'
+)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}})};
 await signin();
 await ctx.openPage('Attendance');
@@ -65,6 +76,20 @@ emptyDirectory=true;await ctx.openPage('Fees & finance');assert.match($('screen'
 ctx.resetSession();role='student';await signin();await ctx.openPage('Attendance');
 assert.doesNotMatch($('screen').innerHTML,/data-form="attendance"/);
 await ctx.openPage('Library');await ctx.libraryDetails('title');assert.doesNotMatch($('circulation').innerHTML,/Check out a copy/);let previous=requests.length;await ctx.submitRecord(form);assert.equal(requests.length,previous);
+await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');
+assert.match($('homework-details').innerHTML,/Submit your response/);
+const homework=el();homework.dataset={form:'homeworkResponse'};homework.data={assignment:'assignment',student:'00000000-0000-4000-8000-000000000001',answer:'<Sample student response>'};
+await ctx.submitRecord(homework);await ctx.homeworkDetails('assignment');
+assert.match($('homework-details').innerHTML,/&lt;Sample student response&gt;/);assert.doesNotMatch($('homework-details').innerHTML,/Submit your response/);
+ctx.resetSession();role='teacher';await signin();await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');assert.match($('homework-details').innerHTML,/Give private feedback/);
+homework.dataset.form='homeworkFeedback';homework.data.answer='<Private teacher note>';await ctx.submitRecord(homework);await ctx.homeworkDetails('assignment');
+assert.match($('homework-details').innerHTML,/&lt;Private teacher note&gt;/);assert.doesNotMatch($('homework-details').innerHTML,/Give private feedback/);
+ctx.resetSession();role='parent';await signin();await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');assert.match($('homework-details').innerHTML,/Private feedback/);assert.doesNotMatch($('homework-details').innerHTML,/Give private feedback|Submit your response/);
+assert(!($('nav').innerHTML.includes('School membership')));
+ctx.resetSession();role='owner';await signin();await ctx.openPage('School membership');assert.equal(membershipMount.schoolId,'tenant-a');assert.equal(membershipMount.platform,false);
+const oldMount=membershipMount;await ctx.openPage('Attendance');await assert.rejects(async()=>oldMount.rpc('schools_current_plan',{p_school_id:'tenant-a'}));
+ctx.resetSession();isPlatform=true;await signin();ctx.switchTenant('_platform');await ctx.openPage('Membership plans');
+assert.equal(membershipMount.platform,true);assert.equal(membershipMount.schoolId,null);isPlatform=false;
 ctx.resetSession();memberships=false;await signin();assert.match($('screen').innerHTML,/No school access yet/);
 ctx.resetSession();memberships=true;role='owner';useMfa=true;await signin();
 assert($('mfa').open);assert.equal(ctx.state.token,'');
