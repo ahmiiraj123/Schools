@@ -1,0 +1,7 @@
+# Nurse follow-up scheduling — disabled by default
+
+This is an operational date-and-closure register, not a clinical, medical or safeguarding record system. No diagnoses, free text, files, external alerts, emergency assignment, escalation or patient advice. It is not ready for real student welfare information.
+
+Installing the migration does not enroll any school. No school administrator, platform user or nurse can enroll a school or assign students from the app. Before enabling this module for any real school, the authorized operator must validate each school's governance process, school safeguarding/service boundary, lawful access and retention policy, insurance/incident response, and how assignments and access are reviewed. There is no automatic renewal. No hard-coded school has been approved. Do not manually enroll any tenant on the basis of this implementation alone.
+
+Even when a school is actively enrolled, only an active school nurse assigned to the particular student can view or create a follow-up. The nurse can only see their own follow-ups, which become inaccessible after the assignment/enrollment expires or role is removed. This version deliberately does not transfer cases to another nurse. Follow-ups retain creation and closure attribution; the app cannot delete or edit historical records. Do not deploy real use until a retention and deletion strategy and an explicit operational handover plan have been approved.
