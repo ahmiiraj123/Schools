@@ -11,7 +11,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementB
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let role='owner', memberships=true, expire=false, useMfa=false;
+let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
@@ -25,6 +25,7 @@ const fetch=async (url,options)=>{
   if(path.includes('schools_platform_schools'))return jsonResponse(403,{code:'42501'});
   if(expire)return jsonResponse(401,{code:'mock'});
   if(path.includes('school_students'))return jsonResponse(200,[{id:'student',display_name:'Fictional student',student_number:'ST-1',class_id:'one'}]);
+  if(path.includes('schools_directory_choices'))return jsonResponse(200,emptyDirectory?[]:[{id:'student',display_name:'Fictional student'}]);
   if(path.includes('school_library_titles'))return jsonResponse(200,[{id:'title',title:'Fictional book',author:'Sample',archived:false}]);
   if(path.includes('school_library_copies'))return jsonResponse(200,[{id:'copy',title_id:'title',barcode:'BOOK-1',status:'available'}]);
   if(path.includes('school_transport_routes'))return jsonResponse(200,[{id:'route',name:'Demo route',vehicle_label:'School minibus',capacity:12}]);
@@ -54,6 +55,13 @@ await ctx.openPage('Transport');await ctx.routeDetails('route');
 assert.match($('route-detail').innerHTML,/First stop/);assert.match($('route-detail').innerHTML,/Allocate a student/);
 const routeRequest=requests.find(r=>r.path.includes('school_transport_routes'));
 assert.match(decodeURIComponent(routeRequest.path),/select=id,name,vehicle_label,capacity,driver_user_id/);
+assert(requests.some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='library'));
+assert(requests.some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='transport'));
+ctx.resetSession();role='accountant';await signin();let financeStart=requests.length;await ctx.openPage('Fees & finance');
+assert.match($('screen').innerHTML,/Issue invoice/);
+assert(requests.slice(financeStart).some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='finance'));
+assert(!requests.slice(financeStart).some(r=>r.path.includes('/school_students?')));
+emptyDirectory=true;await ctx.openPage('Fees & finance');assert.match($('screen').innerHTML,/No eligible students/);assert.doesNotMatch($('screen').innerHTML,/Issue invoice/);emptyDirectory=false;
 ctx.resetSession();role='student';await signin();await ctx.openPage('Attendance');
 assert.doesNotMatch($('screen').innerHTML,/data-form="attendance"/);
 await ctx.openPage('Library');await ctx.libraryDetails('title');assert.doesNotMatch($('circulation').innerHTML,/Check out a copy/);let previous=requests.length;await ctx.submitRecord(form);assert.equal(requests.length,previous);
