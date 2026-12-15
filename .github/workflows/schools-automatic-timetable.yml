@@ -1,0 +1,36 @@
+name: Schools automatic timetable policies
+on:
+  push:
+    branches: ['schools-automatic-timetable']
+  workflow_dispatch:
+jobs:
+  academic-policies:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Test academic policies in disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create schema auth;
+          create schema extensions;
+          create table auth.users(id uuid primary key);
+          create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$;
+          grant usage on schema auth to authenticated, anon;
+          SQL
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql -f supabase/migrations/20261215232600_schools_academic_operations.sql -f supabase/migrations/20261216000200_schools_automatic_timetable.sql -f supabase/tests/automatic_timetable.sql
