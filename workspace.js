@@ -641,6 +641,7 @@ async function mountFamily(pane,{api,rpc,schoolId,roles,userId}){
  const wrap=(kind,label,body,action)=>'<form data-family="'+kind+'" class="form-grid"><h3 class="span">'+label+'</h3>'+body+'<button class="action" type="submit">'+action+'</button><div class="span muted" role="status"></div></form>';
  const mark=(kind,label,data)=>'<form data-family="'+kind+'" class="row">'+Object.entries(data).map(([k,v])=>hiddenField(k,v)).join('')+'<button class="quiet" type="submit">'+label+'</button><span class="muted" role="status"></span></form>';
  const viewMeeting=parent||teacher||staff;
+ let teacherChoices=null;
  const priorStatus=document.createElement('div');priorStatus.setAttribute('role','status');
  const content=document.createElement('div');content.className='stack';pane.replaceChildren(priorStatus,content);
  async function load(message=''){
@@ -657,12 +658,42 @@ async function mountFamily(pane,{api,rpc,schoolId,roles,userId}){
    return [text(kids.get(r.student_id)??'Linked student'),text(displayDate(r.starts_at)),status(r.status),(canRespond?mark('meetingDecision','Confirm',{id:r.id,accept:'true'})+mark('meetingDecision','Decline',{id:r.id,accept:'false'}):'')+(canCancel?mark('meetingCancel','Cancel appointment',{id:r.id}):'')||'—'];
   };
   content.innerHTML=(viewMeeting?'<section class="card"><h2>Parent–teacher meetings</h2><p class="muted">Requests are not confirmed until school staff approve them. Choose a 30-minute slot.</p>'+
-  (parent?(children.length?wrap('meetingRequest','Request a meeting',select('Linked student','student',collection(children,'display_name'))+field('Teacher account UUID supplied by your school','text','teacher','required maxlength="36"')+field('Start time (your local time)','datetime-local','start','required step="1800"'),'Request meeting'):empty('No verified linked student is available for a new request.')):'')+
+  (parent?(children.length?wrap('meetingRequest','Request a meeting',select('Linked student','student',collection(children,'display_name'))+select('Teacher','teacher',option('','Select a linked student first'))+'<span class="span muted" data-teacher-status role="status"></span><button class="quiet" type="button" data-teacher-retry hidden>Retry teacher lookup</button>'+field('Start time (your local time)','datetime-local','start','required step="1800"'),'Request meeting'):empty('No verified linked student is available for a new request.')):'')+
   (appointments.length?table(['Student','Start','Status','Actions'],appointments.map(renderMeeting)):empty('No accessible meeting requests.'))+'</section>':'')+
   '<section class="card"><h2>Support &amp; feedback</h2><p class="muted">Use a brief subject. Do not put medical, safeguarding or payment details here.</p>'+
   wrap('ticketOpen','Open a ticket',field('Subject','text','subject','required maxlength="150"')+select('Category','category',option('support','Support')+option('feedback','Feedback')),'Open ticket')+
   (tickets.length?table(['Subject','Category','Opened','Status','Action'],tickets.map(t=>[text(t.subject),status(t.category),text(displayDate(t.created_at)),status(t.status),staff&&t.status==='open'?mark('ticketResolve','Resolve ticket',{id:t.id}):'—'])):empty('No accessible support tickets.'))+'</section>';
   priorStatus.textContent=message;
+  teacherChoices=null;
+  const request=content.querySelector('form[data-family=meetingRequest]');
+  if(request){
+   const student=request.querySelector('[name=student]'), teacherSelect=request.querySelector('[name=teacher]');
+   const feedback=request.querySelector('[data-teacher-status]'), retry=request.querySelector('[data-teacher-retry]'), submit=request.querySelector('button[type=submit]');
+   let lookup=0;
+   const update=async()=>{
+    const version=++lookup, selected=student.value;
+    teacherChoices=null;
+    submit.disabled=true;teacherSelect.disabled=true;teacherSelect.innerHTML=option('','Select a linked student first');
+    feedback.textContent='';retry.hidden=true;
+    if(!selected||!kids.has(selected))return;
+    teacherSelect.innerHTML=option('','Loading assigned teachers…');feedback.textContent='Loading assigned teachers…';
+    try{
+     const rows=await rpc('schools_family_teacher_options',{p_school_id:schoolId,p_student_id:selected});
+     if(version!==lookup||!request.isConnected||student.value!==selected)return;
+     if(!Array.isArray(rows))throw Error('Invalid teacher response');
+     const usable=rows.filter(t=>uuid(t.user_id)&&typeof t.display_name==='string'&&t.display_name.trim());
+     if(!usable.length){teacherSelect.innerHTML=option('','No assigned teachers');feedback.textContent='No active assigned teachers are available for this student. Contact the school office if you need a meeting.';return}
+     teacherSelect.innerHTML=option('','Choose an assigned teacher')+usable.map(t=>option(t.user_id,t.display_name)).join('');
+     teacherChoices={student:selected,ids:new Set(usable.map(t=>t.user_id)),form:request};
+     teacherSelect.disabled=false;submit.disabled=false;feedback.textContent=usable.length===1?'One teacher is available.':usable.length+' teachers are available.';
+    }catch(error){
+     if(version!==lookup||!request.isConnected||student.value!==selected)return;
+     teacherSelect.innerHTML=option('','Teacher lookup unavailable');
+     feedback.textContent='Could not load assigned teachers. Retry or choose a different linked student.';retry.hidden=false;
+    }
+   };
+   student.addEventListener('change',update);retry.addEventListener('click',update);void update();
+  }
  }
  pane.addEventListener('submit',async e=>{
   const f=e.target.closest('form[data-family]');if(!f)return;e.preventDefault();
@@ -672,7 +703,7 @@ async function mountFamily(pane,{api,rpc,schoolId,roles,userId}){
   try{
    if(action==='meetingRequest'&&parent){
     const starts=datetime(fields.start);
-    if(!starts||!uuid(fields.student)||!uuid(fields.teacher)||Date.parse(starts)%1800000!==0)throw new ApiError(400);
+    if(!starts||!uuid(fields.student)||!uuid(fields.teacher)||Date.parse(starts)%1800000!==0||teacherChoices?.form!==f||teacherChoices.student!==fields.student||!teacherChoices.ids.has(fields.teacher))throw new ApiError(400);
     await rpc('schools_family_request_meeting',{...scope,p_student_id:fields.student,p_teacher_user_id:fields.teacher,p_starts_at:starts});
    }else if(action==='meetingDecision'&&(staff||teacher)){
     await rpc('schools_family_respond_meeting',{...scope,p_appointment_id:fields.id,p_accept:fields.accept==='true'});
