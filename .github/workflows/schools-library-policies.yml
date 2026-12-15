@@ -33,5 +33,5 @@ jobs:
           grant usage on schema auth to anon,authenticated;
           SQL
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
-          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215233000_schools_library.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215233100_schools_library.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/library.sql
