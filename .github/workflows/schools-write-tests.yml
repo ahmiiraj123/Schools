@@ -35,3 +35,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/auth_jwt_stub.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215234200_schools_operational_writes.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/operational_writes.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215234300_schools_staff_links.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/staff_links.sql
