@@ -11,7 +11,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementB
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, isPlatform=false, hasResponse=false, hasFeedback=false;
+let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
@@ -37,6 +37,14 @@ const fetch=async (url,options)=>{
   if(path.includes('schools_directory_choices'))return jsonResponse(200,emptyDirectory?[]:[{id:'student',display_name:'Fictional student'}]);
   if(path.includes('schools_list_documents'))return jsonResponse(200,[{id:'policy-example',title:'Sample policy',kind:'policy',extension:'pdf',state:'draft_metadata',created_at:'2026-01-01T00:00:00Z'}]);
   if(path.includes('schools_membership_audit'))return jsonResponse(200,[{occurred_at:'2026-01-01T00:00:00Z',actor_id:'owner-test',target_id:'member-test',action:'assigned'}]);
+  if(path.includes('school_staff_directory'))return jsonResponse(200,[{user_id:'account',display_name:'Example employee'}]);
+  if(path.includes('school_staff_time_entries'))return jsonResponse(200,timeOpen?[{id:'shift-example',employee_id:'account',employee_name:'Example employee',clocked_in_at:'2026-01-01T10:00:00Z',clocked_out_at:null}]:[]);
+  if(path.includes('schools_staff_clock_in')){timeOpen=true;return jsonResponse(200,'shift-example');}
+  if(path.includes('schools_staff_clock_out')){timeOpen=false;return jsonResponse(200,'shift-example');}
+  if(path.includes('school_subjects'))return jsonResponse(200,[{id:'subject-example',name:'Mathematics'}]);
+  if(path.includes('schools_class_teacher_links'))return jsonResponse(200,[{user_id:'00000000-0000-4000-8000-000000000002',membership_active:true}]);
+  if(path.includes('schools_draft_timetable'))return jsonResponse(200,[{begins_at:'2099-01-05T10:00:00Z',ends_at:'2099-01-05T11:00:00Z'}]);
+  if(path.includes('schools_save_timetable_batch'))return timetableConflict?jsonResponse(409,{code:'23P01'}):jsonResponse(200,1);
   if(path.includes('schools_welfare_context'))return jsonResponse(200,{enabled:false,roster:[]});
   if(path.includes('school_fee_balances'))return jsonResponse(200,[{id:'invoice',label:'Example tuition',currency:'GBP',amount_minor:1500,paid_minor:650,refunded_minor:350,outstanding_minor:850}]);
   if(path.includes('school_fee_payments'))return jsonResponse(200,[{id:'original-payment',receipt_reference:'RCPT-1',amount_minor:1000,method:'cash',recorded_at:'2026-01-01T12:00:00Z'}]);
@@ -142,6 +150,29 @@ await ctx.openPage('Calendar & progression');assert.equal(calendarMount.schoolId
 await ctx.openPage('Documents');assert.match($('screen').innerHTML,/Sample policy/);assert.match($('screen').innerHTML,/Recent membership audit/);assert.equal(reportCleanup,2);
 const docForm=el();docForm.dataset={form:'documentRegister'};docForm.data={title:'Sample form',kind:'form',extension:'pdf'};
 await ctx.submitRecord(docForm);assert(requests.some(r=>r.path.includes('schools_register_document')&&JSON.parse(r.body).p_title==='Sample form'));
+await ctx.openPage('Staff time');assert.match($('screen').innerHTML,/Clock in/);
+const workForm=el();workForm.dataset={form:'staffIn'};workForm.data={};await ctx.submitRecord(workForm);
+assert.match($('screen').innerHTML,/Clock out/);
+workForm.dataset.form='staffOut';workForm.data={entry:'wrong-shift'};let clockStart=requests.length;await ctx.submitRecord(workForm);
+assert(!requests.slice(clockStart).some(r=>r.path.includes('schools_staff_clock_out')));
+workForm.data.entry='shift-example';await ctx.submitRecord(workForm);assert.match($('screen').innerHTML,/Clock in/);
+assert(requests.some(r=>r.path.includes('schools_staff_clock_out')&&JSON.parse(r.body).p_entry_id==='shift-example'));
+await ctx.openPage('Timetable draft');assert.match($('screen').innerHTML,/All scheduling fields below use UTC/);
+const times=$('screen').querySelector('form[data-form=timetablePreview]');
+const chooser=times.querySelector('[name=class]');chooser.value='one';await chooser.events.change();
+assert.match(times.querySelector('[name=teacher]').innerHTML,/00000000-0000-4000-8000-000000000002/);
+times.dataset={form:'timetablePreview'};times.data={class:'one',teacher:'00000000-0000-4000-8000-000000000002',subject:'subject-example',room:'Lab',from:'2099-01-04',to:'2099-01-06',start:'10:00',end:'15:00',minutes:'60',count:'2',weekday_1:'yes'};
+let previewStart=requests.length;await ctx.submitRecord(times);
+assert(requests.slice(previewStart).some(r=>r.path.includes('schools_draft_timetable')));
+assert(!requests.slice(previewStart).some(r=>r.path.includes('schools_save_timetable_batch')));
+assert.match($('timetable-draft-result').innerHTML,/1 of 2 requested slots/);assert.match($('timetable-draft-result').innerHTML,/10:00 UTC/);
+const saveDraft=el();saveDraft.dataset={form:'timetableCommit'};saveDraft.data={};previewStart=requests.length;await ctx.submitRecord(saveDraft);
+assert(!requests.slice(previewStart).some(r=>r.path.includes('schools_save_timetable_batch')));
+saveDraft.data.confirm='yes';timetableConflict=true;await ctx.submitRecord(saveDraft);assert.match(saveDraft.querySelector('[role=status]').textContent,/Generate a new draft|generate a new draft/);
+timetableConflict=false;const conflictEnd=requests.length;await ctx.submitRecord(saveDraft);assert(!requests.slice(conflictEnd).some(r=>r.path.includes('schools_save_timetable_batch')));
+await ctx.submitRecord(times);await ctx.submitRecord(saveDraft);
+assert.equal(ctx.state.screen,'Timetable');assert.match($('screen').innerHTML,/1 reviewed lessons saved/);
+assert(requests.some(r=>r.path.includes('schools_save_timetable_batch')&&JSON.parse(r.body).p_starts[0]==='2099-01-05T10:00:00Z'));
 await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,true);assert.equal(payrollMount.canPrepare,true);
 ctx.resetSession();role='hr_manager';await signin();await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,false);assert.equal(payrollMount.canPrepare,true);
 ctx.resetSession();role='nurse';await signin();await ctx.openPage('Nurse follow-ups');
@@ -150,7 +181,7 @@ assert(requests.some(r=>r.path.includes('schools_welfare_context')&&JSON.parse(r
 ctx.resetSession();role='parent';await signin();await ctx.openPage('Fees & finance');await ctx.details('receipts','invoice');
 assert.match($('fee-receipts').innerHTML,/Recorded external refunds/);assert.doesNotMatch($('fee-receipts').innerHTML,/data-form="refund"/);
 const parentRefundStart=requests.length;await ctx.submitRecord(refund);assert.equal(requests.length,parentRefundStart);
-assert.doesNotMatch($('nav').innerHTML,/data-target="(Inventory|Visitors|Payroll|Documents|Hostel)"/);
+assert.doesNotMatch($('nav').innerHTML,/data-target="(Inventory|Visitors|Payroll|Documents|Hostel|Staff time|Timetable draft)"/);
 await ctx.openPage('Canteen');assert.deepEqual(campusMount.roles,['parent']);await ctx.openPage('Academic settings');assert.match($('screen').innerHTML,/Academic years/);assert.doesNotMatch($('screen').innerHTML,/Create year|Create branch|Save identity/);
 await ctx.openPage('Family services');const family=$('screen').children.at(-1);
 assert.match(family.children[1].innerHTML,/Request a meeting/);assert.match(family.children[1].innerHTML,/Open a ticket/);
