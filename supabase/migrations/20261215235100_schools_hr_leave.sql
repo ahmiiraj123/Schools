@@ -54,4 +54,21 @@ create policy decision_append on public.school_leave_decisions for insert to aut
  decided_by=(select auth.uid()) and schools_private.has_role(school_id,array['owner','administrator','hr_manager']::public.school_role[])
  and exists(select 1 from public.school_leave_requests r where r.school_id=school_leave_decisions.school_id
  and r.id=school_leave_decisions.request_id and r.employee_id<>(select auth.uid())));
+create table schools_private.staff_directory_edit_audit (
+ event_id uuid primary key default gen_random_uuid(), school_id uuid not null, employee_id uuid not null,
+ acted_by uuid not null, acted_at timestamptz not null default statement_timestamp());
+alter table schools_private.staff_directory_edit_audit enable row level security;
+revoke all on schools_private.staff_directory_edit_audit from public,anon,authenticated;
+create function schools_private.audit_staff_directory_edit() returns trigger language plpgsql security definer set search_path='' as $
+begin
+ if auth.uid() is not null and
+    (old.display_name is distinct from new.display_name or old.department is distinct from new.department) then
+  insert into schools_private.staff_directory_edit_audit(school_id,employee_id,acted_by)
+  values(new.school_id,new.user_id,auth.uid());
+ end if;
+ return new;
+end $;
+revoke execute on function schools_private.audit_staff_directory_edit() from public,anon,authenticated;
+create trigger staff_directory_edit_audit after update on public.school_staff_directory
+for each row execute function schools_private.audit_staff_directory_edit();
 commit;
