@@ -156,18 +156,18 @@ grant execute on function public.schools_set_attendance(uuid,uuid,date,text) to 
 
 create function schools_private.platform_schools(p_limit integer, p_offset integer)
 returns table(id uuid,name text,slug text,status text,created_at timestamptz)
-language plpgsql stable security definer set search_path='' as $
+language plpgsql stable security definer set search_path='' as $$
 begin
  if not schools_private.operator() then raise exception 'Platform authorization required' using errcode='42501'; end if;
  return query select s.id,s.name,s.slug,s.status,s.created_at from public.schools s
  order by s.created_at desc,s.id limit least(100,greatest(1,coalesce(p_limit,30))) offset greatest(0,coalesce(p_offset,0));
 end;
-$;
+$$;
 create function public.schools_platform_schools(p_limit integer default 30,p_offset integer default 0)
 returns table(id uuid,name text,slug text,status text,created_at timestamptz)
-language sql stable security invoker set search_path='' as $
+language sql stable security invoker set search_path='' as $$
  select * from schools_private.platform_schools(p_limit,p_offset);
-$;
+$$;
 revoke all on function schools_private.platform_schools(integer,integer),public.schools_platform_schools(integer,integer) from public, anon,authenticated;
 grant execute on function schools_private.platform_schools(integer,integer),public.schools_platform_schools(integer,integer) to authenticated;
 
