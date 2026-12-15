@@ -1,0 +1,52 @@
+name: Schools local Auth email integration
+on:
+  push:
+    branches: [schools-local-auth-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  invite-and-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check integration harness syntax
+        run: python3 -m py_compile tests/schools_auth_mailpit.py
+      - name: Start disposable local Supabase and Mailpit
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir schools_auth_mailpit_ci
+          cd schools_auth_mailpit_ci
+          npx --yes supabase@2.98.2 init
+          python3 - <<'PY'
+          import pathlib, re
+          f=pathlib.Path("supabase/config.toml")
+          s=f.read_text()
+          s,n=re.subn(r'(?m)^additional_redirect_urls\s*=.*$', 'additional_redirect_urls = ["https://ahmiiraj123.github.io/Schools/account.html"]', s)
+          assert n==1, "Could not locate generated Auth redirect setting"
+          f.write_text(s)
+          PY
+          npx --yes supabase@2.98.2 start > "$RUNNER_TEMP/schools-local-stack.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/schools-local-stack.log"; exit 1; }
+          npx --yes supabase@2.98.2 status -o env > "$RUNNER_TEMP/schools-local-keys.env"
+          python3 - <<'PY'
+          import os,pathlib
+          values=dict(line.split("=",1) for line in pathlib.Path(os.environ["RUNNER_TEMP"],"schools-local-keys.env").read_text().splitlines() if "=" in line)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              for name,local in [("ANON_KEY","SCHOOLS_LOCAL_ANON_KEY"),("SERVICE_ROLE_KEY","SCHOOLS_LOCAL_SERVICE_KEY")]:
+                  value=values[name].strip('"')
+                  assert value.count(".")==2
+                  print("::add-mask::"+value)
+                  f.write(local+"="+value+"\n")
+          PY
+      - name: Exercise invite and recovery capture without sending mail
+        run: python3 tests/schools_auth_mailpit.py
+      - name: Remove disposable local stack
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [ -d schools_auth_mailpit_ci/supabase ]; then
+            cd schools_auth_mailpit_ci
+            npx --yes supabase@2.98.2 stop --no-backup
+          fi
