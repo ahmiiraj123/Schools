@@ -15,7 +15,7 @@ create function schools_private.issue_academic_document(t uuid,s uuid,k text,lab
 returns uuid language plpgsql security definer set search_path='' as $$
 declare person text; school text; published jsonb; doc uuid; actor uuid:=auth.uid();
 begin
- if actor is null or not schools_private.academic_lead(t) then raise exception 'Permission denied' using errcode='42501'; end if;
+ if actor is null or not schools_private.has_role(t,array['owner','principal','vice_principal','administrator']::public.school_role[]) then raise exception 'Permission denied' using errcode='42501'; end if;
  if nullif(trim(label),'') is null or length(label)>80 or day_from is null or day_to is null or day_to<day_from or day_to-day_from>366
  then raise exception 'Valid term and date range required' using errcode='22023'; end if;
  select st.display_name,sh.name into strict person,school from public.school_students st join public.schools sh on sh.id=st.school_id where st.school_id=t and st.id=s;
@@ -43,7 +43,7 @@ grant execute on function public.schools_issue_academic_document(uuid,uuid,text,
 create function public.schools_academic_summary(p_school_id uuid,p_start_day date,p_end_day date) returns jsonb language plpgsql stable security invoker set search_path='' as $$
 declare attendance jsonb; marks jsonb;
 begin
- if not schools_private.academic_lead(p_school_id) then raise exception 'Permission denied' using errcode='42501'; end if;
+ if not schools_private.has_role(p_school_id,array['owner','principal','vice_principal','administrator']::public.school_role[]) then raise exception 'Permission denied' using errcode='42501'; end if;
  if p_start_day is null or p_end_day is null or p_end_day<p_start_day or p_end_day-p_start_day>366 then raise exception 'Valid date range required' using errcode='22023'; end if;
  select jsonb_build_object('recorded',count(*),'present',count(*) filter(where status='present'),'absent',count(*) filter(where status='absent'),'late',count(*) filter(where status='late'),'excused',count(*) filter(where status='excused')) into attendance
  from public.school_attendance where school_id=p_school_id and day between p_start_day and p_end_day;
