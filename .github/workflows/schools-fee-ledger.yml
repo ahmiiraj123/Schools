@@ -1,0 +1,40 @@
+name: Schools fee ledger tests
+on:
+  push:
+    branches: [schools-finance-fees]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  fee-ledger:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Isolated fee ledger tests
+        env:
+          PGPASSWORD: postgres
+          PGUSER: postgres
+          PGHOST: 127.0.0.1
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create schema auth;
+          create table auth.users(id uuid primary key);
+          create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid; $$;
+          grant usage on schema auth to anon, authenticated;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215233000_schools_fee_ledger.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/finance.sql
