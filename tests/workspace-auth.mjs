@@ -25,12 +25,16 @@ const fetch=async (url,options)=>{
   if(path.includes('schools_platform_schools'))return jsonResponse(403,{code:'42501'});
   if(expire)return jsonResponse(401,{code:'mock'});
   if(path.includes('school_students'))return jsonResponse(200,[{id:'student',display_name:'Fictional student',student_number:'ST-1',class_id:'one'}]);
+  if(path.includes('school_library_titles'))return jsonResponse(200,[{id:'title',title:'Fictional book',author:'Sample',archived:false}]);
+  if(path.includes('school_library_copies'))return jsonResponse(200,[{id:'copy',title_id:'title',barcode:'BOOK-1',status:'available'}]);
+  if(path.includes('school_transport_routes'))return jsonResponse(200,[{id:'route',name:'Demo route',vehicle_label:'School minibus',capacity:12}]);
+  if(path.includes('school_transport_stops'))return jsonResponse(200,[{id:'stop',name:'First stop',route_id:'route',stop_order:1}]);
   if(path.includes('school_classes'))return jsonResponse(200,[{id:'one',name:'Year 8',branch_id:'first',academic_year:'2026'}]);
   if(path.includes('school_branches'))return jsonResponse(200,[{id:'first',name:'Main branch'}]);
   return jsonResponse(200,[]);
 };
 const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData',
-  app+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession};'
+  app+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails};'
 )(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}});
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}})};
 await signin();
@@ -44,9 +48,15 @@ assert.equal($('password').value,'');
 const form=el();form.dataset={form:'attendance'};form.data={id:'student',status:'present'};
 await ctx.submitRecord(form);
 assert(requests.some(r=>r.path.includes('schools_set_attendance')&&JSON.parse(r.body).p_school_id==='tenant-a'));
+await ctx.openPage('Library');await ctx.libraryDetails('title');
+assert.match($('circulation').innerHTML,/BOOK-1/);assert.match($('circulation').innerHTML,/Check out a copy/);
+await ctx.openPage('Transport');await ctx.routeDetails('route');
+assert.match($('route-detail').innerHTML,/First stop/);assert.match($('route-detail').innerHTML,/Allocate a student/);
+const routeRequest=requests.find(r=>r.path.includes('school_transport_routes'));
+assert.match(decodeURIComponent(routeRequest.path),/select=id,name,vehicle_label,capacity,driver_user_id/);
 ctx.resetSession();role='student';await signin();await ctx.openPage('Attendance');
 assert.doesNotMatch($('screen').innerHTML,/data-form="attendance"/);
-let previous=requests.length;await ctx.submitRecord(form);assert.equal(requests.length,previous);
+await ctx.openPage('Library');await ctx.libraryDetails('title');assert.doesNotMatch($('circulation').innerHTML,/Check out a copy/);let previous=requests.length;await ctx.submitRecord(form);assert.equal(requests.length,previous);
 ctx.resetSession();memberships=false;await signin();assert.match($('screen').innerHTML,/No school access yet/);
 ctx.resetSession();memberships=true;role='owner';useMfa=true;await signin();
 assert($('mfa').open);assert.equal(ctx.state.token,'');
