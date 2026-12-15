@@ -1,0 +1,12 @@
+name: Schools PWA safety
+on:
+  push:
+    branches: [schools-installable-pwa]
+  pull_request:
+    paths: ['pwa.js','sw.js','app.html','manifest.webmanifest','icons/**','tests/pwa-safety.test.mjs']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: node tests/pwa-safety.test.mjs
