@@ -1,0 +1,34 @@
+name: Schools database policy tests
+on:
+  push:
+    branches: [schools-db-foundation]
+  pull_request:
+    paths: ['supabase/**', '.github/workflows/schools-db-tests.yml']
+permissions:
+  contents: read
+jobs:
+  policies:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Apply migration and run policy tests
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/auth_stub.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/foundation.sql
