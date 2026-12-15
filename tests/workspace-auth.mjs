@@ -1,17 +1,17 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const app=readFileSync(new URL('../workspace.js',import.meta.url),'utf8');
-const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,
+const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,isConnected:true,
   addEventListener(n,f){this.events[n]=f},setAttribute(){},focus(){},reset(){},
   replaceChildren(...children){this.innerHTML='';this.children=children},showModal(){this.open=true},close(){this.open=false;this.events.close?.({})},append(...children){(this.children??=[]).push(...children)},style:{},
-  querySelector(s){return (this.lookup??={})[s]??=el()},classList:{toggle(){},contains(){return false}},
+  querySelector(s){if(s==='form[data-family=meetingRequest]'&&!this.innerHTML.includes('data-family="meetingRequest"'))return null;return (this.lookup??={})[s]??=el()},classList:{toggle(){},contains(){return false}},
   scrollIntoView(){},
 });
 const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementById:$,createElement:()=>el()};
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, isPlatform=false, hasResponse=false, hasFeedback=false;
+let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
@@ -33,11 +33,20 @@ const fetch=async (url,options)=>{
     if(options.method==='POST')hasFeedback=true;
     return jsonResponse(200,hasFeedback?[{student_id:'00000000-0000-4000-8000-000000000001',feedback:'<Private teacher note>'}]:[]);
   }
-  if(path.includes('school_students'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000001',user_id:'account',display_name:'Fictional student',student_number:'ST-1',class_id:'one'}]);
+  if(path.includes('school_students'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000001',user_id:'account',display_name:'Fictional student',student_number:'ST-1',class_id:'one'},{id:'00000000-0000-4000-8000-000000000003',display_name:'Second fictional student',student_number:'ST-2',class_id:'one'}]);
   if(path.includes('schools_directory_choices'))return jsonResponse(200,emptyDirectory?[]:[{id:'student',display_name:'Fictional student'}]);
   if(path.includes('school_settings'))return jsonResponse(200,[{timezone:'Europe/London',currency:'GBP',language:'en',brand_name:'Synthetic brand',website_url:''}]);
   if(path.includes('school_academic_years'))return jsonResponse(200,[{id:'year-one',name:'Year 2026',starts_on:'2026-09-01',ends_on:'2027-07-01'}]);
   if(path.includes('school_terms'))return jsonResponse(200,[{id:'term-one',year_id:'year-one',name:'Autumn term',starts_on:'2026-09-01',ends_on:'2026-12-20'}]);
+  if(path.includes('schools_family_teacher_options')){
+    const input=JSON.parse(options.body);
+    if(failTeacher)return jsonResponse(403,{code:'42501'});
+    if(input.p_student_id==='00000000-0000-4000-8000-000000000001'){
+     if(holdTeacher)await holdTeacher;
+     return jsonResponse(200,[{user_id:'00000000-0000-4000-8000-000000000002',display_name:'Example <teacher>'}]);
+    }
+    return jsonResponse(200,[]);
+  }
   if(path.includes('school_support_tickets')||path.includes('school_family_appointments'))return jsonResponse(200,[]);
   if(path.includes('school_library_titles'))return jsonResponse(200,[{id:'title',title:'Fictional book',author:'Sample',archived:false}]);
   if(path.includes('school_library_copies'))return jsonResponse(200,[{id:'copy',title_id:'title',barcode:'BOOK-1',status:'available'}]);
@@ -112,6 +121,28 @@ ctx.resetSession();role='parent';await signin();assert.doesNotMatch($('nav').inn
 await ctx.openPage('Academic settings');assert.match($('screen').innerHTML,/Academic years/);assert.doesNotMatch($('screen').innerHTML,/Create year|Create branch|Save identity/);
 await ctx.openPage('Family services');const family=$('screen').children.at(-1);
 assert.match(family.children[1].innerHTML,/Request a meeting/);assert.match(family.children[1].innerHTML,/Open a ticket/);
+assert.doesNotMatch(family.children[1].innerHTML,/Teacher account UUID/);
+const req=family.children[1].querySelector('form[data-family=meetingRequest]');
+const child=req.querySelector('[name=student]'), teachers=req.querySelector('[name=teacher]'), meet=req.querySelector('button[type=submit]'), retry=req.querySelector('[data-teacher-retry]');
+assert.equal(meet.disabled,true);
+let resume;
+holdTeacher=new Promise(resolve=>{resume=resolve});
+child.value='00000000-0000-4000-8000-000000000001';const oldChoice=child.events.change();
+assert.match(teachers.innerHTML,/Loading assigned teachers/);
+child.value='00000000-0000-4000-8000-000000000003';await child.events.change();
+assert.match(teachers.innerHTML,/No assigned teachers/);assert.equal(meet.disabled,true);resume();await oldChoice;holdTeacher=null;
+assert.match(teachers.innerHTML,/No assigned teachers/);
+child.value='00000000-0000-4000-8000-000000000001';failTeacher=true;await child.events.change();
+assert.match(teachers.innerHTML,/Teacher lookup unavailable/);assert.equal(retry.hidden,false);
+failTeacher=false;await retry.events.click();
+assert.match(teachers.innerHTML,/Example &lt;teacher&gt;/);assert.equal(meet.disabled,false);assert.equal(retry.hidden,true);
+req.dataset={family:'meetingRequest'};
+const newDate=new Date(Math.ceil(Date.now()/1800000)*1800000+3600000).toISOString();
+req.data={student:child.value,teacher:'00000000-0000-4000-8000-000000000003',start:newDate};
+let beforeMeet=requests.length;await family.events.submit({target:{closest:()=>req},preventDefault(){}});assert.equal(requests.length,beforeMeet);
+req.data.teacher='00000000-0000-4000-8000-000000000002';await family.events.submit({target:{closest:()=>req},preventDefault(){}});
+assert(requests.some(r=>r.path.includes('schools_family_request_meeting')&&JSON.parse(r.body).p_teacher_user_id===req.data.teacher));
+
 const familyForm=el();familyForm.dataset={family:'ticketOpen'};familyForm.data={category:'support',subject:'Synthetic support enquiry'};
 await family.events.submit({target:{closest:()=>familyForm},preventDefault(){}});
 assert(requests.some(r=>r.path.includes('schools_family_open_ticket')&&JSON.parse(r.body).p_school_id==='tenant-a'));
