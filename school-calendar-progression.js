@@ -1,0 +1,54 @@
+(() => {
+"use strict";
+const allowed=["owner","principal","vice_principal","administrator"];
+const eventCols="id,title,starts_at,ends_at,published", progressionCols="id,student_id,from_class_id,to_class_id,decision,effective_day";
+function add(root,tag,text){const n=root.ownerDocument.createElement(tag);if(text!==undefined)n.textContent=text;root.append(n);return n;}
+function field(root,label,type){const wrapper=add(root,"p");const l=add(wrapper,"label",label+" ");const i=add(l,type==="select"?"select":"input");if(type!=="select")i.type=type;i.required=type!=="checkbox";return i;}
+function option(i,value,label){const o=add(i,"option",label);o.value=value;}
+const formatDate=x=>new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"}).format(new Date(x));
+function local(x){const t=new Date(x);return new Date(t.getTime()-60000*t.getTimezoneOffset()).toISOString().slice(0,16);}
+window.mountSchoolsCalendarProgression=function(container,{url,key,token,schoolId,roles}) {
+ const origin=new URL(url);if(origin.protocol!=="https:"||!/^[a-z0-9]+\.supabase\.co$/.test(origin.hostname)||!/^sb_publishable_/.test(key)||!token||!/^[0-9a-f-]{36}$/i.test(schoolId))throw Error("A verified school session is required.");
+ const ctrl=new AbortController(),signal=ctrl.signal,can=roles.some(r=>allowed.includes(r));
+ container.replaceChildren();const root=add(container,"section");add(root,"h2","Calendar and progression");const nav=add(root,"nav");nav.setAttribute("aria-label","Calendar and progression views");
+ const ctab=add(nav,"button","Calendar"),ptab=add(nav,"button","Progression & alumni"),view=add(root,"section");
+ let generation=0;
+ async function api(table,select,filters={},method="GET",data){
+  const u=new URL("/rest/v1/"+table,origin);u.searchParams.set("school_id","eq."+schoolId);if(select)u.searchParams.set("select",select);for(const [k,v] of Object.entries(filters))u.searchParams.set(k,v);
+  const res=await fetch(u,{method,signal,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json",Prefer:"return=representation"},body:data===undefined?undefined:JSON.stringify(data)});
+  if(!res.ok){const reason=await res.json().catch(()=>({}));throw Error(reason.code==="23505"?"This student already has a recorded decision for that class.":res.status===401?"Your session expired. Sign in again.":"Couldn’t complete the request. Check the fields and your access.");}return res.json();
+ }
+ async function screen(which){
+  const g=++generation;const active=()=>g===generation&&!signal.aborted;view.replaceChildren();
+  ctab.setAttribute("aria-pressed",String(which==="calendar"));ptab.setAttribute("aria-pressed",String(which!=="calendar"));
+  add(view,"h3",which==="calendar"?"School calendar":"Student progression and alumni");
+  const hint=add(view,"p","Loading…");hint.setAttribute("role","status");
+  try{
+   if(which==="calendar"){
+    const rows=await api("school_calendar_events",eventCols,{order:"starts_at.asc",limit:"150"});if(!active())return;
+    hint.textContent=rows.length?"Up to 150 calendar entries. Times use your device time zone.":"No calendar entries.";
+    let editor, edit;
+    if(can){editor=add(view,"form");const h=add(editor,"h4","Add calendar entry"),name=field(editor,"Event title","text"),from=field(editor,"Start","datetime-local"),to=field(editor,"End","datetime-local"),pub=field(editor,"Publish to school members","checkbox"),save=add(editor,"button","Save event"),cancel=add(editor,"button","Cancel edit");cancel.type="button";cancel.hidden=true;name.maxLength=120;let editing=null;
+     edit=r=>{editing=r?.id||null;h.textContent=editing?"Edit calendar entry":"Add calendar entry";cancel.hidden=!editing;name.value=r?.title||"";from.value=r?local(r.starts_at):"";to.value=r?local(r.ends_at):"";pub.checked=r?.published||false;if(editing)name.focus();};
+     cancel.addEventListener("click",()=>edit(null),{signal});
+     editor.addEventListener("submit",async e=>{e.preventDefault();save.disabled=true;try{const start=new Date(from.value),end=new Date(to.value);if(!(end>start))throw Error("End must be after start.");const attributes={title:name.value.trim(),starts_at:start.toISOString(),ends_at:end.toISOString(),published:pub.checked};const changed=editing?await api("school_calendar_events",eventCols,{id:"eq."+editing},"PATCH",attributes):await api("school_calendar_events",eventCols,{},"POST",{school_id:schoolId,...attributes});if(changed.length!==1)throw Error("Event was not saved.");if(active())screen(which);}catch(err){if(active())hint.textContent=err.message;}finally{save.disabled=false;}},{signal});
+    }
+    const items=add(view,"ul");for(const r of rows){const item=add(items,"li");add(item,"strong",r.title);add(item,"p",formatDate(r.starts_at)+" to "+formatDate(r.ends_at)+(r.published?"":" · Draft"));if(can){const b=add(item,"button","Edit");b.type="button";b.addEventListener("click",()=>edit(r),{signal});}}
+   }else {
+    const [rows,students,classes]=await Promise.all([api("school_student_progression",progressionCols,{order:"effective_day.desc",limit:"150"}),api("school_students","id,class_id,display_name,student_number",{order:"display_name.asc",limit:"200"}),api("school_classes","id,name,academic_year",{order:"academic_year.desc",limit:"200"})]);if(!active())return;
+    hint.textContent="Progression records preserve historical classes. Recording a decision does not change enrollment.";
+    const labels={promote:"Promotion recorded",retain:"Retention recorded",graduate:"Graduated",withdraw:"Withdrew"};
+    if(can){const form=add(view,"form");add(form,"h4","Record a decision");const stu=field(form,"Student","select"),decision=field(form,"Decision","select"),target=field(form,"Destination class","select"),day=field(form,"Effective date","date");option(stu,"","Choose a student");for(const st of students)option(stu,st.id,st.display_name+" ("+st.student_number+")");for(const [k,v] of Object.entries(labels))option(decision,k,v);option(target,"","Choose a class");for(const c of classes)option(target,c.id,c.name+" · "+c.academic_year);
+     function toggle(){target.required=decision.value==="promote";target.closest("p").hidden=!target.required;}toggle();decision.addEventListener("change",toggle,{signal});const save=add(form,"button","Record progression");
+     form.addEventListener("submit",async e=>{e.preventDefault();save.disabled=true;try{const st=students.find(s=>s.id===stu.value);if(!st)throw Error("Select a student.");if(target.required&&target.value===st.class_id)throw Error("Choose a different destination class.");const changed=await api("school_student_progression",progressionCols,{},"POST",{school_id:schoolId,student_id:st.id,from_class_id:st.class_id,to_class_id:target.required?target.value:null,decision:decision.value,effective_day:day.value});if(changed.length!==1)throw Error("Decision was not recorded.");if(active())screen(which);}catch(err){if(active())hint.textContent=err.message;}finally{save.disabled=false;}},{signal});
+    }
+    const filter=field(view,"Show","select");option(filter,"all","All decisions");option(filter,"graduate","Graduates only");const items=add(view,"ul"),cls=id=>classes.find(c=>c.id===id);
+    const draw=()=>{items.replaceChildren();const visible=rows.filter(r=>filter.value==="all"||r.decision===filter.value);if(!visible.length)add(items,"li","No records match.");for(const r of visible){const item=add(items,"li"),st=students.find(s=>s.id===r.student_id),old=cls(r.from_class_id),next=cls(r.to_class_id);add(item,"strong",(st?.display_name||"Student")+" · "+labels[r.decision]);add(item,"p",r.effective_day+" · "+(old?.name||"Previous class")+(next?" → "+next.name:""));}};
+    filter.addEventListener("change",draw,{signal});draw();
+   }
+  }catch(e){if(active())hint.textContent=e.message;}
+ }
+ ctab.addEventListener("click",()=>screen("calendar"),{signal});ptab.addEventListener("click",()=>screen("progression"),{signal});screen("calendar");
+ return ()=>{ctrl.abort();root.remove();};
+};
+})();
