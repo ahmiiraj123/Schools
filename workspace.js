@@ -6,7 +6,7 @@ const cfg=window.SCHOOLS_PILOT??{};
 let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
-const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{}};
+const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null};
 let requestEpoch=0;
 const screen=$('screen');
 function clear(el){el.replaceChildren();el.hidden=true;}
@@ -15,7 +15,7 @@ function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
- requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};
+ requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';$('gate').hidden=false;clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
@@ -135,12 +135,12 @@ const read={
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Staff access':can['Staff access'],'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Staff & leave','Staff access','School settings'];
-function entries(){if(state.school?.id==='_platform')return ['Platform schools'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
+const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Staff & leave','Staff access','School settings','School membership'];
+function entries(){if(state.school?.id==='_platform')return ['Platform schools','Membership plans'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
@@ -149,7 +149,7 @@ function switchTenant(id){
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
  if(!target)return;state.school=target;$('tenant').value=id;
  state.screen=id==='_platform'?'Platform schools':'Overview';
- state.cache={};state.page={};state.requests.clear();state.directoryQueries={};
+ state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.planSchool=null;
  drawer(false);renderNav();void openPage(state.screen);
 }
 const external={
@@ -168,6 +168,23 @@ async function openPage(name,notice=''){
  state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Membership plans'||name==='School membership'){
+ const platform=name==='Membership plans';
+ if(platform&&!state.platform||!platform&&!role('owner'))return;
+ const token=state.token, actingSchool=state.school?.id;
+ const catalog=await import('./school-memberships.mjs');
+ if(!still(run))return;
+ const boundApi=(path,options={})=>{
+  if(!still(run)||state.school?.id!==actingSchool||state.screen!==name)throw new ApiError(403);
+  return api(path,{...options,token});
+ };
+ const boundRpc=(key,body)=>boundApi('/rest/v1/rpc/'+key,{method:'POST',body});
+ const chosen=platform?state.planSchool:{id:actingSchool,name:state.school.name};
+ screen.innerHTML=title(name,platform?'Create and assign memberships without initiating charges.':'View this school’s active plan and assignment history.')+
+ (platform?'<section class="card">'+(chosen?'<p>Assigned school: <strong>'+escapeText(chosen.name)+'</strong></p><button type="button" class="quiet" data-clear-plan>Show catalogue only</button>':'<p>To assign a plan, open Platform schools and choose a school’s Membership button.</p><button type="button" class="quiet" data-target="Platform schools">Choose a school</button>')+'</section>':'');
+ const element=document.createElement('div');element.className='card';element.style.marginTop='12px';screen.append(element);
+ await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null});return;
+ }
  if(name==='Staff & leave'){
  const hr=await import('./school-hr-leave.mjs');if(!still(run))return;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
@@ -222,7 +239,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  switch(name){
  case 'Overview':return '<section class="hero"><div class="hero-copy"><div class="eyebrow">Authenticated workspace</div><h2>Welcome to '+text(state.school.name)+'</h2><p>Only your permitted records and actions appear here. All permissions are enforced by the database.</p></div></section><div class="sections">'+entries().slice(1).map(x=>'<button class="tile" type="button" data-target="'+text(x)+'"><strong>'+text(x)+'</strong><span class="muted">'+text(intros[x])+'</span></button>').join('')+'</div>';
  case 'Platform schools':return form('createSchool','Create school',field('School name','text','name','required maxlength="100"')+field('School slug','text','slug','required maxlength="63" pattern="[a-z0-9][a-z0-9-]+"')+field('Owner account UUID','text','user','required maxlength="36"')+field('First branch','text','branch','required maxlength="100"'),'Create school')+
- (rows.length?table(['School','Identifier','Status','Change status'],rows.map(r=>[text(r.name),text(r.slug),status(r.status),'<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',option('pending','Pending')+option('active','Active')+option('suspended','Suspended'))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'));
+ (rows.length?table(['School','Identifier','Status','Membership','Change status'],rows.map(r=>[text(r.name),text(r.slug),status(r.status),'<button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',option('pending','Pending')+option('active','Active')+option('suspended','Suspended'))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'));
  case 'Classes':return (editable&&branches.length?form('class','Add class',branchesPicker()+field('Class name','text','name','required maxlength="100"')+field('Academic year','text','year','required maxlength="35"'),'Add class'):'')+
  (rows.length?table(['Class','Branch','Academic year',...(editable?['Teacher links']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="record-links" class="card" hidden></section>';
  case 'Admissions':return (editable&&branches.length?form('admission','New application',branchesPicker()+field('Applicant name','text','name','required maxlength="100"')+select('Stage','stage',option('enquiry','Enquiry')+option('applied','Applied')),'Create application'):'')+
@@ -241,7 +258,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  (editable?form('subject','Add subject',field('Subject name','text','name','required maxlength="100"'),'Add subject'):'')+
  (rows.length?table(['Class','Subject','Begins','Ends','Room'],rows.map(r=>[text(lookup(classes,r.class_id)),text(lookup(subjects,r.subject_id)),text(displayDate(r.begins_at)),text(displayDate(r.ends_at)),text(r.room)])):empty('No accessible timetable lessons.'));
  case 'Learning':return (editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'')+
- (rows.length?table(['Assignment','Class','Due','Status'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft')])):empty('No accessible assignments.'));
+ (rows.length?table(['Assignment','Class','Due','Status','Responses'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft'),'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>'+(editable&&!r.published?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'')])):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
  case 'Fees & finance':return (editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
@@ -276,9 +293,9 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
- button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null;
+ button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null;
  try {
  switch(key){
  case 'createSchool':if(!uuid(a.user))throw new ApiError(400);await rpc('schools_create_school',{p_name:a.name.trim(),p_slug:a.slug.trim(),p_owner_user_id:a.user,p_branch_name:a.branch.trim()});break;
@@ -297,7 +314,16 @@ async function submitRecord(formEl){
  case 'subject':await payload('school_subjects',{...scope,name:a.name.trim()});break;
  case 'lesson':if(!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
  await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:datetime(a.start),ends_at:datetime(a.end),room:a.room.trim().toLowerCase()});break;
- case 'assignment':await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
+ case 'assignment':if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
+ case 'publishAssignment':{const draft=state.cache.list.find(r=>r.id===a.assignment);if(!draft||draft.published||!a.due||Date.parse(a.due)<=Date.now())throw new ApiError(400);await payload('school_assignments',{due_at:datetime(a.due),published:true},'PATCH',{...scope,id:a.assignment});break;}
+ case 'homeworkResponse':case 'homeworkFeedback':{
+ const candidate=state.cache.list.find(r=>r.id===a.assignment);
+ const isResponse=key==='homeworkResponse', message=String(a.answer??'').trim();
+ if(state.screen!=='Learning'||!candidate?.published||!uuid(a.student)||message.length<1||message.length>(isResponse?8000:4000))throw new ApiError(400);
+ if(isResponse&&(!candidate.due_at||Date.now()>=Date.parse(candidate.due_at)))throw new ApiError(400);
+ const body={...scope,class_id:candidate.class_id,assignment_id:candidate.id,student_id:a.student,[isResponse?'response':'feedback']:message};
+ await payload(isResponse?'school_assignment_submissions':'school_assignment_feedback',body);
+ homeworkTarget=candidate.id;break;}
  case 'exam':await payload('school_exams',{...scope,class_id:a.class,subject_id:a.subject,name:a.title.trim(),scheduled_at:datetime(a.when),published:false});break;
  case 'publishExam':await payload('school_exams',{published:true},'PATCH',{...scope,id:a.id});break;
  case 'result':{const scan=state.cache.list.find(r=>r.id===a.exam);const score=Number(a.score);
@@ -325,7 +351,7 @@ async function submitRecord(formEl){
  else await payload('school_branch_preferences',{...scope,branch_id:a.id,...details});break;}
  default:return;
  }
- if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);if(circulationTarget&&state.screen==='Library')void libraryDetails(circulationTarget);if(routeTarget&&state.screen==='Transport')void routeDetails(routeTarget);}
+ if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);if(circulationTarget&&state.screen==='Library')void libraryDetails(circulationTarget);if(routeTarget&&state.screen==='Transport')void routeDetails(routeTarget);if(homeworkTarget&&state.screen==='Learning')void homeworkDetails(homeworkTarget);}
  }catch(error){if(still(ver)){if(error.status===401){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
  finally{button.disabled=false;}
 }
@@ -366,6 +392,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('sidebar').classL
 $('workspace').addEventListener('change',e=>{if(e.target.id==='day'&&e.target.value){state.date=e.target.value;state.page.Attendance=0;void openPage('Attendance')}});
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){state.planSchool={id:tenant.id,name:tenant.name};void openPage('Membership plans')}return}
+ if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){state.planSchool=null;void openPage('Membership plans');return}
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
  if(b.hasAttribute('data-refresh')){void openPage(state.screen);return}
  if(b.dataset.page){state.page[state.screen]=Math.max(0,(state.page[state.screen]??0)+Number(b.dataset.page));void openPage(state.screen);return}
@@ -374,6 +402,7 @@ document.addEventListener('click',e=>{
  if(b.dataset.receipts)void details('receipts',b.dataset.receipts);
  if(b.dataset.circulation)void libraryDetails(b.dataset.circulation);
  if(b.dataset.route)void routeDetails(b.dataset.route);
+ if(b.dataset.homework)void homeworkDetails(b.dataset.homework);
 });
 screen.addEventListener('submit',e=>{
  const lookup=e.target.closest('form[data-directory]');
@@ -504,6 +533,39 @@ async function routeDetails(id){
  (staff&&stops.length?directoryFilter('transport',id)+(students.length?form('allocate','Allocate a student',hiddenField('route',id)+select('Stop','stop',collection(stops))+select('Student','student',collection(students,'display_name')),'Assign route'):directoryEmpty('transport')):'')+
  '<h3 class="data-title">Visible allocations</h3>'+
  (allocations.length?table(['Stop','Student',...(staff?['Action']:[])],allocations.map(r=>[escapeText(lookup(stops,r.stop_id)),escapeText(name.get(r.student_id)??(staff||role('driver')?r.student_id:'Linked student')),...(staff?['<form data-form="unallocate">'+hiddenField('route',id)+hiddenField('student',r.student_id)+'<button type="submit" class="quiet">Remove allocation</button><div role="status"></div></form>']:[])])):empty('No allocations available to this account.'));
+ panel.scrollIntoView({block:'nearest'});
+ }catch(e){if(still(ver)&&panel._request===run)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(e))+'</div>';}
+}
+
+function noteField(label,name,max){return '<label class="span">'+escapeText(label)+'<textarea style="display:block;width:100%;min-height:100px" name="'+name+'" required maxlength="'+max+'"></textarea></label>';}
+async function homeworkDetails(id){
+ const ver=controller(),panel=$('homework-details'), assignment=state.cache.list.find(r=>r.id===id);
+ if(!panel||state.screen!=='Learning'||!assignment)return;
+ const run=Symbol();panel._request=run;panel.hidden=false;panel.textContent='Loading private assignment responses…';
+ try{
+ const [results,feedback,students]=await Promise.all([
+ records('school_assignment_submissions','student_id,response',{filters:{assignment_id:id},limit:100}),
+ records('school_assignment_feedback','student_id,feedback',{filters:{assignment_id:id},limit:100}),
+ records('school_students',core.school_students,{filters:{class_id:assignment.class_id},limit:100})
+ ]);
+ if(!still(ver)||panel._request!==run)return;
+ const byStudent=new Map(students.map(s=>[s.id,s])),feedbackByStudent=new Map(feedback.map(f=>[f.student_id,f.feedback]));
+ const activeStudent=role('student')?students.find(s=>s.user_id===state.account?.id):null;
+ let notices='';
+ if(activeStudent&&assignment.published&&!results.some(x=>x.student_id===activeStudent.id)){
+ if(!assignment.due_at)notices='<p class="note">This assignment does not have a submission deadline yet.</p>';
+ else if(Date.now()>=Date.parse(assignment.due_at))notices='<p class="note">The submission deadline has passed.</p>';
+ else notices=form('homeworkResponse','Submit your response',hiddenField('assignment',id)+hiddenField('student',activeStudent.id)+noteField('Your response (one submission)','answer',8000),'Submit response');
+ }
+ panel.innerHTML='<h2>'+escapeText(assignment.title)+'</h2>'+(assignment.instructions?'<p style="white-space:pre-wrap">'+escapeText(assignment.instructions)+'</p>':'')+
+ (assignment.due_at?'<p class="muted">Due '+escapeText(displayDate(assignment.due_at))+'</p>':'')+notices+
+ '<h3 class="data-title">Responses available to your account</h3>'+
+ (results.length?results.map(r=>{
+ const existing=feedbackByStudent.get(r.student_id);const label=byStudent.get(r.student_id)?.display_name??'Student';
+ return '<article class="card"><h3>'+escapeText(label)+'</h3><p style="white-space:pre-wrap">'+escapeText(r.response)+'</p>'+
+ (existing?'<div class="note"><strong>Private feedback</strong><p style="white-space:pre-wrap">'+escapeText(existing)+'</p></div>':assignment.published&&role('teacher')?form('homeworkFeedback','Give private feedback',hiddenField('assignment',id)+hiddenField('student',r.student_id)+noteField('Feedback (one entry per student)','answer',4000),'Save feedback'):'')+'</article>'
+ }).join(''):empty('No submitted responses are visible to this account.'))+
+ (results.length===100?'<p class="muted">Showing the first 100 accessible submissions.</p>':'');
  panel.scrollIntoView({block:'nearest'});
  }catch(e){if(still(ver)&&panel._request===run)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(e))+'</div>';}
 }
