@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const app=readFileSync(new URL('../workspace.js',import.meta.url),'utf8');
 const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,
   addEventListener(n,f){this.events[n]=f},setAttribute(){},focus(){},reset(){},
-  replaceChildren(){this.innerHTML=''},showModal(){this.open=true},close(){this.open=false;this.events.close?.({})},append(){},style:{},
+  replaceChildren(...children){this.innerHTML='';this.children=children},showModal(){this.open=true},close(){this.open=false;this.events.close?.({})},append(...children){(this.children??=[]).push(...children)},style:{},
   querySelector(s){return (this.lookup??={})[s]??=el()},classList:{toggle(){},contains(){return false}},
   scrollIntoView(){},
 });
@@ -35,6 +35,10 @@ const fetch=async (url,options)=>{
   }
   if(path.includes('school_students'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000001',user_id:'account',display_name:'Fictional student',student_number:'ST-1',class_id:'one'}]);
   if(path.includes('schools_directory_choices'))return jsonResponse(200,emptyDirectory?[]:[{id:'student',display_name:'Fictional student'}]);
+  if(path.includes('school_settings'))return jsonResponse(200,[{timezone:'Europe/London',currency:'GBP',language:'en',brand_name:'Synthetic brand',website_url:''}]);
+  if(path.includes('school_academic_years'))return jsonResponse(200,[{id:'year-one',name:'Year 2026',starts_on:'2026-09-01',ends_on:'2027-07-01'}]);
+  if(path.includes('school_terms'))return jsonResponse(200,[{id:'term-one',year_id:'year-one',name:'Autumn term',starts_on:'2026-09-01',ends_on:'2026-12-20'}]);
+  if(path.includes('school_support_tickets')||path.includes('school_family_appointments'))return jsonResponse(200,[]);
   if(path.includes('school_library_titles'))return jsonResponse(200,[{id:'title',title:'Fictional book',author:'Sample',archived:false}]);
   if(path.includes('school_library_copies'))return jsonResponse(200,[{id:'copy',title_id:'title',barcode:'BOOK-1',status:'available'}]);
   if(path.includes('school_transport_routes'))return jsonResponse(200,[{id:'route',name:'Demo route',vehicle_label:'School minibus',capacity:12}]);
@@ -43,11 +47,15 @@ const fetch=async (url,options)=>{
   if(path.includes('school_branches'))return jsonResponse(200,[{id:'first',name:'Main branch'}]);
   return jsonResponse(200,[]);
 };
-let membershipMount;
+let membershipMount,payrollMount,inventoryMount,reportsMount,reportCleanup=0;
+const payrollMock=async()=>({mountPayroll:async (_el,options)=>{payrollMount=options}});
+const inventoryMock=async()=>({mountSchoolInventoryVisitors:async (_el,options)=>{inventoryMount=options}});
+const reportsMock=async()=>{window.mountSchoolsAcademicReports=(_el,options)=>{reportsMount=options;return ()=>reportCleanup++}};
+
 const mountPlanMock=async()=>({mountMembershipPlans:async (el,options)=>{membershipMount=options}});
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock',
-  app.replace("import('./school-memberships.mjs')","mountPlanMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant};'
-)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock);
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock',
+  app.replace("import('./school-memberships.mjs')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant};'
+)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}})};
 await signin();
 await ctx.openPage('Attendance');
@@ -90,6 +98,23 @@ ctx.resetSession();role='owner';await signin();await ctx.openPage('School member
 const oldMount=membershipMount;await ctx.openPage('Attendance');await assert.rejects(async()=>oldMount.rpc('schools_current_plan',{p_school_id:'tenant-a'}));
 ctx.resetSession();isPlatform=true;await signin();ctx.switchTenant('_platform');await ctx.openPage('Membership plans');
 assert.equal(membershipMount.platform,true);assert.equal(membershipMount.schoolId,null);isPlatform=false;
+ctx.resetSession();role='owner';await signin();await ctx.openPage('Academic settings');
+assert.match($('screen').innerHTML,/Synthetic brand/);assert.match($('screen').innerHTML,/Create branch/);assert.match($('screen').innerHTML,/Autumn term/);
+const settingsForm=el();settingsForm.dataset={form:'saveYear'};settingsForm.data={name:'Example academic year',start:'2030-09-01',end:'2031-06-30'};
+await ctx.submitRecord(settingsForm);
+assert(requests.some(r=>r.path.includes('schools_save_academic_year')&&JSON.parse(r.body).p_school_id==='tenant-a'));
+await ctx.openPage('Academic reports');assert.deepEqual(reportsMount.roles,['owner']);
+await ctx.openPage('Inventory');assert.equal(inventoryMount.mode,'inventory');assert.equal(reportCleanup,1);
+await ctx.openPage('Visitors');assert.equal(inventoryMount.mode,'visitors');
+await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,true);assert.equal(payrollMount.canPrepare,true);
+ctx.resetSession();role='hr_manager';await signin();await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,false);assert.equal(payrollMount.canPrepare,true);
+ctx.resetSession();role='parent';await signin();assert.doesNotMatch($('nav').innerHTML,/data-target="(Inventory|Visitors|Payroll)"/);
+await ctx.openPage('Academic settings');assert.match($('screen').innerHTML,/Academic years/);assert.doesNotMatch($('screen').innerHTML,/Create year|Create branch|Save identity/);
+await ctx.openPage('Family services');const family=$('screen').children.at(-1);
+assert.match(family.children[1].innerHTML,/Request a meeting/);assert.match(family.children[1].innerHTML,/Open a ticket/);
+const familyForm=el();familyForm.dataset={family:'ticketOpen'};familyForm.data={category:'support',subject:'Synthetic support enquiry'};
+await family.events.submit({target:{closest:()=>familyForm},preventDefault(){}});
+assert(requests.some(r=>r.path.includes('schools_family_open_ticket')&&JSON.parse(r.body).p_school_id==='tenant-a'));
 ctx.resetSession();memberships=false;await signin();assert.match($('screen').innerHTML,/No school access yet/);
 ctx.resetSession();memberships=true;role='owner';useMfa=true;await signin();
 assert($('mfa').open);assert.equal(ctx.state.token,'');
