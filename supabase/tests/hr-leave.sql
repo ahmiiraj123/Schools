@@ -32,4 +32,10 @@ select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000014'
 do $$ begin if exists(select 1 from public.school_staff_directory) or exists(select 1 from public.school_leave_requests) or exists(select 1 from public.school_leave_decisions) then raise exception 'Parent HR leak'; end if; end $$;
 set local role anon;
 do $$ begin if has_table_privilege(current_user,'public.school_leave_requests','SELECT') then raise exception 'Anonymous read'; end if; end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000011',true);
+update public.school_staff_directory set department='Synthetic department' where user_id='10000000-0000-0000-0000-000000000012';
+reset role;
+do $ begin if (select count(*) from schools_private.staff_directory_edit_audit where acted_by='10000000-0000-0000-0000-000000000011')<>1 then raise exception 'Edit audit missing'; end if; end $;
 rollback;
