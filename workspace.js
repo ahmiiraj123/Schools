@@ -123,22 +123,23 @@ function showPagePager(count,offset=0){return count===51||offset?'<div class="ro
 const managers=['owner','principal','vice_principal','administrator'];
 const academics=[...managers,'exam_officer'];
 const finance=['owner','administrator','accountant'];
-const librarians=[...managers,'librarian'];
+const librarians=['owner','administrator','principal','librarian'];
+const transporters=['owner','administrator','principal','transport_manager'];
 const role=(...names)=>state.members.some(m=>m.school_id===state.school?.id&&names.includes(m.role));
 const can={
  Classes:()=>role(...managers), Admissions:()=>role(...managers,'receptionist'),Students:()=>role(...managers),Attendance:()=>role(...managers,'teacher'),
  'Fees & finance':()=>role(...finance),'School settings':()=>role('owner','administrator'),'Staff access':()=>role('owner'),
- Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians)
+ Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
 const read={
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','accountant','librarian','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Staff access':can['Staff access'],
+ 'School settings':can['School settings'],'Staff access':can['Staff access'],'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
- 'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>role(...librarians,'student','parent')
+ 'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Communications','Staff access','School settings'];
+const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Staff & leave','Staff access','School settings'];
 function entries(){if(state.school?.id==='_platform')return ['Platform schools'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
@@ -158,6 +159,7 @@ const external={
  'Fees & finance':{table:'school_fee_balances',columns:'*',order:'due_date.asc.nullslast'},
  'Communications':{table:'school_announcements',columns:'*'},
  'Library':{table:'school_library_titles',columns:'id,title,author,isbn,archived',order:'title.asc'},
+ 'Transport':{table:'school_transport_routes',columns:'id,name,vehicle_label,capacity,driver_user_id',order:'name.asc,id.asc'},
  'Staff access':{table:'school_memberships',columns:'user_id,role,active',order:'role.asc,user_id.asc'},
  'School settings':{table:'school_branch_preferences',columns:'branch_id,public_label,contact_email'}
 };
@@ -166,6 +168,12 @@ async function openPage(name,notice=''){
  state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Staff & leave'){
+ const hr=await import('./school-hr-leave.mjs');if(!still(run))return;
+ screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
+ const element=document.createElement('div');element.className='card';screen.append(element);
+ await hr.mountSchoolHr(element,{url:host,key,token:state.token,schoolId:state.school.id,userId:state.account?.id,roles:state.members.filter(m=>m.school_id===state.school.id).map(m=>m.role)});return;
+ }
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
  const needsStudents=(name==='Admissions'&&can.Students())||name==='Attendance'||(name==='Fees & finance'&&can[name]());
  const needsSubject=['Timetable','Learning','Exams'].includes(name);
@@ -197,8 +205,10 @@ const intros={
  'Learning':'Assignments and published learning work.',
  'Exams':'Create exams and control when results are made visible.',
  'Fees & finance':'Only record verified offline collections. This workspace does not collect online payments.',
- 'Library':'A register of school book titles and catalogue details.',
+ 'Library':'Browse the school catalogue, view copies and track permitted loans.',
+ 'Transport':'Manage or view assigned routes, stops and allocations. No live location tracking is used.',
  'Communications':'In-app announcements, restricted by school and audience. They do not send emails or texts.',
+ 'Staff & leave':'Staff directory and leave requests. Payroll is not enabled here.',
  'Staff access':'Manage access for existing accounts. This does not create login credentials or send invitations.',
  'School settings':'Set each branch’s public display label and contact email.'
 };
@@ -237,7 +247,8 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  case 'Fees & finance':return (editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):'')+
  (rows.length?table(['Invoice','Label','Billed','Paid','Outstanding','Receipts'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>']})):empty('No accessible invoices.'))+'<section id="fee-receipts" class="card" hidden></section>';
  case 'Library':return (editable?form('title','Add book title',field('Title','text','title','required maxlength="140"')+field('Author','text','author','maxlength="120"')+field('ISBN','text','isbn','maxlength="25"'),'Add title'):'')+
- (rows.length?table(['Title','Author','ISBN','State'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'available catalogue')])):empty('No catalogue entries yet.'));
+ (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
+ case 'Transport':return (editable?form('route','Add route',field('Route name','text','name','required maxlength="120"')+field('Vehicle label','text','vehicle','required maxlength="100"')+field('Capacity','number','capacity','required min="1" step="1"')+field('Existing driver account UUID (optional)','text','driver','maxlength="36"'),'Add route'):'')+(rows.length?table(['Route','Vehicle','Capacity','Stops and allocation'],rows.map(r=>[text(r.name),text(r.vehicle_label),text(r.capacity),'<button class="quiet" type="button" data-route="'+text(r.id)+'">View route</button>'])):empty('No accessible routes.'))+'<section class="card" id="route-detail" hidden></section>';
  case 'Communications':{const readIds=new Set(extra.map(x=>x.announcement_id));const a=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','student','parent','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
  return (editable?form('announcement','Create an in-app announcement',field('Title','text','title','required maxlength="120"')+field('Message','text','body','required maxlength="1000"')+select('Audience','audience',option('_all','All school members')+a.map(x=>option(x,short(x))).join('')),'Post announcement'):'')+
  (rows.length?rows.map(r=>'<article class="card"><div class="row between"><h2>'+text(r.title)+'</h2>'+status(r.audience||'all')+'</div><p>'+text(r.body)+'</p>'+(readIds.has(r.id)?'<span class="badge green">Read</span>':'<form data-form="readAnnouncement"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Mark read</button><div role="status"></div></form>')+'</article>').join(''):empty('No announcements for this account.'));}
@@ -265,9 +276,9 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
- button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null;
+ button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null;
  try {
  switch(key){
  case 'createSchool':if(!uuid(a.user))throw new ApiError(400);await rpc('schools_create_school',{p_name:a.name.trim(),p_slug:a.slug.trim(),p_owner_user_id:a.user,p_branch_name:a.branch.trim()});break;
@@ -299,6 +310,13 @@ async function submitRecord(formEl){
  case 'fee':intent=paymentIntent(key,{...schoolKey,p_student_id:a.student,p_label:a.label.trim(),p_currency:a.currency.toUpperCase(),p_amount_minor:minor(a.amount),p_due_date:a.date});await rpc('schools_issue_fee',intent.details);break;
  case 'payment':intent=paymentIntent(key,{...schoolKey,p_invoice_id:a.id,p_amount_minor:minor(a.amount),p_method:a.method});await rpc('schools_record_fee_payment',intent.details);break;
  case 'title':await rpc('schools_library_add_title',{...schoolKey,p_title:a.title.trim(),p_author:a.author.trim()||null,p_isbn:a.isbn.trim()||null});break;
+ case 'copy':await rpc('schools_library_add_copy',{...schoolKey,p_title_id:a.title,p_barcode:a.barcode.trim()});circulationTarget=a.title;break;
+ case 'checkout':if(!uuid(a.student))throw new ApiError(400);await rpc('schools_library_checkout',{...schoolKey,p_copy_id:a.copy,p_student_id:a.student,p_due_on:a.due});circulationTarget=a.title;break;
+ case 'returnLoan':await rpc('schools_library_return',{...schoolKey,p_loan_id:a.loan});circulationTarget=a.title;break;
+ case 'route':if((a.driver&&!uuid(a.driver))||!Number.isInteger(Number(a.capacity))||Number(a.capacity)<1)throw new ApiError(400);await rpc('schools_transport_add_route',{...schoolKey,p_name:a.name.trim(),p_vehicle_label:a.vehicle.trim(),p_capacity:Number(a.capacity),p_driver_user_id:a.driver||null});break;
+ case 'stop':if(!Number.isInteger(Number(a.order))||Number(a.order)<1)throw new ApiError(400);await rpc('schools_transport_add_stop',{...schoolKey,p_route_id:a.route,p_name:a.name.trim(),p_stop_order:Number(a.order)});routeTarget=a.route;break;
+ case 'allocate':if(!uuid(a.student))throw new ApiError(400);await rpc('schools_transport_assign',{...schoolKey,p_route_id:a.route,p_stop_id:a.stop,p_student_id:a.student});routeTarget=a.route;break;
+ case 'unallocate':await rpc('schools_transport_unassign',{...schoolKey,p_route_id:a.route,p_student_id:a.student});routeTarget=a.route;break;
  case 'announcement':await payload('school_announcements',{...scope,title:a.title.trim(),body:a.body.trim(),audience:a.audience==='_all'?null:a.audience});break;
  case 'readAnnouncement':try{await payload('school_announcement_receipts',{...scope,announcement_id:a.id});}catch(e){if(e.status!==409)throw e}break;
  case 'branchPreference':{const found=state.cache.list.some(r=>r.branch_id===a.id);
@@ -307,7 +325,7 @@ async function submitRecord(formEl){
  else await payload('school_branch_preferences',{...scope,branch_id:a.id,...details});break;}
  default:return;
  }
- if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);}
+ if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);if(circulationTarget&&state.screen==='Library')void libraryDetails(circulationTarget);if(routeTarget&&state.screen==='Transport')void routeDetails(routeTarget);}
  }catch(error){if(still(ver)){if(error.status===401){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
  finally{button.disabled=false;}
 }
@@ -354,6 +372,8 @@ document.addEventListener('click',e=>{
  if(b.dataset.linkKind&&b.dataset.linkId)void recordLinks(b.dataset.linkKind,b.dataset.linkId);
  if(b.dataset.results)void details('results',b.dataset.results);
  if(b.dataset.receipts)void details('receipts',b.dataset.receipts);
+ if(b.dataset.circulation)void libraryDetails(b.dataset.circulation);
+ if(b.dataset.route)void routeDetails(b.dataset.route);
 });
 screen.addEventListener('submit',e=>{const formEl=e.target.closest('form[data-form]');if(formEl){e.preventDefault();void submitRecord(formEl)}});
 if(!host){$('login').querySelector('button[type=submit]').disabled=true;authMessage('The secure workspace is not configured. You can still use the fictional design preview.')}
@@ -415,3 +435,57 @@ $('mfa-setup-form').addEventListener('submit',async e=>{
  }catch(error){if(run===setupRun)$('setup-status').textContent='The code wasn’t accepted. Try an up-to-date code.';}
  finally{submit.disabled=false;$('setup-code').value='';}
 });
+
+function rowSelect(col,rows){return rows.length?collection(rows,col):''}
+function fieldChooser(label,name,options){
+ return options?select(label,name,options):field(label+' UUID','text',name,'required maxlength="36"');
+}
+function hiddenField(name,value){return '<input type="hidden" name="'+name+'" value="'+escapeText(value)+'">'}
+async function libraryDetails(id){
+ const ver=controller(), panel=$('circulation'), row=state.cache.list.find(r=>r.id===id);
+ if(!panel||!row)return;
+ const run=Symbol();panel._request=run;panel.hidden=false;panel.textContent='Loading copies and loans…';
+ try{
+ const staff=can.Library();
+ const [copies,students]=await Promise.all([
+ records('school_library_copies','id,title_id,barcode,status',{filters:{title_id:id},order:'barcode.asc',limit:100}),
+ staff?records('school_students',core.school_students,{limit:200}).catch(()=>[]):[]
+ ]);
+ if(!still(ver)||panel._request!==run)return;
+ const copyIds=new Set(copies.map(r=>r.id));
+ const q=new URLSearchParams({school_id:'eq.'+state.school.id,select:'id,copy_id,student_id,checked_out_at,due_on,returned_at',order:'checked_out_at.desc',limit:'100'});
+ if(copies.length)q.set('copy_id','in.('+[...copyIds].join(',')+')');
+ const loans=copies.length?await api('/rest/v1/school_library_loans?'+q):[];
+ if(!still(ver)||panel._request!==run)return;
+ const name=new Map(students.map(s=>[s.id,s.display_name]));const barcode=new Map(copies.map(s=>[s.id,s.barcode]));
+ panel.innerHTML='<h2>'+escapeText(row.title)+'</h2>'+
+ (copies.length?table(['Copy barcode','State'],copies.map(x=>[escapeText(x.barcode),status(x.status)])):empty('No accessible copies.'))+
+ (staff?form('copy','Add a physical copy',hiddenField('title',id)+field('Barcode','text','barcode','required maxlength="100"'),'Add copy'):'')+
+ (staff&&copies.some(x=>x.status==='available')?form('checkout','Check out a copy',hiddenField('title',id)+select('Copy barcode','copy',collection(copies.filter(x=>x.status==='available'),'barcode'))+fieldChooser('Student','student',rowSelect('display_name',students))+field('Due date','date','due'),'Check out'):'')+
+ '<h3 class="data-title">Accessible loans</h3>'+
+ (loans.length?table(['Copy','Borrower','Due date','State',...(staff?['Action']:[])],loans.map(l=>[escapeText(barcode.get(l.copy_id)??'—'),escapeText(name.get(l.student_id)??(staff?l.student_id:'Linked student')),escapeText(l.due_on),status(l.returned_at?'returned':'checked out'),...(staff?[l.returned_at?'—':'<form data-form="returnLoan">'+hiddenField('title',id)+hiddenField('loan',l.id)+'<button type="submit" class="quiet">Return copy</button><div role="status"></div></form>']:[])])):empty('No loans available to this account for this title.'));
+ panel.scrollIntoView({block:'nearest'});
+ }catch(e){if(still(ver)&&panel._request===run)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(e))+'</div>';}
+}
+async function routeDetails(id){
+ const ver=controller(), panel=$('route-detail'),row=state.cache.list.find(r=>r.id===id);
+ if(!panel||!row)return;
+ const run=Symbol();panel._request=run;panel.hidden=false;panel.textContent='Loading route details…';
+ try{
+ const staff=can.Transport();
+ const [stops,allocations,students]=await Promise.all([
+ records('school_transport_stops','id,route_id,name,stop_order',{filters:{route_id:id},order:'stop_order.asc',limit:100}),
+ records('school_transport_allocations','route_id,stop_id,student_id',{filters:{route_id:id},limit:100}),
+ staff?records('school_students',core.school_students,{limit:200}).catch(()=>[]):[]
+ ]);
+ if(!still(ver)||panel._request!==run)return;
+ const name=new Map(students.map(s=>[s.id,s.display_name]));
+ panel.innerHTML='<h2>'+escapeText(row.name)+'</h2>'+
+ (stops.length?table(['Stop order','Stop'],stops.map(s=>[escapeText(s.stop_order),escapeText(s.name)])):empty('No accessible stops.'))+
+ (staff?form('stop','Add a stop',hiddenField('route',id)+field('Stop name','text','name','required maxlength="100"')+field('Stop order','number','order','required min="1" step="1"'),'Add stop'):'')+
+ (staff&&stops.length?form('allocate','Allocate a student',hiddenField('route',id)+select('Stop','stop',collection(stops))+fieldChooser('Student','student',rowSelect('display_name',students)),'Assign route'):'')+
+ '<h3 class="data-title">Visible allocations</h3>'+
+ (allocations.length?table(['Stop','Student',...(staff?['Action']:[])],allocations.map(r=>[escapeText(lookup(stops,r.stop_id)),escapeText(name.get(r.student_id)??(staff||role('driver')?r.student_id:'Linked student')),...(staff?['<form data-form="unallocate">'+hiddenField('route',id)+hiddenField('student',r.student_id)+'<button type="submit" class="quiet">Remove allocation</button><div role="status"></div></form>']:[])])):empty('No allocations available to this account.'));
+ panel.scrollIntoView({block:'nearest'});
+ }catch(e){if(still(ver)&&panel._request===run)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(e))+'</div>';}
+}
