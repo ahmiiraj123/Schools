@@ -137,11 +137,11 @@ const read={
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Inventory','Visitors','Staff & leave','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Payroll','Staff access','School settings','Academic settings','School membership'];
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','Membership plans'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
@@ -176,7 +176,7 @@ async function openPage(name,notice=''){
  state.cache=row;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawDocuments(row,offset)+refreshButtons()+'</div>';return;
  }
- if(['Inventory','Visitors','Payroll','Academic reports','Family services','Calendar & progression','Canteen','Hostel'].includes(name)){
+ if(['Inventory','Visitors','Payroll','Academic reports','Family services','Calendar & progression','Canteen','Hostel','Nurse follow-ups'].includes(name)){
  const token=state.token, schoolId=state.school?.id;
  const ownRoles=state.members.filter(m=>m.school_id===schoolId).map(m=>m.role);
  const routeApi=(path,options={})=>{
@@ -195,6 +195,12 @@ async function openPage(name,notice=''){
  }else if(name==='Calendar & progression'){
   await import('./school-calendar-progression.js');if(!still(run))return;
   reportCleanup=window.mountSchoolsCalendarProgression(pane,{url:host,key,token,schoolId,roles:ownRoles});
+ }else if(name==='Nurse follow-ups'){
+  if(!ownRoles.includes('nurse'))return;
+  const availability=await routeRpc('schools_welfare_context',{p_school:schoolId});if(!still(run))return;
+  if(availability?.enabled!==true){pane.innerHTML='<p class="empty">Nurse follow-up scheduling is not enabled for this school.</p>';return;}
+  const mod=await import('./school-welfare.mjs');if(!still(run))return;
+  await mod.mountSchoolWelfare(pane,{url:host,key,token,schoolId,roles:ownRoles});
  }else if(name==='Payroll'){
   const mod=await import('./school-payroll.mjs');if(!still(run))return;
   await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:ownRoles.some(r=>['owner','administrator','accountant','hr_manager'].includes(r)),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
@@ -270,6 +276,7 @@ const intros={
  'Staff access':'Manage access for existing accounts. This does not create login credentials or send invitations.',
  'School settings':'Set each branch’s public display label and contact email.',
  'Academic settings':'Manage school identity, branch names, academic years and terms.',
+ 'Nurse follow-ups':'Scheduling only. Do not enter medical or safeguarding notes.',
  'Documents':'Maintain a private school document index. This version stores titles and categories only, not files.',
  'Canteen':'View your school’s published menus; staff can update food listings. No orders or payments are taken here.',
  'Hostel':'Manage rooms, bed capacity and allocations with your school’s staff access.',
@@ -313,7 +320,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
  case 'Fees & finance':return (editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
- (rows.length?table(['Invoice','Label','Billed','Paid','Outstanding','Receipts'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>']})):empty('No accessible invoices.'))+'<section id="fee-receipts" class="card" hidden></section>';
+ (rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Receipts'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>']})):empty('No accessible invoices.'))+'<section id="fee-receipts" class="card" hidden></section>';
  case 'Library':return (editable?form('title','Add book title',field('Title','text','title','required maxlength="140"')+field('Author','text','author','maxlength="120"')+field('ISBN','text','isbn','maxlength="25"'),'Add title'):'')+
  (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
  case 'Transport':return (editable?form('route','Add route',field('Route name','text','name','required maxlength="120"')+field('Vehicle label','text','vehicle','required maxlength="100"')+field('Capacity','number','capacity','required min="1" step="1"')+field('Existing driver account UUID (optional)','text','driver','maxlength="36"'),'Add route'):'')+(rows.length?table(['Route','Vehicle','Capacity','Stops and allocation'],rows.map(r=>[text(r.name),text(r.vehicle_label),text(r.capacity),'<button class="quiet" type="button" data-route="'+text(r.id)+'">View route</button>'])):empty('No accessible routes.'))+'<section class="card" id="route-detail" hidden></section>';
@@ -344,9 +351,9 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
- button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null;
+ button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
  switch(key){
  case 'createSchool':if(!uuid(a.user))throw new ApiError(400);await rpc('schools_create_school',{p_name:a.name.trim(),p_slug:a.slug.trim(),p_owner_user_id:a.user,p_branch_name:a.branch.trim()});break;
@@ -392,6 +399,12 @@ async function submitRecord(formEl){
  else await payload('school_exam_results',{...scope,class_id:scan.class_id,exam_id:a.exam,student_id:a.student,score_percent:score});
  resultTarget=a.exam;break;}
  case 'fee':intent=paymentIntent(key,{...schoolKey,p_student_id:a.student,p_label:a.label.trim(),p_currency:a.currency.toUpperCase(),p_amount_minor:minor(a.amount),p_due_date:a.date});await rpc('schools_issue_fee',intent.details);break;
+ case 'refund':{
+ const context=$('fee-receipts')?._refundContext, cap=context?.remaining.get(a.payment);
+ if(state.screen!=='Fees & finance'||context?.invoice!==a.id||a.confirm!=='yes'||!Number.isSafeInteger(cap)||minor(a.amount)>cap)throw new ApiError(400);
+ const reason=String(a.reason??'').trim();if(reason.length<1||reason.length>160)throw new ApiError(400);
+ intent=paymentIntent(key,{...schoolKey,p_payment_id:a.payment,p_amount_minor:minor(a.amount),p_reason:reason});
+ await rpc('schools_record_fee_refund',intent.details);refundTarget=context.invoice;break;}
  case 'payment':intent=paymentIntent(key,{...schoolKey,p_invoice_id:a.id,p_amount_minor:minor(a.amount),p_method:a.method});await rpc('schools_record_fee_payment',intent.details);break;
  case 'title':await rpc('schools_library_add_title',{...schoolKey,p_title:a.title.trim(),p_author:a.author.trim()||null,p_isbn:a.isbn.trim()||null});break;
  case 'copy':await rpc('schools_library_add_copy',{...schoolKey,p_title_id:a.title,p_barcode:a.barcode.trim()});circulationTarget=a.title;break;
@@ -409,7 +422,7 @@ async function submitRecord(formEl){
  else await payload('school_branch_preferences',{...scope,branch_id:a.id,...details});break;}
  default:return;
  }
- if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);if(circulationTarget&&state.screen==='Library')void libraryDetails(circulationTarget);if(routeTarget&&state.screen==='Transport')void routeDetails(routeTarget);if(homeworkTarget&&state.screen==='Learning')void homeworkDetails(homeworkTarget);}
+ if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.');if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);if(circulationTarget&&state.screen==='Library')void libraryDetails(circulationTarget);if(routeTarget&&state.screen==='Transport')void routeDetails(routeTarget);if(homeworkTarget&&state.screen==='Learning')void homeworkDetails(homeworkTarget);if(refundTarget&&state.screen==='Fees & finance')void details('receipts',refundTarget);}
  }catch(error){if(still(ver)){if(error.status===401){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
  finally{button.disabled=false;}
 }
@@ -422,10 +435,30 @@ async function details(kind,id){
  panel.hidden=false;panel.textContent='Loading '+kind+'…';
  try{
  if(kind==='receipts'){
- const payments=await records('school_fee_payments','receipt_reference,amount_minor,method,recorded_at',{filters:{invoice_id:id},order:'recorded_at.desc'});
+ panel._refundContext=null;
+ const [payments,refundResult]=await Promise.all([
+ records('school_fee_payments','id,receipt_reference,amount_minor,method,recorded_at',{filters:{invoice_id:id},order:'recorded_at.desc,id.asc',limit:100}),
+ records('school_fee_refunds','id,payment_id,amount_minor,reason,refund_reference,recorded_at',{filters:{invoice_id:id},order:'recorded_at.desc,id.asc',limit:1000}).then(rows=>({rows})).catch(error=>({error}))
+ ]);
  if(!still(ver)||panel._details!==lookupId)return;
- panel.innerHTML='<h2>Recorded receipts</h2>'+(payments.length?table(['Receipt reference','Amount','Method','Date'],payments.map(p=>[escapeText(p.receipt_reference),escapeText(money(p.amount_minor,listRow.currency)),escapeText(short(p.method)),escapeText(displayDate(p.recorded_at))])):empty('No accessible receipts for this invoice.'))+
- (can['Fees & finance']()&&Number(listRow.outstanding_minor)>0?form('payment','Record money already received','<input type="hidden" name="id" value="'+escapeText(id)+'">'+field('Amount in minor units','number','amount','required min="1" step="1" max="'+escapeText(listRow.outstanding_minor)+'"')+select('Method','method',option('cash','Cash')+option('bank_transfer','Bank transfer')+option('card_external','Card paid elsewhere')),'Record payment'):'');
+ const refunds=refundResult.rows??[], refunded=new Map(), remaining=new Map();
+ const paymentRefs=new Map(payments.map(p=>[p.id,p.receipt_reference]));
+ for(const record of refunds)refunded.set(record.payment_id,(refunded.get(record.payment_id)??0)+Number(record.amount_minor));
+ const writable=can['Fees & finance']()&&!refundResult.error&&refunds.length<1000;
+ if(writable)for(const p of payments){const cap=Number(p.amount_minor)-(refunded.get(p.id)??0);if(Number.isSafeInteger(cap)&&cap>0)remaining.set(p.id,cap)}
+ if(writable)panel._refundContext={invoice:id,remaining};
+ panel.innerHTML='<h2>Recorded receipts</h2><p class="note">This records money already refunded outside Schools. It does not transfer funds or email a guardian.</p>'+
+ (payments.length?table(['Receipt reference','Amount received','Method','Date',...(writable?['External refund']:[])],payments.map(p=>{
+ const cap=remaining.get(p.id);
+ const controls=cap?'<details><summary>Record external refund</summary>'+form('refund','Record external refund',
+ hiddenField('id',id)+hiddenField('payment',p.id)+field('Amount in minor units','number','amount','required min="1" step="1" max="'+escapeText(cap)+'"')+
+ field('Reason (visible to a linked guardian)','text','reason','required maxlength="160"')+'<label class="span"><input style="width:auto;min-height:auto" type="checkbox" name="confirm" value="yes" required> I confirm the money has already been returned outside Schools.</label>','Save refund record')+'</details>':'—';
+ return [escapeText(p.receipt_reference),escapeText(money(p.amount_minor,listRow.currency)),escapeText(short(p.method)),escapeText(displayDate(p.recorded_at)),...(writable?[controls]:[])];
+ })):empty('No accessible receipts for this invoice.'))+
+ '<h3 class="data-title">Recorded external refunds</h3>'+
+ (refundResult.error?'<p class="note warn" role="status">Refund records are currently unavailable.</p>':refunds.length?table(['Original receipt','Refund reference','Amount refunded','Date','Reason'],refunds.map(r=>[escapeText(paymentRefs.get(r.payment_id)??'Receipt'),escapeText(r.refund_reference??'—'),escapeText(money(r.amount_minor,listRow.currency)),escapeText(displayDate(r.recorded_at)),escapeText(r.reason??'—')])):empty('No accessible external refunds recorded for this invoice.'))+
+ (refunds.length===1000?'<p class="note warn">Only the latest 1,000 refunds are shown. Recording further refunds from this view is disabled until the existing records can be reviewed.</p>':'')+
+ (can['Fees & finance']()&&Number(listRow.outstanding_minor)>0?form('payment','Record money already received',hiddenField('id',id)+field('Amount in minor units','number','amount','required min="1" step="1" max="'+escapeText(listRow.outstanding_minor)+'"')+select('Method','method',option('cash','Cash')+option('bank_transfer','Bank transfer')+option('card_external','Card paid elsewhere')),'Record payment'):'');
  }else{
  const [results,students]=await Promise.all([
  records('school_exam_results','student_id,score_percent',{filters:{exam_id:id},limit:100}),

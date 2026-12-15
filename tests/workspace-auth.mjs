@@ -11,7 +11,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementB
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, isPlatform=false, hasResponse=false, hasFeedback=false;
+let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
@@ -37,6 +37,11 @@ const fetch=async (url,options)=>{
   if(path.includes('schools_directory_choices'))return jsonResponse(200,emptyDirectory?[]:[{id:'student',display_name:'Fictional student'}]);
   if(path.includes('schools_list_documents'))return jsonResponse(200,[{id:'policy-example',title:'Sample policy',kind:'policy',extension:'pdf',state:'draft_metadata',created_at:'2026-01-01T00:00:00Z'}]);
   if(path.includes('schools_membership_audit'))return jsonResponse(200,[{occurred_at:'2026-01-01T00:00:00Z',actor_id:'owner-test',target_id:'member-test',action:'assigned'}]);
+  if(path.includes('schools_welfare_context'))return jsonResponse(200,{enabled:false,roster:[]});
+  if(path.includes('school_fee_balances'))return jsonResponse(200,[{id:'invoice',label:'Example tuition',currency:'GBP',amount_minor:1500,paid_minor:650,refunded_minor:350,outstanding_minor:850}]);
+  if(path.includes('school_fee_payments'))return jsonResponse(200,[{id:'original-payment',receipt_reference:'RCPT-1',amount_minor:1000,method:'cash',recorded_at:'2026-01-01T12:00:00Z'}]);
+  if(path.includes('school_fee_refunds'))return jsonResponse(200,[{id:'refund-history',payment_id:'original-payment',amount_minor:350,reason:'<Refund receipt note>',recorded_at:'2026-01-02T12:00:00Z'}]);
+  if(path.includes('schools_record_fee_refund'))return failRefund?jsonResponse(503,{code:'unavailable'}):jsonResponse(200,'mock-refund');
   if(path.includes('school_settings'))return jsonResponse(200,[{timezone:'Europe/London',currency:'GBP',language:'en',brand_name:'Synthetic brand',website_url:''}]);
   if(path.includes('school_academic_years'))return jsonResponse(200,[{id:'year-one',name:'Year 2026',starts_on:'2026-09-01',ends_on:'2027-07-01'}]);
   if(path.includes('school_terms'))return jsonResponse(200,[{id:'term-one',year_id:'year-one',name:'Autumn term',starts_on:'2026-09-01',ends_on:'2026-12-20'}]);
@@ -67,7 +72,7 @@ const reportsMock=async()=>{window.mountSchoolsAcademicReports=(_el,options)=>{r
 
 const mountPlanMock=async()=>({mountMembershipPlans:async (el,options)=>{membershipMount=options}});
 const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock',
-  app.replace("import('./school-memberships.mjs')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant};'
+  app.replace("import('./school-memberships.mjs')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant,details};'
 )(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}})};
 await signin();
@@ -108,6 +113,18 @@ assert.match($('homework-details').innerHTML,/&lt;Private teacher note&gt;/);ass
 ctx.resetSession();role='parent';await signin();await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');assert.match($('homework-details').innerHTML,/Private feedback/);assert.doesNotMatch($('homework-details').innerHTML,/Give private feedback|Submit your response/);
 assert(!($('nav').innerHTML.includes('School membership')));
 ctx.resetSession();role='owner';await signin();await ctx.openPage('School membership');assert.equal(membershipMount.schoolId,'tenant-a');assert.equal(membershipMount.platform,false);
+await ctx.openPage('Fees & finance');await ctx.details('receipts','invoice');
+assert.match($('fee-receipts').innerHTML,/External refund/);
+assert.match($('fee-receipts').innerHTML,/max="650"/);
+assert.match($('fee-receipts').innerHTML,/&lt;Refund receipt note&gt;/);
+const refund=el();refund.dataset={form:'refund'};refund.data={id:'invoice',payment:'original-payment',amount:'300',reason:'Returned cash'};
+let trialRefundStart=requests.length;await ctx.submitRecord(refund);assert(!requests.slice(trialRefundStart).some(r=>r.path.includes('schools_record_fee_refund')));
+refund.data.confirm='yes';refund.data.reason=' ';trialRefundStart=requests.length;await ctx.submitRecord(refund);assert(!requests.slice(trialRefundStart).some(r=>r.path.includes('schools_record_fee_refund')));refund.data.reason='Returned cash';refund.data.amount='651';trialRefundStart=requests.length;await ctx.submitRecord(refund);assert(!requests.slice(trialRefundStart).some(r=>r.path.includes('schools_record_fee_refund')));
+refund.data.amount='300';failRefund=true;trialRefundStart=requests.length;await ctx.submitRecord(refund);
+failRefund=false;await ctx.submitRecord(refund);
+const refundRequests=requests.slice(trialRefundStart).filter(r=>r.path.includes('schools_record_fee_refund')).map(r=>JSON.parse(r.body));
+assert.equal(refundRequests.length,2);assert.equal(refundRequests[0].p_request_id,refundRequests[1].p_request_id);assert.equal(refundRequests[1].p_payment_id,'original-payment');
+await ctx.openPage('School membership');
 const oldMount=membershipMount;await ctx.openPage('Attendance');await assert.rejects(async()=>oldMount.rpc('schools_current_plan',{p_school_id:'tenant-a'}));
 ctx.resetSession();isPlatform=true;await signin();ctx.switchTenant('_platform');await ctx.openPage('Membership plans');
 assert.equal(membershipMount.platform,true);assert.equal(membershipMount.schoolId,null);isPlatform=false;
@@ -127,7 +144,13 @@ const docForm=el();docForm.dataset={form:'documentRegister'};docForm.data={title
 await ctx.submitRecord(docForm);assert(requests.some(r=>r.path.includes('schools_register_document')&&JSON.parse(r.body).p_title==='Sample form'));
 await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,true);assert.equal(payrollMount.canPrepare,true);
 ctx.resetSession();role='hr_manager';await signin();await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,false);assert.equal(payrollMount.canPrepare,true);
-ctx.resetSession();role='parent';await signin();assert.doesNotMatch($('nav').innerHTML,/data-target="(Inventory|Visitors|Payroll|Documents|Hostel)"/);
+ctx.resetSession();role='nurse';await signin();await ctx.openPage('Nurse follow-ups');
+assert.match($('screen').children.at(-1).innerHTML,/not enabled for this school/);
+assert(requests.some(r=>r.path.includes('schools_welfare_context')&&JSON.parse(r.body).p_school==='tenant-a'));
+ctx.resetSession();role='parent';await signin();await ctx.openPage('Fees & finance');await ctx.details('receipts','invoice');
+assert.match($('fee-receipts').innerHTML,/Recorded external refunds/);assert.doesNotMatch($('fee-receipts').innerHTML,/data-form="refund"/);
+const parentRefundStart=requests.length;await ctx.submitRecord(refund);assert.equal(requests.length,parentRefundStart);
+assert.doesNotMatch($('nav').innerHTML,/data-target="(Inventory|Visitors|Payroll|Documents|Hostel)"/);
 await ctx.openPage('Canteen');assert.deepEqual(campusMount.roles,['parent']);await ctx.openPage('Academic settings');assert.match($('screen').innerHTML,/Academic years/);assert.doesNotMatch($('screen').innerHTML,/Create year|Create branch|Save identity/);
 await ctx.openPage('Family services');const family=$('screen').children.at(-1);
 assert.match(family.children[1].innerHTML,/Request a meeting/);assert.match(family.children[1].innerHTML,/Open a ticket/);
