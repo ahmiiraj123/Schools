@@ -38,7 +38,7 @@ create function schools_private.register_document(p_school_id uuid,p_title text,
 language plpgsql volatile security definer set search_path='' as $$
 declare v_id uuid; begin
  perform schools_private.require_document_role(p_school_id,false);
- perform 1 from public.schools where id=p_school_id for update;
+ perform 1 from public.schools as s where s.id=p_school_id for update;
  insert into schools_private.school_documents(school_id,title,kind,extension,created_by) values(p_school_id,trim(p_title),p_kind,lower(trim(p_extension)),auth.uid()) returning id into v_id;
  perform schools_private.log_write(p_school_id,'document.metadata.register',v_id); return v_id;
 end;
@@ -54,7 +54,7 @@ create function schools_private.archive_document(p_school_id uuid,p_document_id 
 language plpgsql volatile security definer set search_path='' as $$
 begin
  perform schools_private.require_document_role(p_school_id,false);
- perform 1 from public.schools where id=p_school_id for update;
+ perform 1 from public.schools as s where s.id=p_school_id for update;
  update schools_private.school_documents set state='archived',archived_at=now(),archived_by=auth.uid()
  where school_id=p_school_id and id=p_document_id and state='draft_metadata';
  if not found then raise exception 'Document unavailable or archived'; end if;
@@ -88,7 +88,7 @@ create function schools_private.export_document_index(p_school_id uuid) returns 
 language plpgsql volatile security definer set search_path='' as $$
 declare v_count integer; begin
  perform schools_private.require_document_role(p_school_id,true);
- perform 1 from public.schools where id=p_school_id for update;
+ perform 1 from public.schools as s where s.id=p_school_id for update;
  select count(*) into v_count from (select 1 from schools_private.school_documents d where d.school_id=p_school_id limit 501) scoped;
  if v_count>500 then raise exception 'This export supports at most 500 document entries'; end if;
  perform schools_private.log_write(p_school_id,'document.metadata.export',p_school_id);
