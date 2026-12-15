@@ -35,12 +35,12 @@ using (schools_private.has_role(school_id) and (not archived or schools_private.
 create policy library_copies_read on public.school_library_copies for select to authenticated using (
  (select exists (select 1 from public.school_library_titles t where t.school_id=school_library_copies.school_id and t.id=school_library_copies.title_id)));
 create function schools_private.library_is_borrower(p_tenant uuid,p_student uuid) returns boolean
- language sql stable security definer set search_path='' as $
+ language sql stable security definer set search_path='' as $$
  select exists (select 1 from public.school_students s where s.school_id=p_tenant and s.id=p_student and
  ((s.user_id=(select auth.uid()) and schools_private.has_role(p_tenant,array['student']::public.school_role[])) or
  (schools_private.has_role(p_tenant,array['parent']::public.school_role[]) and
  exists(select 1 from schools_private.guardians g where g.school_id=p_tenant and g.student_id=p_student and g.guardian_user_id=(select auth.uid())))))
- $;
+ $$;
 revoke execute on function schools_private.library_is_borrower(uuid,uuid) from public,anon,authenticated;
 grant execute on function schools_private.library_is_borrower(uuid,uuid) to authenticated;
 create policy library_loans_read on public.school_library_loans for select to authenticated using (
