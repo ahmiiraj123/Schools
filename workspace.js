@@ -368,7 +368,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -422,6 +422,11 @@ async function submitRecord(formEl){
  case 'staffOut':{
  if(state.screen!=='Staff time'||!state.cache.ownDirectory?.length||state.cache.openEntry?.id!==a.entry)throw new ApiError(409);
  intent=paymentIntent(key,{...schoolKey,p_entry_id:a.entry});await rpc('schools_staff_clock_out',intent.details);break;}
+ case 'staffCorrect':{
+ const entry=state.cache.rows?.find(r=>r.id===a.entry), reason=String(a.reason??'').trim(), time=managerCloseUtc(a.verified);
+ if(state.screen!=='Staff time'||!entry||entry.clocked_out_at||entry.employee_id===state.account?.id||!time||!Number.isFinite(Date.parse(entry.clocked_in_at))||Date.parse(time)<Date.parse(entry.clocked_in_at)||Date.parse(time)>Date.now()||reason.length<5||reason.length>300)
+  throw new ApiError(400);
+ await rpc('schools_hr_close_staff_time',{...schoolKey,p_entry_id:entry.id,p_clocked_out_at:time,p_reason:reason});break;}
  case 'timetablePreview':{await previewTimetable(a,formEl,ver);return;}
  case 'timetableCommit':{await commitTimetable(a,ver);return;}
  case 'refund':{
@@ -849,14 +854,14 @@ async function loadStaffTime(offset){
  return {rows,ownDirectory,openEntry:active[0]??null};
 }
 function drawStaffTime({rows,ownDirectory,openEntry},offset){
- const text=escapeText;
+ const text=escapeText, mayAdjust=role('owner','administrator','hr_manager');
  const mine=ownDirectory.length?(openEntry?
  '<section class="card"><h2>Your open work session</h2><p>Started '+text(staffTimeLabel(openEntry.clocked_in_at))+'</p>'+
  form('staffOut','Finish this session',hiddenField('entry',openEntry.id),'Clock out')+'</section>':
  form('staffIn','Your work session','<p class="span muted">The server records the time at which you clock in.</p>','Clock in')):
  '<p class="note">Your account does not have a staff-directory record for this school. An authorised school administrator can link it.</p>';
  return mine+'<section class="card"><h2>Accessible staff time records</h2>'+
- (rows.length?table(['Staff member','Started','Finished','Status'],rows.slice(0,50).map(x=>[text(x.employee_name),text(staffTimeLabel(x.clocked_in_at)),text(staffTimeLabel(x.clocked_out_at)),status(x.clocked_out_at?'recorded':'open')])):empty('No accessible time records.'))+showPagePager(rows.length,offset)+'</section>';
+ (rows.length?table(['Staff member','Started','Finished','Status',...(mayAdjust?['Manager action']:[])],rows.slice(0,50).map(x=>[text(x.employee_name),text(staffTimeLabel(x.clocked_in_at)),text(staffTimeLabel(x.clocked_out_at)),status(x.clocked_out_at?'recorded':'open'),...(mayAdjust?[managerCloseControl(x)]:[])])):empty('No accessible time records.'))+showPagePager(rows.length,offset)+'</section>';
 }
 function drawTimetableDraft(classes,subjects){
  if(!classes.length||!subjects.length)return empty('Create at least one class and one subject in the timetable workspace before generating a draft.')+button('Open timetable','Timetable');
@@ -934,3 +939,24 @@ async function commitTimetable(a,ver){
 function utc(v){return new Date(v).toISOString().replace('T',' ').slice(0,16)+' UTC';}
 
 function staffTimeLabel(value){if(!value||!Number.isFinite(Date.parse(value)))return '—';return new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(value));}
+
+function managerCloseUtc(value){
+ if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value??''))return null;
+ const candidate=value.length===16?value+':00':value;
+ const out=new Date(candidate+'Z');
+ if(!Number.isFinite(+out)||out.toISOString().slice(0,19)!==candidate)return null;
+ return out.toISOString();
+}
+function managerCloseControl(entry){
+ if(entry.clocked_out_at||!state.account?.id||entry.employee_id===state.account.id)return '—';
+ const startUtc=Number.isFinite(Date.parse(entry.clocked_in_at))?new Date(entry.clocked_in_at).toISOString().slice(0,19):'';
+ if(!startUtc)return '—';
+ // Rounded up for second-granularity input. Database verifies the exact authorised entry.
+ const min=new Date(Math.ceil(Date.parse(entry.clocked_in_at)/1000)*1000).toISOString().slice(0,19);
+ const max=new Date().toISOString().slice(0,19);
+ return '<details><summary>Record verified clock-out</summary>'+form('staffCorrect','Close someone else’s open session',hiddenField('entry',entry.id)+
+ '<p class="span muted">Recorded clock-in: '+escapeText(startUtc.replace('T',' '))+' UTC. Enter the actual verified clock-out time in UTC, not your local time. This does not change payroll.</p>'+
+ field('Verified clock-out (UTC)','datetime-local','verified','required step="1" min="'+min+'" max="'+max+'"')+
+ field('Private manager reason','text','reason','required minlength="5" maxlength="300"')+
+ '<p class="span muted">Use a short factual reason. Do not add medical, safeguarding or payment details. The reason is stored only in the private audit record.</p>','Save audited clock-out')+'</details>';
+}
