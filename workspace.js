@@ -7,7 +7,8 @@ let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
 const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null};
-let requestEpoch=0;
+let requestEpoch=0;let reportCleanup=null;
+function releaseReports(){if(typeof reportCleanup==='function')reportCleanup();reportCleanup=null;}
 const screen=$('screen');
 function clear(el){el.replaceChildren();el.hidden=true;}
 function authMessage(text){$('auth-message').textContent=text}
@@ -15,7 +16,7 @@ function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
- requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;
+ releaseReports();requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';$('gate').hidden=false;clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
@@ -124,6 +125,7 @@ const managers=['owner','principal','vice_principal','administrator'];
 const academics=[...managers,'exam_officer'];
 const finance=['owner','administrator','accountant'];
 const librarians=['owner','administrator','principal','librarian'];
+const employees=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
 const transporters=['owner','administrator','principal','transport_manager'];
 const role=(...names)=>state.members.some(m=>m.school_id===state.school?.id&&names.includes(m.role));
 const can={
@@ -135,17 +137,18 @@ const read={
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Staff & leave','Staff access','School settings','School membership'];
+const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Inventory','Visitors','Staff & leave','Payroll','Staff access','School settings','Academic settings','School membership'];
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','Membership plans'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
 }
 function switchTenant(id){
+ releaseReports();
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
  if(!target)return;state.school=target;$('tenant').value=id;
  state.screen=id==='_platform'?'Platform schools':'Overview';
@@ -165,9 +168,36 @@ const external={
 };
 async function openPage(name,notice=''){
  if(!entries().includes(name))return;
- state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
+ releaseReports();state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(['Inventory','Visitors','Payroll','Academic reports','Family services'].includes(name)){
+ const token=state.token, schoolId=state.school?.id;
+ const ownRoles=state.members.filter(m=>m.school_id===schoolId).map(m=>m.role);
+ const routeApi=(path,options={})=>{
+  if(!still(run)||state.school?.id!==schoolId||state.screen!==name)throw new ApiError(403);
+  return api(path,{...options,token});
+ };
+ const routeRpc=(key,body)=>routeApi('/rest/v1/rpc/'+key,{method:'POST',body});
+ screen.innerHTML=title(name,intros[name]);
+ const pane=document.createElement('div');pane.className='card';screen.append(pane);
+ if(name==='Inventory'||name==='Visitors'){
+  const mod=await import('./school-inventory-visitors.mjs');if(!still(run))return;
+  await mod.mountSchoolInventoryVisitors(pane,{url:host,key,token,schoolId,roles:ownRoles,mode:name==='Visitors'?'visitors':'inventory'});
+ }else if(name==='Payroll'){
+  const mod=await import('./school-payroll.mjs');if(!still(run))return;
+  await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:ownRoles.some(r=>['owner','administrator','accountant','hr_manager'].includes(r)),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
+ }else if(name==='Academic reports'){
+  await import('./academic-reports.js');if(!still(run))return;
+  reportCleanup=window.mountSchoolsAcademicReports(pane,{url:host,key,token,schoolId,roles:ownRoles});
+ }else await mountFamily(pane,{api:routeApi,rpc:routeRpc,schoolId,roles:ownRoles,userId:state.account?.id});
+ return;
+ }
+ if(name==='Academic settings'){
+ const data=await loadAcademicSettings();if(!still(run))return;
+ state.cache=data;
+ screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawAcademicSettings(data)+refreshButtons()+'</div>';return;
+ }
  if(name==='Membership plans'||name==='School membership'){
  const platform=name==='Membership plans';
  if(platform&&!state.platform||!platform&&!role('owner'))return;
@@ -227,7 +257,13 @@ const intros={
  'Communications':'In-app announcements, restricted by school and audience. They do not send emails or texts.',
  'Staff & leave':'Staff directory and leave requests. Payroll is not enabled here.',
  'Staff access':'Manage access for existing accounts. This does not create login credentials or send invitations.',
- 'School settings':'Set each branch’s public display label and contact email.'
+ 'School settings':'Set each branch’s public display label and contact email.',
+ 'Academic settings':'Manage school identity, branch names, academic years and terms.',
+ 'Academic reports':'Prepare school report cards and certificates, or view documents shared with you.',
+ 'Inventory':'School stock and stock adjustments.',
+ 'Visitors':'Manage your school visitor register.',
+ 'Payroll':'Prepare payroll records or view your own approved payslips. No money is transferred.',
+ 'Family services':'Linked families can request a school meeting. Members can open and track support or feedback tickets.'
 };
 const lookup=(list,id,fallback='—')=>list.find(x=>x.id===id)?.name??fallback;
 const collection=(rows,key='name')=>'<option value="">Select…</option>'+rows.map(r=>option(r.id,r[key])).join('');
@@ -293,7 +329,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null;
  try {
@@ -315,6 +351,10 @@ async function submitRecord(formEl){
  case 'lesson':if(!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
  await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:datetime(a.start),ends_at:datetime(a.end),room:a.room.trim().toLowerCase()});break;
  case 'assignment':if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
+ case 'saveSchoolSettings':await rpc('schools_save_settings',{...schoolKey,p_timezone:a.timezone.trim(),p_currency:a.currency.trim().toUpperCase(),p_language:a.language.trim(),p_brand_name:a.brand.trim(),p_website_url:a.website.trim()||null});break;
+ case 'saveBranch':await rpc('schools_save_branch',{...schoolKey,p_name:a.name.trim(),p_branch_id:a.id||null});break;
+ case 'saveYear':await rpc('schools_save_academic_year',{...schoolKey,p_name:a.name.trim(),p_starts_on:a.start,p_ends_on:a.end,p_year_id:a.id||null});break;
+ case 'saveTerm':await rpc('schools_save_term',{...schoolKey,p_year_id:a.year,p_name:a.name.trim(),p_starts_on:a.start,p_ends_on:a.end,p_term_id:a.id||null});break;
  case 'publishAssignment':{const draft=state.cache.list.find(r=>r.id===a.assignment);if(!draft||draft.published||!a.due||Date.parse(a.due)<=Date.now())throw new ApiError(400);await payload('school_assignments',{due_at:datetime(a.due),published:true},'PATCH',{...scope,id:a.assignment});break;}
  case 'homeworkResponse':case 'homeworkFeedback':{
  const candidate=state.cache.list.find(r=>r.id===a.assignment);
@@ -568,4 +608,84 @@ async function homeworkDetails(id){
  (results.length===100?'<p class="muted">Showing the first 100 accessible submissions.</p>':'');
  panel.scrollIntoView({block:'nearest'});
  }catch(e){if(still(ver)&&panel._request===run)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(e))+'</div>';}
+}
+
+async function loadAcademicSettings(){
+ const [settings,branches,years,terms]=await Promise.all([
+  records('school_settings','timezone,currency,language,brand_name,website_url',{limit:1}),
+  records('school_branches','id,name',{limit:100,order:'name.asc'}),
+  records('school_academic_years','id,name,starts_on,ends_on',{limit:150,order:'starts_on.desc'}),
+  records('school_terms','id,year_id,name,starts_on,ends_on',{limit:300,order:'starts_on.asc'})
+ ]);
+ return {settings:settings[0]??{},branches,years,terms};
+}
+function drawAcademicSettings({settings,branches,years,terms}){
+ const owner=role('owner'), leadership=role(...managers), text=escapeText;
+ const val=(value)=>' value="'+text(value??'')+'"';
+ const dayFields=(r={})=>field('Starts on','date','start','required'+val(r.starts_on))+field('Ends on','date','end','required'+val(r.ends_on));
+ const nameField=name=>field('Name','text','name','required maxlength="120"'+val(name));
+ const readInfo='<section class="card"><h2>School identity</h2><p><strong>'+text(settings.brand_name??state.school.name)+'</strong></p><dl><dt>Time zone</dt><dd>'+text(settings.timezone??'Not configured')+'</dd><dt>Currency</dt><dd>'+text(settings.currency??'Not configured')+'</dd><dt>Language</dt><dd>'+text(settings.language??'Not configured')+'</dd><dt>Website</dt><dd>'+text(settings.website_url??'Not configured')+'</dd></dl></section>';
+ const writeInfo=form('saveSchoolSettings','School identity',field('Brand name','text','brand','required maxlength="120"'+val(settings.brand_name??state.school.name))+field('IANA time zone','text','timezone','required maxlength="80"'+val(settings.timezone??'Europe/London'))+field('Currency code','text','currency','required minlength="3" maxlength="3"'+val(settings.currency??'GBP'))+field('Language code','text','language','required maxlength="35"'+val(settings.language??'en-GB'))+field('HTTPS website (optional)','url','website','maxlength="400"'+val(settings.website_url)),'Save identity');
+ const branchRows=branches.length?table(['Branch',...(owner?['Action']:[])],branches.map(r=>[text(r.name),...(owner?['<details><summary>Rename</summary>'+form('saveBranch','Rename branch',hiddenField('id',r.id)+nameField(r.name),'Save name')+'</details>']:[])])):empty('No branches.');
+ const yearRows=years.length?table(['Academic year','Starts','Ends',...(leadership?['Action']:[])],years.map(r=>[text(r.name),text(r.starts_on),text(r.ends_on),...(leadership?['<details><summary>Edit</summary>'+form('saveYear','Edit academic year',hiddenField('id',r.id)+nameField(r.name)+dayFields(r),'Save year')+'</details>']:[])])):empty('No academic years.');
+ const termRows=terms.length?table(['Term','Academic year','Starts','Ends',...(leadership?['Action']:[])],terms.map(r=>[text(r.name),text(lookup(years,r.year_id)),text(r.starts_on),text(r.ends_on),...(leadership?['<details><summary>Edit</summary>'+form('saveTerm','Edit term',hiddenField('id',r.id)+hiddenField('year',r.year_id)+nameField(r.name)+dayFields(r),'Save term')+'</details>']:[])])):empty('No academic terms.');
+ return (owner?writeInfo:readInfo)+'<section class="card"><h2>Branches</h2>'+branchRows+'</section>'+(owner?form('saveBranch','Add branch',nameField(''),'Create branch'):'')+
+ '<section class="card"><h2>Academic years</h2>'+yearRows+'</section>'+(leadership?form('saveYear','Add academic year',nameField('')+dayFields(),'Create year'):'')+
+ '<section class="card"><h2>Terms</h2>'+termRows+'</section>'+(leadership&&years.length?form('saveTerm','Add term',select('Academic year','year',collection(years))+nameField('')+dayFields(),'Create term'):'');
+}
+
+async function mountFamily(pane,{api,rpc,schoolId,roles,userId}){
+ const staff=roles.some(r=>['owner','administrator','principal'].includes(r)), teacher=roles.includes('teacher'), parent=roles.includes('parent');
+ const enc=encodeURIComponent, tenant='school_id=eq.'+enc(schoolId), text=escapeText;
+ const scoped=(table,columns,extra)=>api('/rest/v1/'+table+'?'+tenant+'&select='+enc(columns)+(extra?'&'+extra:'')+'&limit=100');
+ const wrap=(kind,label,body,action)=>'<form data-family="'+kind+'" class="form-grid"><h3 class="span">'+label+'</h3>'+body+'<button class="action" type="submit">'+action+'</button><div class="span muted" role="status"></div></form>';
+ const mark=(kind,label,data)=>'<form data-family="'+kind+'" class="row">'+Object.entries(data).map(([k,v])=>hiddenField(k,v)).join('')+'<button class="quiet" type="submit">'+label+'</button><span class="muted" role="status"></span></form>';
+ const viewMeeting=parent||teacher||staff;
+ const priorStatus=document.createElement('div');priorStatus.setAttribute('role','status');
+ const content=document.createElement('div');content.className='stack';pane.replaceChildren(priorStatus,content);
+ async function load(message=''){
+  priorStatus.textContent='Loading family services…';
+  const [appointments,tickets,children]=await Promise.all([
+   viewMeeting?scoped('school_family_appointments','id,student_id,teacher_user_id,guardian_user_id,starts_at,status','order=starts_at.asc'):[],
+   scoped('school_support_tickets','id,requester_user_id,subject,category,status,created_at,resolved_at','order=created_at.desc'),
+   viewMeeting?scoped('school_students','id,display_name','order=display_name.asc'):[]
+  ]);
+  const kids=new Map(children.map(r=>[r.id,r.display_name]));
+  const renderMeeting=r=>{
+   const canRespond=r.status==='requested'&&(staff||teacher&&r.teacher_user_id===userId);
+   const canCancel=['confirmed','requested'].includes(r.status)&&(staff||parent&&r.guardian_user_id===userId||teacher&&r.teacher_user_id===userId);
+   return [text(kids.get(r.student_id)??'Linked student'),text(displayDate(r.starts_at)),status(r.status),(canRespond?mark('meetingDecision','Confirm',{id:r.id,accept:'true'})+mark('meetingDecision','Decline',{id:r.id,accept:'false'}):'')+(canCancel?mark('meetingCancel','Cancel appointment',{id:r.id}):'')||'—'];
+  };
+  content.innerHTML=(viewMeeting?'<section class="card"><h2>Parent–teacher meetings</h2><p class="muted">Requests are not confirmed until school staff approve them. Choose a 30-minute slot.</p>'+
+  (parent?(children.length?wrap('meetingRequest','Request a meeting',select('Linked student','student',collection(children,'display_name'))+field('Teacher account UUID supplied by your school','text','teacher','required maxlength="36"')+field('Start time (your local time)','datetime-local','start','required step="1800"'),'Request meeting'):empty('No verified linked student is available for a new request.')):'')+
+  (appointments.length?table(['Student','Start','Status','Actions'],appointments.map(renderMeeting)):empty('No accessible meeting requests.'))+'</section>':'')+
+  '<section class="card"><h2>Support &amp; feedback</h2><p class="muted">Use a brief subject. Do not put medical, safeguarding or payment details here.</p>'+
+  wrap('ticketOpen','Open a ticket',field('Subject','text','subject','required maxlength="150"')+select('Category','category',option('support','Support')+option('feedback','Feedback')),'Open ticket')+
+  (tickets.length?table(['Subject','Category','Opened','Status','Action'],tickets.map(t=>[text(t.subject),status(t.category),text(displayDate(t.created_at)),status(t.status),staff&&t.status==='open'?mark('ticketResolve','Resolve ticket',{id:t.id}):'—'])):empty('No accessible support tickets.'))+'</section>';
+  priorStatus.textContent=message;
+ }
+ pane.addEventListener('submit',async e=>{
+  const f=e.target.closest('form[data-family]');if(!f)return;e.preventDefault();
+  const control=f.querySelector('button'), result=f.querySelector('[role=status]'), action=f.dataset.family, fields=Object.fromEntries(new FormData(f));
+  if(control.disabled)return;control.disabled=true;result.textContent='Saving…';
+  const scope={p_school_id:schoolId};
+  try{
+   if(action==='meetingRequest'&&parent){
+    const starts=datetime(fields.start);
+    if(!starts||!uuid(fields.student)||!uuid(fields.teacher)||Date.parse(starts)%1800000!==0)throw new ApiError(400);
+    await rpc('schools_family_request_meeting',{...scope,p_student_id:fields.student,p_teacher_user_id:fields.teacher,p_starts_at:starts});
+   }else if(action==='meetingDecision'&&(staff||teacher)){
+    await rpc('schools_family_respond_meeting',{...scope,p_appointment_id:fields.id,p_accept:fields.accept==='true'});
+   }else if(action==='meetingCancel'&&viewMeeting){
+    await rpc('schools_family_cancel_meeting',{...scope,p_appointment_id:fields.id});
+   }else if(action==='ticketOpen'){
+    await rpc('schools_family_open_ticket',{...scope,p_subject:fields.subject.trim(),p_category:fields.category});
+   }else if(action==='ticketResolve'&&staff){
+    await rpc('schools_family_resolve_ticket',{...scope,p_ticket_id:fields.id});
+   }else return;
+   await load('Saved to the school workspace.');
+  }catch(error){result.textContent=nameError(error);}
+  finally{control.disabled=false;}
+ });
+ await load();
 }
