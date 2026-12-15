@@ -20,14 +20,13 @@ create table public.school_hostel_occupancy(
 create unique index hostel_one_active_student_per_bed on public.school_hostel_occupancy(school_id,bed_id) where left_at is null;
 create unique index hostel_one_active_bed_per_student on public.school_hostel_occupancy(school_id,student_id) where left_at is null;
 create index hostel_student_history on public.school_hostel_occupancy(school_id,student_id,arrived_at desc);
--- Stamp AFTER acquiring the bed lock. A concurrent allocation must timestamp after a release.
+-- Stamp after unique index checks and any concurrent release have completed.
 create function schools_private.hostel_stamp_arrival() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if auth.uid() is null or not schools_private.has_role(new.school_id,array['owner','administrator']::public.school_role[]) then
   raise exception 'Hostel access denied' using errcode='42501';end if;
- perform 1 from public.school_hostel_beds b where b.school_id=new.school_id and b.id=new.bed_id for update;
- if not found then raise exception 'Unknown bed' using errcode='23503';end if;
- new.arrived_at=clock_timestamp(); return new;
+ update public.school_hostel_occupancy set arrived_at=clock_timestamp() where school_id=new.school_id and id=new.id;
+ return new;
 end $$;
 create function schools_private.hostel_stamp_release() returns trigger language plpgsql set search_path='' as $$
 begin
@@ -35,7 +34,7 @@ begin
  new.left_at=clock_timestamp();new.released_by=auth.uid();return new;
 end $$;
 revoke execute on function schools_private.hostel_stamp_arrival(),schools_private.hostel_stamp_release() from public,anon,authenticated;
-create trigger hostel_stamp_arrival before insert on public.school_hostel_occupancy for each row execute function schools_private.hostel_stamp_arrival();
+create trigger hostel_stamp_arrival after insert on public.school_hostel_occupancy for each row execute function schools_private.hostel_stamp_arrival();
 create trigger hostel_stamp_release before update of release_bed on public.school_hostel_occupancy for each row execute function schools_private.hostel_stamp_release();
 create table public.school_canteen_items(
  school_id uuid not null,id uuid not null default gen_random_uuid(),branch_id uuid not null,
