@@ -6,7 +6,7 @@ const cfg=window.SCHOOLS_PILOT??{};
 let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
-const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map()};
+const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{}};
 let requestEpoch=0;
 const screen=$('screen');
 function clear(el){el.replaceChildren();el.hidden=true;}
@@ -15,7 +15,7 @@ function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
- requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();
+ requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';$('gate').hidden=false;clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
@@ -133,7 +133,7 @@ const can={
 };
 const read={
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
- 'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','accountant','librarian','exam_officer'),
+ 'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
  'School settings':can['School settings'],'Staff access':can['Staff access'],'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
@@ -149,7 +149,7 @@ function switchTenant(id){
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
  if(!target)return;state.school=target;$('tenant').value=id;
  state.screen=id==='_platform'?'Platform schools':'Overview';
- state.cache={};state.page={};state.requests.clear();
+ state.cache={};state.page={};state.requests.clear();state.directoryQueries={};
  drawer(false);renderNav();void openPage(state.screen);
 }
 const external={
@@ -175,11 +175,11 @@ async function openPage(name,notice=''){
  await hr.mountSchoolHr(element,{url:host,key,token:state.token,schoolId:state.school.id,userId:state.account?.id,roles:state.members.filter(m=>m.school_id===state.school.id).map(m=>m.role)});return;
  }
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
- const needsStudents=(name==='Admissions'&&can.Students())||name==='Attendance'||(name==='Fees & finance'&&can[name]());
+ const needsStudentChoices=name==='Fees & finance'&&can[name]();
  const needsSubject=['Timetable','Learning','Exams'].includes(name);
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
  const [branches,classes,students,subjects,list,extra]=await Promise.all([
- base?q('school_branches',200):[],base?q('school_classes',200):[],needsStudents&&name!=='Attendance'?q('school_students',200):[],
+ base?q('school_branches',200):[],base?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],
  needsSubject?records('school_subjects','id,name',{limit:200,order:'name.asc'}):[],
  name==='Platform schools'?api('/rest/v1/rpc/schools_platform_schools?p_limit=51&p_offset='+offset):
  name==='Classes'?q('school_classes',51,offset):
@@ -244,7 +244,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  (rows.length?table(['Assignment','Class','Due','Status'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft')])):empty('No accessible assignments.'));
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
- case 'Fees & finance':return (editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):'')+
+ case 'Fees & finance':return (editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
  (rows.length?table(['Invoice','Label','Billed','Paid','Outstanding','Receipts'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>']})):empty('No accessible invoices.'))+'<section id="fee-receipts" class="card" hidden></section>';
  case 'Library':return (editable?form('title','Add book title',field('Title','text','title','required maxlength="140"')+field('Author','text','author','maxlength="120"')+field('ISBN','text','isbn','maxlength="25"'),'Add title'):'')+
  (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
@@ -375,7 +375,18 @@ document.addEventListener('click',e=>{
  if(b.dataset.circulation)void libraryDetails(b.dataset.circulation);
  if(b.dataset.route)void routeDetails(b.dataset.route);
 });
-screen.addEventListener('submit',e=>{const formEl=e.target.closest('form[data-form]');if(formEl){e.preventDefault();void submitRecord(formEl)}});
+screen.addEventListener('submit',e=>{
+ const lookup=e.target.closest('form[data-directory]');
+ if(lookup){e.preventDefault();const type=lookup.dataset.directory,target=lookup.dataset.directoryTarget;
+ const module={finance:'Fees & finance',library:'Library',transport:'Transport'}[type];
+ if(!module||state.screen!==module||!can[module]?.())return;
+ state.directoryQueries[type]=String(new FormData(lookup).get('query')??'').trim().slice(0,80);
+ if(type==='finance')void openPage(module);
+ else if(type==='library')void libraryDetails(target);
+ else void routeDetails(target);
+ return}
+ const formEl=e.target.closest('form[data-form]');if(formEl){e.preventDefault();void submitRecord(formEl)}
+});
 if(!host){$('login').querySelector('button[type=submit]').disabled=true;authMessage('The secure workspace is not configured. You can still use the fictional design preview.')}
 
 async function recordLinks(kind,id){
@@ -436,9 +447,16 @@ $('mfa-setup-form').addEventListener('submit',async e=>{
  finally{submit.disabled=false;$('setup-code').value='';}
 });
 
-function rowSelect(col,rows){return rows.length?collection(rows,col):''}
-function fieldChooser(label,name,options){
- return options?select(label,name,options):field(label+' UUID','text',name,'required maxlength="36"');
+function directoryChoices(purpose){
+ const q=state.directoryQueries[purpose]||null;
+ return rpc('schools_directory_choices',{p_school_id:state.school.id,p_purpose:purpose,p_search:q,p_limit:50,p_offset:0});
+}
+function directoryFilter(purpose,target=''){
+ const current=state.directoryQueries[purpose]??'';
+ return '<form class="card form-grid" data-directory="'+escapeText(purpose)+'" data-directory-target="'+escapeText(target)+'"><h3 class="span">Find an eligible student</h3>'+field('Search by student name','search','query','maxlength="80" value="'+escapeText(current)+'"')+'<button type="submit" class="quiet">Search student list</button><div class="span muted">Shows up to 50 eligible students in this school. Use a name to narrow the list.</div></form>';
+}
+function directoryEmpty(purpose){
+ return empty(state.directoryQueries[purpose]?'No eligible students match this search. Try a different name.':'No eligible students are available in this school yet.');
 }
 function hiddenField(name,value){return '<input type="hidden" name="'+name+'" value="'+escapeText(value)+'">'}
 async function libraryDetails(id){
@@ -449,7 +467,7 @@ async function libraryDetails(id){
  const staff=can.Library();
  const [copies,students]=await Promise.all([
  records('school_library_copies','id,title_id,barcode,status',{filters:{title_id:id},order:'barcode.asc',limit:100}),
- staff?records('school_students',core.school_students,{limit:200}).catch(()=>[]):[]
+ staff?directoryChoices('library'):[]
  ]);
  if(!still(ver)||panel._request!==run)return;
  const copyIds=new Set(copies.map(r=>r.id));
@@ -461,7 +479,7 @@ async function libraryDetails(id){
  panel.innerHTML='<h2>'+escapeText(row.title)+'</h2>'+
  (copies.length?table(['Copy barcode','State'],copies.map(x=>[escapeText(x.barcode),status(x.status)])):empty('No accessible copies.'))+
  (staff?form('copy','Add a physical copy',hiddenField('title',id)+field('Barcode','text','barcode','required maxlength="100"'),'Add copy'):'')+
- (staff&&copies.some(x=>x.status==='available')?form('checkout','Check out a copy',hiddenField('title',id)+select('Copy barcode','copy',collection(copies.filter(x=>x.status==='available'),'barcode'))+fieldChooser('Student','student',rowSelect('display_name',students))+field('Due date','date','due'),'Check out'):'')+
+ (staff&&copies.some(x=>x.status==='available')?directoryFilter('library',id)+(students.length?form('checkout','Check out a copy',hiddenField('title',id)+select('Copy barcode','copy',collection(copies.filter(x=>x.status==='available'),'barcode'))+select('Student','student',collection(students,'display_name'))+field('Due date','date','due'),'Check out'):directoryEmpty('library')):'')+
  '<h3 class="data-title">Accessible loans</h3>'+
  (loans.length?table(['Copy','Borrower','Due date','State',...(staff?['Action']:[])],loans.map(l=>[escapeText(barcode.get(l.copy_id)??'—'),escapeText(name.get(l.student_id)??(staff?l.student_id:'Linked student')),escapeText(l.due_on),status(l.returned_at?'returned':'checked out'),...(staff?[l.returned_at?'—':'<form data-form="returnLoan">'+hiddenField('title',id)+hiddenField('loan',l.id)+'<button type="submit" class="quiet">Return copy</button><div role="status"></div></form>']:[])])):empty('No loans available to this account for this title.'));
  panel.scrollIntoView({block:'nearest'});
@@ -476,14 +494,14 @@ async function routeDetails(id){
  const [stops,allocations,students]=await Promise.all([
  records('school_transport_stops','id,route_id,name,stop_order',{filters:{route_id:id},order:'stop_order.asc',limit:100}),
  records('school_transport_allocations','route_id,stop_id,student_id',{filters:{route_id:id},limit:100}),
- staff?records('school_students',core.school_students,{limit:200}).catch(()=>[]):[]
+ staff?directoryChoices('transport'):[]
  ]);
  if(!still(ver)||panel._request!==run)return;
  const name=new Map(students.map(s=>[s.id,s.display_name]));
  panel.innerHTML='<h2>'+escapeText(row.name)+'</h2>'+
  (stops.length?table(['Stop order','Stop'],stops.map(s=>[escapeText(s.stop_order),escapeText(s.name)])):empty('No accessible stops.'))+
  (staff?form('stop','Add a stop',hiddenField('route',id)+field('Stop name','text','name','required maxlength="100"')+field('Stop order','number','order','required min="1" step="1"'),'Add stop'):'')+
- (staff&&stops.length?form('allocate','Allocate a student',hiddenField('route',id)+select('Stop','stop',collection(stops))+fieldChooser('Student','student',rowSelect('display_name',students)),'Assign route'):'')+
+ (staff&&stops.length?directoryFilter('transport',id)+(students.length?form('allocate','Allocate a student',hiddenField('route',id)+select('Stop','stop',collection(stops))+select('Student','student',collection(students,'display_name')),'Assign route'):directoryEmpty('transport')):'')+
  '<h3 class="data-title">Visible allocations</h3>'+
  (allocations.length?table(['Stop','Student',...(staff?['Action']:[])],allocations.map(r=>[escapeText(lookup(stops,r.stop_id)),escapeText(name.get(r.student_id)??(staff||role('driver')?r.student_id:'Linked student')),...(staff?['<form data-form="unallocate">'+hiddenField('route',id)+hiddenField('student',r.student_id)+'<button type="submit" class="quiet">Remove allocation</button><div role="status"></div></form>']:[])])):empty('No allocations available to this account.'));
  panel.scrollIntoView({block:'nearest'});
