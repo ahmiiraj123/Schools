@@ -59,7 +59,7 @@ create table schools_private.staff_directory_edit_audit (
  acted_by uuid not null, acted_at timestamptz not null default statement_timestamp());
 alter table schools_private.staff_directory_edit_audit enable row level security;
 revoke all on schools_private.staff_directory_edit_audit from public,anon,authenticated;
-create function schools_private.audit_staff_directory_edit() returns trigger language plpgsql security definer set search_path='' as $
+create function schools_private.audit_staff_directory_edit() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if auth.uid() is not null and
     (old.display_name is distinct from new.display_name or old.department is distinct from new.department) then
@@ -67,7 +67,7 @@ begin
   values(new.school_id,new.user_id,auth.uid());
  end if;
  return new;
-end $;
+end $$;
 revoke execute on function schools_private.audit_staff_directory_edit() from public,anon,authenticated;
 create trigger staff_directory_edit_audit after update on public.school_staff_directory
 for each row execute function schools_private.audit_staff_directory_edit();
