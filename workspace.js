@@ -37,6 +37,7 @@ function nameError(error){
  if(error.status===401)return 'Your credentials or session could not be verified. Please sign in again.';
  if(error.status===403||error.code==='42501')return 'Your account does not have permission for this action.';
  if(error.status===404||error.code==='PGRST202')return 'This feature is not available on the connected backend.';
+ if(error.code==='23P01')return 'A timetable conflict appeared after this draft. Refresh the timetable and generate a new draft.';
  if(error.status===409||error.code==='23505')return 'That record already exists or changed while you were working.';
  if(error.status===429)return 'Too many attempts. Please wait before trying again.';
  if(error.code==='22023'||error.code==='23514'||error.status===400)return 'The details could not be accepted. Review the fields or refresh and try again.';
@@ -137,11 +138,11 @@ const read={
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','Membership plans'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
@@ -171,6 +172,20 @@ async function openPage(name,notice=''){
  releaseReports();state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Staff time'){
+ const records=await loadStaffTime(offset);if(!still(run))return;
+ state.cache=records;screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawStaffTime(records,offset)+refreshButtons()+'</div>';return;
+ }
+ if(name==='Timetable draft'){
+ const [classes,subjects]=await Promise.all([
+ records('school_classes',core.school_classes,{limit:200,order:'name.asc'}),
+ records('school_subjects','id,name',{limit:200,order:'name.asc'})
+ ]);
+ if(!still(run))return;
+ state.cache={classes,subjects,draft:null,teachers:new Set(),activeClass:null};
+ screen.innerHTML=title(name,intros[name])+'<div class="stack">'+drawTimetableDraft(classes,subjects)+refreshButtons()+'</div>';
+ setupDraftClass();return;
+ }
  if(name==='Documents'){
  const row=await loadDocumentIndex(offset);if(!still(run))return;
  state.cache=row;
@@ -281,6 +296,8 @@ const intros={
  'Canteen':'View your school’s published menus; staff can update food listings. No orders or payments are taken here.',
  'Hostel':'Manage rooms, bed capacity and allocations with your school’s staff access.',
  'Calendar & progression':'View school events and, with permission, record progression and alumni status.',
+ 'Staff time':'Record your work start and finish. Uses the server clock; does not request location or calculate payroll.',
+ 'Timetable draft':'Generate possible lessons, review the proposed slots, then save an approved batch. All scheduling fields below use UTC.',
  'Academic reports':'Prepare school report cards and certificates, or view documents shared with you.',
  'Inventory':'School stock and stock adjustments.',
  'Visitors':'Manage your school visitor register.',
@@ -351,7 +368,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -399,6 +416,14 @@ async function submitRecord(formEl){
  else await payload('school_exam_results',{...scope,class_id:scan.class_id,exam_id:a.exam,student_id:a.student,score_percent:score});
  resultTarget=a.exam;break;}
  case 'fee':intent=paymentIntent(key,{...schoolKey,p_student_id:a.student,p_label:a.label.trim(),p_currency:a.currency.toUpperCase(),p_amount_minor:minor(a.amount),p_due_date:a.date});await rpc('schools_issue_fee',intent.details);break;
+ case 'staffIn':{
+ if(state.screen!=='Staff time'||!state.cache.ownDirectory?.length||state.cache.openEntry)throw new ApiError(409);
+ intent=paymentIntent(key,{...schoolKey});await rpc('schools_staff_clock_in',intent.details);break;}
+ case 'staffOut':{
+ if(state.screen!=='Staff time'||!state.cache.ownDirectory?.length||state.cache.openEntry?.id!==a.entry)throw new ApiError(409);
+ intent=paymentIntent(key,{...schoolKey,p_entry_id:a.entry});await rpc('schools_staff_clock_out',intent.details);break;}
+ case 'timetablePreview':{await previewTimetable(a,formEl,ver);return;}
+ case 'timetableCommit':{await commitTimetable(a,ver);return;}
  case 'refund':{
  const context=$('fee-receipts')?._refundContext, cap=context?.remaining.get(a.payment);
  if(state.screen!=='Fees & finance'||context?.invoice!==a.id||a.confirm!=='yes'||!Number.isSafeInteger(cap)||minor(a.amount)>cap)throw new ApiError(400);
@@ -811,3 +836,101 @@ async function exportDocumentIndex(btn){
  }catch(error){if(still(ver))statusNode.textContent=nameError(error);}
  finally{btn.disabled=false;}
 }
+
+async function loadStaffTime(offset){
+ const own=state.account?.id;
+ if(!own)throw new ApiError(403);
+ const params=new URLSearchParams({school_id:'eq.'+state.school.id,employee_id:'eq.'+own,clocked_out_at:'is.null',select:'id,employee_id,employee_name,clocked_in_at,clocked_out_at',limit:'1'});
+ const [rows,ownDirectory,active]=await Promise.all([
+  records('school_staff_time_entries','id,employee_id,employee_name,clocked_in_at,clocked_out_at',{limit:51,offset,order:'clocked_in_at.desc,id.asc'}),
+  records('school_staff_directory','user_id,display_name',{filters:{user_id:own},limit:1}),
+  api('/rest/v1/school_staff_time_entries?'+params)
+ ]);
+ return {rows,ownDirectory,openEntry:active[0]??null};
+}
+function drawStaffTime({rows,ownDirectory,openEntry},offset){
+ const text=escapeText;
+ const mine=ownDirectory.length?(openEntry?
+ '<section class="card"><h2>Your open work session</h2><p>Started '+text(staffTimeLabel(openEntry.clocked_in_at))+'</p>'+
+ form('staffOut','Finish this session',hiddenField('entry',openEntry.id),'Clock out')+'</section>':
+ form('staffIn','Your work session','<p class="span muted">The server records the time at which you clock in.</p>','Clock in')):
+ '<p class="note">Your account does not have a staff-directory record for this school. An authorised school administrator can link it.</p>';
+ return mine+'<section class="card"><h2>Accessible staff time records</h2>'+
+ (rows.length?table(['Staff member','Started','Finished','Status'],rows.slice(0,50).map(x=>[text(x.employee_name),text(staffTimeLabel(x.clocked_in_at)),text(staffTimeLabel(x.clocked_out_at)),status(x.clocked_out_at?'recorded':'open')])):empty('No accessible time records.'))+showPagePager(rows.length,offset)+'</section>';
+}
+function drawTimetableDraft(classes,subjects){
+ if(!classes.length||!subjects.length)return empty('Create at least one class and one subject in the timetable workspace before generating a draft.')+button('Open timetable','Timetable');
+ const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,i)=>'<label><input style="width:auto;min-height:auto" type="checkbox" name="weekday_'+(i+1)+'" value="yes"'+(i<5?' checked':'')+'> '+d+'</label>').join('');
+ const inputs=select('Class','class',collection(classes))+select('Subject','subject',collection(subjects))+
+ select('Assigned teacher account','teacher',option('','Select a class first'))+
+ '<p class="span muted" data-draft-teachers role="status"></p><button type="button" class="quiet" data-draft-retry hidden>Retry teacher lookup</button>'+
+ field('Room','text','room','required maxlength="80"')+
+ field('First date (UTC)','date','from')+field('Last date (UTC)','date','to')+
+ field('Day starts (UTC)','time','start','required value="09:00"')+field('Day ends (UTC)','time','end','required value="15:00"')+
+ field('Lesson duration in minutes','number','minutes','required min="15" max="180" step="1" value="60"')+
+ field('Requested lesson count','number','count','required min="1" max="40" step="1" value="4"')+
+ '<fieldset class="span"><legend>Weekdays (UTC)</legend><div class="row">'+days+'</div></fieldset>';
+ return '<section class="card"><p>Schedules at most one lesson per selected day. The server excludes conflicts already recorded for the class, teacher or room. Nothing is saved by generation.</p>'+form('timetablePreview','Generate draft',inputs,'Check proposed slots')+'</section><section class="card" id="timetable-draft-result" hidden></section>';
+}
+function setupDraftClass(){
+ const controls=screen.querySelector('form[data-form=timetablePreview]');
+ if(!controls)return;
+ const classSelect=controls.querySelector('[name=class]'), teacher=controls.querySelector('[name=teacher]'), feedback=controls.querySelector('[data-draft-teachers]');
+ const retry=controls.querySelector('[data-draft-retry]'), btn=controls.querySelector('button[type=submit]');let counter=0;
+ const clear=()=>{state.cache.draft=null;const result=$('timetable-draft-result');if(result){result.innerHTML='';result.hidden=true}};
+ async function getTeachers(){
+  const seq=++counter, ver=controller(), classId=classSelect.value;
+  state.cache.teachers=new Set();state.cache.activeClass=null;teacher.disabled=true;btn.disabled=true;retry.hidden=true;clear();
+  teacher.innerHTML=option('','Select a class first');feedback.textContent='';
+  if(!classId||!state.cache.classes.some(row=>row.id===classId))return;
+  teacher.innerHTML=option('','Loading teacher assignments…');feedback.textContent='Loading teacher assignments…';
+  try{
+   const rows=await rpc('schools_class_teacher_links',{p_school_id:state.school.id,p_class_id:classId});
+   if(!still(ver)||seq!==counter||!controls.isConnected)return;
+   const allowed=rows.filter(r=>r.membership_active&&uuid(r.user_id));
+   if(!allowed.length){teacher.innerHTML=option('','No assigned active teachers');feedback.textContent='Link an active teacher in Classes before generating a draft.';return;}
+   teacher.innerHTML=option('','Choose an assigned teacher')+allowed.map((r,i)=>option(r.user_id,(r.display_name||'Assigned teacher '+(i+1))+' · '+r.user_id)).join('');
+   state.cache.teachers=new Set(allowed.map(r=>r.user_id));state.cache.activeClass=classId;
+   teacher.disabled=false;btn.disabled=false;feedback.textContent='Choose an active teacher assigned to this class.';
+  }catch(error){
+   if(!still(ver)||seq!==counter||!controls.isConnected)return;
+   teacher.innerHTML=option('','Teacher lookup unavailable');feedback.textContent='Could not load teacher assignments.';retry.hidden=false;
+  }
+ }
+ classSelect.addEventListener('change',getTeachers);retry.addEventListener('click',getTeachers);
+ controls.addEventListener('input',clear);void getTeachers();
+}
+async function previewTimetable(a,controls,ver){
+ const weekday=[1,2,3,4,5,6,7].filter(n=>a['weekday_'+n]==='yes');
+ const minutes=Number(a.minutes), count=Number(a.count), start=Date.parse(a.from+'T00:00:00Z'), end=Date.parse(a.to+'T00:00:00Z');
+ const room=String(a.room??'').trim().toLowerCase();
+ if(state.screen!=='Timetable draft'||state.cache.activeClass!==a.class||!state.cache.teachers.has(a.teacher)||
+ !state.cache.subjects.some(r=>r.id===a.subject)||!room||!Number.isFinite(start)||!Number.isFinite(end)||end<start||(end-start)/86400000>62||
+ !/^\d{2}:\d{2}$/.test(a.start)||!/^\d{2}:\d{2}$/.test(a.end)||a.start>=a.end||
+ !Number.isInteger(minutes)||minutes<15||minutes>180||!Number.isInteger(count)||count<1||count>40||!weekday.length)throw new ApiError(400);
+ const args={p_school_id:state.school.id,p_class_id:a.class,p_subject_id:a.subject,p_teacher_id:a.teacher,p_room:room,p_from:a.from,p_to:a.to,p_weekdays:weekday,p_day_start:a.start,p_day_end:a.end,p_minutes:minutes,p_count:count};
+ state.cache.draft=null;const panel=$('timetable-draft-result');panel.innerHTML='';panel.hidden=true;
+ const response=await rpc('schools_draft_timetable',args);
+ if(!still(ver)||JSON.stringify(a)!==JSON.stringify(Object.fromEntries(new FormData(controls))))return;
+ const slots=Array.isArray(response)?response.filter(x=>Number.isFinite(Date.parse(x.begins_at))&&Number.isFinite(Date.parse(x.ends_at))&&Date.parse(x.ends_at)>Date.parse(x.begins_at)):[];
+ panel.hidden=false;
+ if(!slots.length){panel.innerHTML=empty('No conflict-free slots were found in this date range. Try a wider window or another room.');controls.querySelector('[role=status]').textContent='No slots found.';return;}
+ state.cache.draft={args,slots};
+ panel.innerHTML='<h2>Review proposed timetable</h2><p class="note">'+escapeText(slots.length+' of '+count+' requested slots found. Nothing has been saved.')+'</p>'+
+ table(['Begins (UTC)','Ends (UTC)','Room'],slots.map(x=>[escapeText(utc(x.begins_at)),escapeText(utc(x.ends_at)),escapeText(room)]))+
+ form('timetableCommit','Save this reviewed batch','<label class="span"><input style="width:auto;min-height:auto" name="confirm" type="checkbox" value="yes" required> I reviewed these proposed lessons. Save all shown slots.</label>','Save reviewed lessons');
+ panel.scrollIntoView({block:'nearest'});controls.querySelector('[role=status]').textContent='Draft ready for review.';
+}
+async function commitTimetable(a,ver){
+ const draft=state.cache.draft;
+ if(state.screen!=='Timetable draft'||!draft||draft.args.p_school_id!==state.school.id||a.confirm!=='yes')throw new ApiError(400);
+ const {p_school_id,p_class_id,p_subject_id,p_teacher_id,p_room,p_minutes}=draft.args;
+ let number;try{number=await rpc('schools_save_timetable_batch',{p_school_id,p_class_id,p_subject_id,p_teacher_id,p_room,p_minutes,p_starts:draft.slots.map(s=>s.begins_at)});}
+ catch(error){if(still(ver)&&error.code==='23P01')state.cache.draft=null;throw error}
+ if(!still(ver))return;
+ if(!Number.isInteger(number)||number!==draft.slots.length)throw new ApiError(409);
+ state.cache.draft=null;await openPage('Timetable',number+' reviewed lessons saved.');
+}
+function utc(v){return new Date(v).toISOString().replace('T',' ').slice(0,16)+' UTC';}
+
+function staffTimeLabel(value){if(!value||!Number.isFinite(Date.parse(value)))return '—';return new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(value));}
