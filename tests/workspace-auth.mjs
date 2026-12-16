@@ -162,7 +162,8 @@ const fetch=async (url,options)=>{
   }
   if(path.startsWith('/rest/v1/school_class_subjects?')){
    const rows=[{subject_id:'00000000-0000-4000-8000-000000000099',school_subjects:{name:'Mathematics'}},{subject_id:'00000000-0000-4000-8000-000000000098',school_subjects:{name:'Science'}}];
-   const filter=new URLSearchParams(path.split('?')[1]).get('subject_id');
+   const opts=new URLSearchParams(path.split('?')[1]),filter=opts.get('subject_id');
+   if(opts.get('order')==='subject_id.asc'&&opts.get('class_id')==='eq.branch-two-class')return jsonResponse(200,[rows[1]]);
    return jsonResponse(200,filter?rows.filter(r=>'eq.'+r.subject_id===filter):rows);
   }
   if(path.includes('school_timetable_rooms'))return jsonResponse(200,[
@@ -226,8 +227,12 @@ const fetch=async (url,options)=>{
    return jsonResponse(200,teacherClassAssigned&&(!idFilter||idFilter==='eq.'+countedClass)?[{id:countedClass,name:'Linked Grade 8A',branch_id:'first',room_number:'B-12',academic_year:'2026–27'}]:[]);
   }
   if(classCountMode&&path.includes('school_classes'))return jsonResponse(200,[{id:countedClass,name:'Grade 8 A',branch_id:'first',room_number:'B-12',academic_year:'2026–27'}]);
-  if(path.includes('school_classes'))return jsonResponse(200,[{id:'one',name:'Year 8',branch_id:'first',academic_year:'2026'}]);
-  if(path.includes('school_branches'))return jsonResponse(200,[{id:'first',name:'Main branch'}]);
+  if(path.includes('school_classes')){
+   const opts=new URLSearchParams(path.split('?')[1]);
+   return jsonResponse(200,opts.get('select')==='id,branch_id,name,academic_year'&&opts.get('branch_id')==='eq.second'?
+    [{id:'branch-two-class',name:'Second branch class',branch_id:'second',academic_year:'2026'}]:[{id:'one',name:'Year 8',branch_id:'first',academic_year:'2026'}]);
+  }
+  if(path.includes('school_branches'))return jsonResponse(200,[{id:'first',name:'Main branch'},...(path.includes('order=name.asc%2Cid.asc')?[{id:'second',name:'Second branch'}]:[])]);
   return jsonResponse(200,[]);
 };
 let membershipMount,payrollMount,inventoryMount,reportsMount,calendarMount,campusMount,reportCleanup=0;
@@ -786,7 +791,19 @@ assert.equal(ctx.state.timetableView,'schedule');
 assert.match($('screen').innerHTML,/Choose class and subject first/);
 assert.doesNotMatch($('screen').innerHTML,/Inactive Teacher|Teacher account UUID/);
 const scheduleLesson=$('screen').querySelector('form[data-form=lesson]');
-scheduleLesson.querySelector('[name=class]').value='one';
+assert.match($('screen').innerHTML,/<select required name="branch">.*Second branch/);
+const scheduleBranch=scheduleLesson.querySelector('[name=branch]');
+scheduleBranch.value='second';scheduleBranch.events.change();await new Promise(resolve=>setImmediate(resolve));
+assert.match(scheduleLesson.querySelector('[name=class]').innerHTML,/Second branch class/);
+assert.doesNotMatch(scheduleLesson.querySelector('[name=class]').innerHTML,/Year 8/);
+scheduleLesson.querySelector('[name=class]').value='branch-two-class';scheduleLesson.querySelector('[name=class]').events.change();
+await new Promise(resolve=>setImmediate(resolve));
+assert.match(scheduleLesson.querySelector('[name=subject]').innerHTML,/Science/);
+assert.doesNotMatch(scheduleLesson.querySelector('[name=subject]').innerHTML,/Mathematics/);
+assert.match(scheduleLesson.querySelector('[name=room]').innerHTML,/Other Branch Room/);
+scheduleBranch.value='first';scheduleBranch.events.change();await new Promise(resolve=>setImmediate(resolve));
+scheduleLesson.querySelector('[name=class]').value='one';scheduleLesson.querySelector('[name=class]').events.change();
+await new Promise(resolve=>setImmediate(resolve));
 scheduleLesson.querySelector('[name=subject]').value='00000000-0000-4000-8000-000000000099';
 scheduleLesson.querySelector('[name=subject]').events.change();
 await new Promise(resolve=>setImmediate(resolve));
@@ -798,7 +815,7 @@ assert.match(scheduleLesson.querySelector('[name=room]').innerHTML,/B-12/);
 assert.doesNotMatch(scheduleLesson.querySelector('[name=room]').innerHTML,/Unavailable Lab|Other Branch Room/);
 assert(requests.some(r=>r.path.includes('school_timetable_rooms?')&&r.path.includes('branch_id=eq.first')));
 const lesson=el();lesson.dataset={form:'lesson'};
-lesson.data={class:'one',subject:'00000000-0000-4000-8000-000000000099',teacher:'00000000-0000-4000-8000-000000000006',room:'b-12',start:'2099-01-02T23:45',duration:'45'};
+lesson.data={branch:'first',class:'one',subject:'00000000-0000-4000-8000-000000000099',teacher:'00000000-0000-4000-8000-000000000006',room:'b-12',start:'2099-01-02T23:45',duration:'45'};
 const priorLessonWrites=requests.filter(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').length;
 await ctx.submitRecord(lesson);
 assert.equal(requests.filter(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').length,priorLessonWrites);

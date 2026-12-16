@@ -1060,12 +1060,12 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
  const teacherLearning=name==='Learning'&&(teacherWorkspace()||(state.learningView==='quizzes'&&can.Learning()));
- const needsSubject=scheduling||name==='Learning'||name==='Exams';
+ const needsSubject=name==='Learning'||name==='Exams';
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
  const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=school-picker-1')).schoolFeatureChecklist({}):'';
  if(!still(run))return;
  const [branches,classes,students,subjects,list,extra,teachers,classYear,assignmentChoices]=await Promise.all([
- base?q('school_branches',200):[],name==='Subjects'?records('school_classes',core.school_classes,{limit:250,order:'name.asc,academic_year.desc,id.asc'}):base?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],
+ scheduling?records('school_branches','id,name',{limit:200,order:'name.asc,id.asc',allBranches:true}):base?q('school_branches',200):[],name==='Subjects'?records('school_classes',core.school_classes,{limit:250,order:'name.asc,academic_year.desc,id.asc'}):base&&!scheduling?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],
  needsSubject?records('school_subjects','id,name',{limit:200,order:'name.asc'}):[],
  name==='Platform schools'?api('/rest/v1/rpc/schools_platform_schools?p_limit=51&p_offset='+offset):
  name==='Subjects'?records('school_subjects',subjectClassFilter()?'id,name,school_class_subjects!inner(class_id)':'id,name',
@@ -1347,13 +1347,18 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
   if(state.timetableView==='schedule'){
    const activeTeachers=(teachers??[]).filter(r=>r.membership_active===true&&uuid(r.user_id));
    return '<div class="row tenant-actions">'+button('Back to timetable','Timetable')+'</div>'+
-    (editable&&classes.length&&subjects.length?(activeTeachers.length?
-    form('lesson','Schedule lesson','<p class="span muted">Add an extra or makeup class without changing the rolling timetable.</p>'+classPicker()+subjectPicker()+select('Teacher','teacher',option('','Choose class and subject first'))+
+    (editable&&branches.length?(activeTeachers.length?
+    form('lesson','Schedule lesson','<p class="span muted">Add an extra or makeup class without changing the rolling timetable.</p>'+
+    select('Branch','branch',option('','Choose a branch')+collection(branches))+
+    select('Class','class',option('','Choose a branch first'))+
+    select('Subject','subject',option('','Choose a class first'))+
+    select('Teacher','teacher',option('','Choose class and subject first'))+
+    '<p class="span muted" data-lesson-class-hint role="status"></p>'+
     select('Room','room',option('','Choose a class first'))+
     field('Begins (your local time)','datetime-local','start','required')+
     field('Duration (minutes)','number','duration','required min="1" max="720" step="1"')+
     '<p class="span muted" data-lesson-end role="status"></p><p class="span muted" data-lesson-room-hint role="status"></p><p class="span muted" data-lesson-teacher-hint role="status"></p>','Schedule lesson'):
-    empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):empty('Add a class and a subject before scheduling a lesson.'));
+    empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):empty('Add a branch before scheduling a lesson.'));
   }
   return timetableToolbar('published')+(teacherWorkspace()?'<section id="timetable-today" class="card"></section>':'')+'<div id="published-timetable"></div>';
  }
@@ -1613,10 +1618,10 @@ async function submitRecord(formEl){
   if(still(ver))await openPage('Subjects',remove?'Subject deleted.':'Subject name updated.');
   return;}
  case 'lesson':{
-  const selectedClass=state.cache.classes?.find(row=>row.id===a.class);
-  const room=state.cache.lessonRooms?.find(r=>r.branch_id===selectedClass?.branch_id&&r.room_key===a.room&&r.available===true);
-  if(state.screen!=='Timetable'||state.timetableView!=='schedule'||!selectedClass||!room||!state.cache.subjects?.some(row=>row.id===a.subject)||
-   !state.cache.lessonChoices?.some(row=>row.class_id===a.class&&row.subject_id===a.subject&&row.teacher_user_id===a.teacher)||!uuid(a.teacher))throw new ApiError(400);
+  const lesson=state.cache.lessonInputs, room=lesson?.rooms.find(r=>r.branch_id===a.branch&&r.room_key===a.room&&r.available===true);
+  if(state.screen!=='Timetable'||state.timetableView!=='schedule'||!lesson||lesson.branch!==a.branch||lesson.classId!==a.class||
+   !state.cache.branches.some(row=>row.id===a.branch)||!room||!lesson.subjects.some(row=>row.id===a.subject)||
+   !lesson.choices.some(row=>row.class_id===a.class&&row.subject_id===a.subject&&row.teacher_user_id===a.teacher)||!uuid(a.teacher))throw new ApiError(400);
   const window=customLessonWindow(a.start,a.duration);
   if(!window)throw new ApiError(400);
   await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:window.start,ends_at:window.end,room:room.room_key});break;}
@@ -2057,61 +2062,84 @@ function customLessonWindow(start,minutes){
 }
 function setupLessonRoom(){
  const f=screen.querySelector('form[data-form=lesson]');if(!f)return;
- const classSelect=f.querySelector('[name=class]'),subject=f.querySelector('[name=subject]'),teacher=f.querySelector('[name=teacher]'),
+ const branch=f.querySelector('[name=branch]'),classSelect=f.querySelector('[name=class]'),subject=f.querySelector('[name=subject]'),teacher=f.querySelector('[name=teacher]'),
   room=f.querySelector('[name=room]'),start=f.querySelector('[name=start]'),duration=f.querySelector('[name=duration]'),
-  end=f.querySelector('[data-lesson-end]'),roomHint=f.querySelector('[data-lesson-room-hint]'),hint=f.querySelector('[data-lesson-teacher-hint]'),submit=f.querySelector('button[type=submit]');
- if(!classSelect||!subject||!teacher||!room||!start||!duration||!end||!roomHint||!hint||!submit)return;
- const run=controller(),school=state.school.id,roomLists=new Map();let seq=0;
- const isReady=()=>{submit.disabled=!state.cache.lessonChoices?.length||
-  !state.cache.lessonRooms?.some(r=>r.room_key===room.value)||!customLessonWindow(start.value,duration.value);};
+  end=f.querySelector('[data-lesson-end]'),roomHint=f.querySelector('[data-lesson-room-hint]'),hint=f.querySelector('[data-lesson-teacher-hint]'),
+  classHint=f.querySelector('[data-lesson-class-hint]'),submit=f.querySelector('button[type=submit]');
+ if(!branch||!classSelect||!subject||!teacher||!room||!start||!duration||!end||!roomHint||!hint||!classHint||!submit)return;
+ const run=controller(),school=state.school.id,cache=state.cache;
+ const ctx=cache.lessonInputs={branch:'',classId:'',classes:[],subjects:[],rooms:[],choices:[]};
+ let bSeq=0,cSeq=0,tSeq=0;
+ const active=()=>still(run)&&state.cache===cache&&f.isConnected;
+ const reset=(select,message)=>{select.innerHTML=option('',message);select.value='';select.disabled=true;};
+ const isReady=()=>{submit.disabled=!ctx.choices.some(r=>r.teacher_user_id===teacher.value&&r.subject_id===subject.value)||
+  !ctx.rooms.some(r=>r.room_key===room.value)||!customLessonWindow(start.value,duration.value);};
  const updateEnd=()=>{
   const window=customLessonWindow(start.value,duration.value);
   end.textContent=window?'Ends automatically at '+new Date(window.end).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+' (your local time).':'';
   isReady();
  };
- const branchRooms=branch=>{
-  if(!roomLists.has(branch)){
-   roomLists.set(branch,records('school_timetable_rooms','branch_id,room_key,label,available',
-    {school,limit:200,filters:{branch_id:branch,available:true},order:'label.asc,room_key.asc',allBranches:true}).catch(e=>{roomLists.delete(branch);throw e;}));
-  }
-  return roomLists.get(branch);
- };
- async function load(){
-  const version=++seq,cid=classSelect.value,sid=subject.value,active=()=>still(run)&&version===seq&&f.isConnected;
-  const previousRoom=room.value, previousBranch=state.cache.lessonRooms?.[0]?.branch_id;
-  const branch=state.cache.classes.find(c=>c.id===cid)?.branch_id;
-  teacher.innerHTML=option('','Choose class and subject first');teacher.disabled=true;
-  room.innerHTML=option('',branch?'Loading rooms…':'Choose a class first');room.disabled=true;
-  submit.disabled=true;state.cache.lessonChoices=[];state.cache.lessonRooms=[];hint.textContent='';roomHint.textContent='';
-  if(!branch)return;
-  const roomsReady=branchRooms(branch).then(rows=>{
-   if(!active())return;
-   const available=rows.filter(r=>r.branch_id===branch&&r.available===true&&r.room_key);
-   state.cache.lessonRooms=available;
-   room.innerHTML=option('',available.length?'Select a room':'No available rooms')+available.map(r=>option(r.room_key,r.label)).join('');
-   room.disabled=!available.length;
-   if(previousBranch===branch&&available.some(r=>r.room_key===previousRoom))room.value=previousRoom;
-   if(!available.length)roomHint.textContent='Add an available room in Timetable settings for this class’s branch.';
+ async function loadBranch(){
+  const version=++bSeq; ++cSeq;++tSeq;
+  ctx.branch=branch.value;ctx.classId='';ctx.classes=[];ctx.subjects=[];ctx.rooms=[];ctx.choices=[];
+  reset(classSelect,'Choose a branch first');reset(subject,'Choose a class first');reset(teacher,'Choose class and subject first');reset(room,'Choose a class first');
+  classHint.textContent=roomHint.textContent=hint.textContent='';isReady();
+  if(!cache.branches.some(r=>r.id===ctx.branch))return;
+  classHint.textContent='Loading branch classes…';
+  try{
+   const rows=await records('school_classes','id,branch_id,name,academic_year',{school,limit:250,filters:{branch_id:ctx.branch},order:'name.asc,id.asc',allBranches:true});
+   if(!active()||version!==bSeq)return;
+   ctx.classes=rows.filter(r=>r.branch_id===ctx.branch);
+   classSelect.innerHTML=option('','Choose a class')+ctx.classes.map(r=>option(r.id,r.name)).join('');
+   classSelect.disabled=!ctx.classes.length;
+   classHint.textContent=ctx.classes.length?'':'No classes are configured for this branch.';
+  }catch{if(active()&&version===bSeq)classHint.textContent='Could not load classes. Re-select the branch to try again.';}
+ }
+ async function loadClass(){
+  const version=++cSeq; ++tSeq;
+  const klass=ctx.classes.find(r=>r.id===classSelect.value&&r.branch_id===ctx.branch);
+  ctx.classId=klass?.id??'';ctx.subjects=[];ctx.rooms=[];ctx.choices=[];
+  reset(subject,'Choose a class first');reset(teacher,'Choose class and subject first');reset(room,'Choose a class first');
+  classHint.textContent=roomHint.textContent=hint.textContent='';isReady();
+  if(!klass)return;
+  const scope=()=>active()&&version===cSeq;
+  classHint.textContent='Loading class subjects and branch rooms…';
+  const subjects=records('school_class_subjects','subject_id,school_subjects(name)',{school,limit:250,filters:{class_id:klass.id},order:'subject_id.asc',allBranches:true}).then(rows=>{
+   if(!scope())return;
+   ctx.subjects=rows.map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>uuid(r.id)&&r.name).sort((a,b)=>a.name.localeCompare(b.name));
+   subject.innerHTML=option('','Choose a subject')+ctx.subjects.map(r=>option(r.id,r.name)).join('');
+   subject.disabled=!ctx.subjects.length;
+   classHint.textContent=ctx.subjects.length?'':'Link subjects to this class before scheduling.';
+  }).catch(()=>{if(scope())classHint.textContent='Could not load class subjects. Re-select the class to try again.';});
+  const rooms=records('school_timetable_rooms','branch_id,room_key,label,available',{school,limit:200,filters:{branch_id:klass.branch_id,available:true},order:'label.asc,room_key.asc',allBranches:true}).then(rows=>{
+   if(!scope())return;
+   ctx.rooms=rows.filter(r=>r.branch_id===klass.branch_id&&r.available===true&&r.room_key);
+   room.innerHTML=option('',ctx.rooms.length?'Select a room':'No available rooms')+ctx.rooms.map(r=>option(r.room_key,r.label)).join('');
+   room.disabled=!ctx.rooms.length;
+   if(!ctx.rooms.length)roomHint.textContent='Add an available room in Timetable settings for this branch.';
    isReady();
-  }).catch(()=>{
-   if(active()){room.innerHTML=option('','Rooms could not load');roomHint.textContent='Could not load rooms. Refresh and try again.';}
-  });
-  if(!state.cache.subjects.some(s=>s.id===sid)){await roomsReady;return;}
+  }).catch(()=>{if(scope())roomHint.textContent='Could not load rooms. Re-select the class to try again.';});
+  await Promise.all([subjects,rooms]);
+ }
+ async function loadTeacher(){
+  const version=++tSeq,cid=ctx.classId,sid=subject.value;
+  const current=()=>active()&&version===tSeq;
+  ctx.choices=[];reset(teacher,'Choose class and subject first');hint.textContent='';isReady();
+  if(!cid||!ctx.subjects.some(r=>r.id===sid))return;
   hint.textContent='Checking the linked teacher…';
   try{
-   const matches=await records('school_teacher_subjects','class_id,subject_id,teacher_user_id',{school,limit:200,filters:{class_id:cid,subject_id:sid}});
-   if(!active())return;
-   const teachers=state.cache.teachers.filter(r=>r.membership_active===true&&matches.some(x=>x.teacher_user_id===r.user_id));
-   if(teachers.length!==1){hint.textContent=teachers.length?'More than one teacher is linked. Resolve this in Teachers before scheduling.':'Link a teacher to this class subject in Teachers first.';return;}
-   const t=teachers[0];
-   state.cache.lessonChoices=matches.filter(x=>x.teacher_user_id===t.user_id&&x.class_id===cid&&x.subject_id===sid);
+   const rows=await records('school_teacher_subjects','class_id,subject_id,teacher_user_id',{school,limit:200,filters:{class_id:cid,subject_id:sid},allBranches:true});
+   if(!current())return;
+   ctx.choices=rows.filter(r=>r.class_id===cid&&r.subject_id===sid&&cache.teachers.some(x=>x.membership_active===true&&x.user_id===r.teacher_user_id));
+   if(ctx.choices.length!==1){hint.textContent=ctx.choices.length?'More than one teacher is linked. Resolve this in Teachers.':'Link a teacher to this subject in Teachers before scheduling.';return;}
+   const t=cache.teachers.find(r=>r.user_id===ctx.choices[0].teacher_user_id);
    teacher.innerHTML=option(t.user_id,teacherLabel(t));teacher.value=t.user_id;teacher.disabled=false;hint.textContent='';isReady();
-  }catch(error){if(active())hint.textContent=nameError(error);}
+  }catch(error){if(current())hint.textContent=nameError(error);}
  }
- classSelect.addEventListener('change',()=>void load());
- subject.addEventListener('change',()=>void load());
+ branch.addEventListener('change',()=>void loadBranch());classSelect.addEventListener('change',()=>void loadClass());subject.addEventListener('change',()=>void loadTeacher());
  room.addEventListener('change',isReady);start.addEventListener('input',updateEnd);duration.addEventListener('input',updateEnd);
- void load();
+ if(cache.branches.some(r=>r.id===state.branch?.id))branch.value=state.branch.id;
+ void loadBranch();
 }
 async function openSubjectProfile(id){
  if(state.screen!=='Subjects'||!uuid(id)||$('subject-profile-dialog'))return;
