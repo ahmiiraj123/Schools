@@ -334,6 +334,10 @@ assert.match($('screen').innerHTML,/review it in Timetable draft/);
 await generatorMount.rpc('schools_timetable_draft_checkout',{p_branch_id:'first',p_action:'generate',p_revision:0,p_input:{mode:'weekly',start:'2099-01-05'}});
 generatorMount.navigate('Timetable draft','first');await new Promise(resolve=>setImmediate(resolve));
 assert.equal(ctx.state.screen,'Timetable draft');assert.equal(workbenchMount.initial,'first');
+assert.doesNotMatch($('nav').innerHTML,/data-target="Timetable draft"/);
+assert.match($('nav').innerHTML,/data-target="Timetable" aria-current="page"/);
+assert.match($('screen').innerHTML,/data-target="Timetable draft" aria-pressed="true">Draft/);
+
 assert.doesNotMatch($('screen').innerHTML,/Generate draft|timetablePreview|reviewed batch/);
 assert.equal((await workbenchMount.rpc('schools_timetable_draft_checkout',{p_branch_id:'first',p_action:'read'})).draft_id,'fixture');
 assert(!requests.filter(r=>r.path.endsWith('schools_timetable_draft_checkout')).some(r=>JSON.parse(r.body).p_action==='publish'));
@@ -568,6 +572,12 @@ assert.deepEqual(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_save_c
   p_school_id:'tenant-a',p_branch_id:'first',p_name:'Year 8',p_room_number:'B-12',p_class_id:'one'
 });
 await ctx.openPage('Timetable');
+assert.match($('screen').innerHTML,/data-open-schedule-lesson/);
+assert.doesNotMatch($('screen').innerHTML,/data-form="lesson"/);
+document.events.click({target:{closest:selector=>selector==='button'?{dataset:{},hasAttribute:n=>n==='data-open-schedule-lesson'}:null}});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(ctx.state.screen,'Timetable');
+assert.equal(ctx.state.timetableView,'schedule');
 assert.match($('screen').innerHTML,/Choose class and subject first/);
 assert.doesNotMatch($('screen').innerHTML,/Inactive Teacher|Teacher account UUID/);
 const scheduleLesson=$('screen').querySelector('form[data-form=lesson]');
