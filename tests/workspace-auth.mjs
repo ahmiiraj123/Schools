@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import {assignmentGradingRule} from '../school-assignment-gradebook.mjs';
 import {renderSchoolAdminOverview} from '../school-admin-overview.mjs';
 const app=readFileSync(new URL('../workspace.js',import.meta.url),'utf8');
 const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,isConnected:true,
@@ -116,8 +117,8 @@ const fetch=async (url,options)=>{
    timedAnswers[i]=n;return jsonResponse(200,timedDetail());
   }
   if(path.endsWith('schools_assignment_quiz')&&JSON.parse(options.body).p_assignment_id===timedId)return jsonResponse(200,timedNoAttempt?{...timedDetail(),questions:[],result:noAttempt}:timedDetail());
-  if(path.endsWith('schools_post_assignment')){
-   const a=JSON.parse(options.body),item={id:a.p_submission_type==='quiz'?quizId:a.p_submission_type==='physical'?physicalId:'00000000-0000-4000-8000-000000000508',submission_type:a.p_submission_type,class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at};
+  if(path.endsWith('schools_post_assignment')||path.endsWith('schools_post_marked_assignment')){
+   const a=JSON.parse(options.body),item={id:a.p_submission_type==='quiz'?quizId:a.p_submission_type==='physical'?physicalId:'00000000-0000-4000-8000-000000000508',submission_type:a.p_submission_type,class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at,assignment_total_marks:a.p_total_marks,assignment_pass_marks:a.p_pass_marks};
    createdAssignments.push(item);return jsonResponse(200,item);
   }
   if(path.endsWith('schools_assignment_quiz_review'))return jsonResponse(200,{questions:quizChoices.map(q=>({...q,correct_option:0})),results:[{student_name:'Missed student',...noAttempt},{student_name:'Passed student',status:'pass',score:1,total:1,passing_marks:1},...(quizResult?[{student_name:'Student example',...quizResult}]:[])]});
@@ -255,12 +256,13 @@ const attendanceRateMock=async()=>({mountStudentAttendanceRate:async (_el,opts)=
 const attendanceMock=async()=>({mountSchoolsAttendance:async (_el,opts)=>{attendanceMount=opts}});
 const admissionsMock=async()=>({mountAdmissions:(_el,opts)=>{admissionsMount=opts;return ()=>reportCleanup++}});
 const loginReviewMock=async()=>({mountStudentLoginReview:async (_el,opts)=>{loginReviewMount=opts}});
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule','reviewModule','createModule','loginReviewMock','teacherOverviewMock','teacherProfileMock','todayTimetableMock','schoolsTabSession','performanceMock','ownAttendanceMock','attendanceRateMock','studentOverviewMock',
-  app.replaceAll("import('./school-student-overview.mjs?v=1')","studentOverviewMock()").replaceAll("import('./school-student-attendance-calendar.mjs?v=1')","ownAttendanceMock()").replaceAll("import('./school-student-attendance-rate.mjs?v=1')","attendanceRateMock()").replaceAll("import('./school-student-performance.mjs?v=learning-results-1')","performanceMock()").replaceAll("import('./school-timetable-today.mjs?v=1')","todayTimetableMock()").replaceAll("import('./school-teacher-overview.mjs?v=1')","teacherOverviewMock()").replaceAll("import('./school-teacher-my-profile.mjs?v=1')","teacherProfileMock()").replaceAll("import('./school-student-login-requests.mjs?v=1')","loginReviewMock()").replaceAll("import('./school-timetable-review.mjs?v=exact-start-1')","reviewModule()").replaceAll("import('./school-timetable-planner.mjs?v=exact-start-1')","createModule()").replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=bulk-attendance-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=simpler-result-details-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=student-class-tools-1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js?v=student-records-1')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker,refreshWorkspaceSession,sessionTokenProvider,sessionOf:()=>authSession,restoreSessionFixture:session=>startSession(session,++requestEpoch,true)};'
+const assignmentGradebookMock=async()=>({assignmentGradingRule,mountAssignmentGradebook:async()=>{}});
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule','reviewModule','createModule','loginReviewMock','teacherOverviewMock','teacherProfileMock','assignmentGradebookMock','todayTimetableMock','schoolsTabSession','performanceMock','ownAttendanceMock','attendanceRateMock','studentOverviewMock',
+  app.replaceAll("import('./school-student-overview.mjs?v=1')","studentOverviewMock()").replaceAll("import('./school-student-attendance-calendar.mjs?v=1')","ownAttendanceMock()").replaceAll("import('./school-student-attendance-rate.mjs?v=1')","attendanceRateMock()").replaceAll("import('./school-student-performance.mjs?v=learning-results-1')","performanceMock()").replaceAll("import('./school-timetable-today.mjs?v=1')","todayTimetableMock()").replaceAll("import('./school-teacher-overview.mjs?v=1')","teacherOverviewMock()").replaceAll("import('./school-teacher-my-profile.mjs?v=1')","teacherProfileMock()").replaceAll("import('./school-assignment-gradebook.mjs?v=1')","assignmentGradebookMock()").replaceAll("import('./school-student-login-requests.mjs?v=1')","loginReviewMock()").replaceAll("import('./school-timetable-review.mjs?v=exact-start-1')","reviewModule()").replaceAll("import('./school-timetable-planner.mjs?v=exact-start-1')","createModule()").replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=bulk-attendance-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=simpler-result-details-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=student-class-tools-1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js?v=student-records-1')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker,refreshWorkspaceSession,sessionTokenProvider,sessionOf:()=>authSession,restoreSessionFixture:session=>startSession(session,++requestEpoch,true)};'
 )(document,window,fetch,()=>{},(cb,delay)=>{if(delay===250)timedTick=cb;return 0;},class Stub{constructor(form){this.data=form.data}[Symbol.iterator](){return Object.entries(this.data)[Symbol.iterator]()};getAll(key){return this.data[key]===undefined?[]:[this.data[key]].flat()}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock,async()=>({renderSchoolAdminOverview}),async()=>({
  mountDraftWorkbench:(_root,opts)=>{workbenchMount=opts;return ()=>{};},
  mountPublishedTimetable:(_root,opts)=>{publishedMount=opts;return ()=>{};}
-}),async()=>({mountTimetablePlanner:(_root,opts)=>{generatorMount=opts;return ()=>{};}}),loginReviewMock,teacherOverviewMock,teacherProfileMock,todayTimetableMock,()=>familyStore,performanceMock,ownAttendanceMock,attendanceRateMock,studentOverviewMock);
+}),async()=>({mountTimetablePlanner:(_root,opts)=>{generatorMount=opts;return ()=>{};}}),loginReviewMock,teacherOverviewMock,teacherProfileMock,assignmentGradebookMock,todayTimetableMock,()=>familyStore,performanceMock,ownAttendanceMock,attendanceRateMock,studentOverviewMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
 await ctx.openPage('Attendance');
@@ -318,16 +320,25 @@ postingMode.value='schedule';postingMode.events.change();
 assert.equal(assignmentForm.querySelector('[name=schedule_at]').required,true);
 assert.equal(assignmentForm.querySelector('[data-assignment-schedule]').hidden,false);
 assert.match($('screen').innerHTML, /Assignment title.*name="title"/);
+assert.match($('screen').innerHTML,/data-open-learning-create[^>]*>Add assignment/);
+assert.match($('screen').innerHTML,/<dialog id="learning-create-dialog"/);
+const learningCreateClick=attr=>document.events.click({target:{closest:()=>({dataset:{},hasAttribute:n=>n===attr})}});
+learningCreateClick('data-open-learning-create');assert.equal($('learning-create-dialog').open,true);
+learningCreateClick('data-close-learning-create');assert.equal($('learning-create-dialog').open,false);
+
 assert.match($('screen').innerHTML, /<textarea name="instructions" rows="7" maxlength="6000"/);
+assert.match($('screen').innerHTML,/Total marks.*name="total_marks"/);
+assert.match($('screen').innerHTML,/Passing marks.*name="pass_marks"/);
 assert.doesNotMatch(readFileSync(new URL('../app.html',import.meta.url),'utf8'), /Design preview/);
 const teacherAssignment=el();teacherAssignment.dataset={form:'teacherAssignment'};
-teacherAssignment.data={class:learningClass,subject:otherLearningSubject,title:'Scheduled worksheet',instructions:'Practice',due:'2099-02-02T10:00',mode:'schedule',schedule_at:'2099-02-01T10:00'};
-const postedRows=()=>requests.filter(r=>r.path.endsWith('schools_post_assignment'));
+teacherAssignment.data={class:learningClass,subject:otherLearningSubject,title:'Scheduled worksheet',instructions:'Practice',total_marks:'20',pass_marks:'10',due:'2099-02-02T10:00',mode:'schedule',schedule_at:'2099-02-01T10:00'};
+const postedRows=()=>requests.filter(r=>r.path.endsWith('schools_post_assignment')||r.path.endsWith('schools_post_marked_assignment'));
 await ctx.submitRecord(teacherAssignment);assert.equal(postedRows().length,0);
 teacherAssignment.data.subject=learningSubject;teacherAssignment.data.schedule_at='';
 await ctx.submitRecord(teacherAssignment);assert.equal(postedRows().length,0);
-teacherAssignment.data.schedule_at='2099-02-01T10:00';await ctx.submitRecord(teacherAssignment);
-assert.deepEqual(JSON.parse(postedRows().at(-1).body),{p_school_id:'tenant-a',p_class_id:learningClass,p_subject_id:learningSubject,p_title:'Scheduled worksheet',p_instructions:'Practice',p_due_at:new Date('2099-02-02T10:00').toISOString(),p_schedule_at:new Date('2099-02-01T10:00').toISOString(),p_submission_type:'online',p_questions:null});
+teacherAssignment.data.schedule_at='2099-02-01T10:00';teacherAssignment.data.pass_marks='21';await ctx.submitRecord(teacherAssignment);assert.equal(postedRows().length,0);
+teacherAssignment.data.pass_marks='10';await ctx.submitRecord(teacherAssignment);
+assert.deepEqual(JSON.parse(postedRows().at(-1).body),{p_school_id:'tenant-a',p_class_id:learningClass,p_subject_id:learningSubject,p_title:'Scheduled worksheet',p_instructions:'Practice',p_due_at:new Date('2099-02-02T10:00').toISOString(),p_schedule_at:new Date('2099-02-01T10:00').toISOString(),p_submission_type:'online',p_total_marks:20,p_pass_marks:10});
 assert.match($('screen').innerHTML,/Assignment scheduled/);assert.doesNotMatch($('screen').innerHTML,/Publish draft/);
 teacherAssignment.data={...teacherAssignment.data,mode:'now',title:'Immediate worksheet'};
 await ctx.submitRecord(teacherAssignment);
@@ -343,7 +354,7 @@ await ctx.submitRecord(teacherAssignment);
 assert.equal(JSON.parse(postedRows().at(-1).body).p_submission_type,'physical');
 await ctx.homeworkDetails(physicalId);assert.match($('homework-details').innerHTML,/Hand in your work/);assert.doesNotMatch($('homework-details').innerHTML,/Submit your response/);
 await learningTab('quizzes');
-assert.match($('screen').innerHTML,/Create quiz/);assert.doesNotMatch($('screen').innerHTML,/Physical worksheet|Physical submission|Online submission/);
+assert.match($('screen').innerHTML,/data-open-learning-create[^>]*>Create quiz/);assert.doesNotMatch($('screen').innerHTML,/Physical worksheet|Physical submission|Online submission|name="total_marks"/);
 const quizDraft={...teacherAssignment.data,submission_type:'quiz',title:'Quiz example',quiz_count:'1',quiz_0_prompt:'What is <2+2>?',quiz_0_count:'2',quiz_0_option_0:'<4>',quiz_0_option_1:'5',quiz_0_correct:''};
 teacherAssignment.data=quizDraft;const postedBeforeQuiz=postedRows().length;
 const deadlineMarkup=$('screen').innerHTML;
