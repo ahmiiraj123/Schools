@@ -1079,14 +1079,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  '<section class="card platform-directory"><div class="platform-subhead"><h2>School directory</h2><button type="button" class="quiet" data-target="Membership plans">Manage plan catalogue</button></div>'+
  (rows.length?table(['School','Status','Management','Change status'],rows.slice(0,50).map(r=>['<div class="platform-school-cell"><strong>'+text(r.name)+'</strong><small>'+text(r.slug)+'</small></div>',status(r.status),'<div class="platform-actions"><button type="button" class="quiet" data-manage-school="'+text(r.id)+'">School access</button><button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button></div>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',['pending','active','suspended'].map(v=>'<option value="'+v+'"'+(v===r.status?' selected':'')+'>'+short(v)+'</option>').join(''))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'))+'</section>';
  case 'Subjects':{
-  const manage=can.Timetable(),remove=role(...managers);
-  const controls=r=>{
-   const identity='<input type="hidden" name="id" value="'+text(r.id)+'"><input type="hidden" name="expected" value="'+text(r.name)+'">';
-   return '<div class="stack"><details><summary>Edit</summary>'+form('subjectRename','Edit subject',identity+
-    field('Subject name','text','name','required maxlength="100" value="'+text(r.name)+'"'),'Save name')+'</details>'+
-    (remove?'<details><summary>Delete</summary>'+form('subjectDelete','Delete subject',identity+
-     '<p class="span">Permanently delete '+text(r.name)+'? Class, teacher and timetable setup links will be removed automatically. Published periods, assignments and exams are protected.</p>','Delete subject and links')+'</details>':'')+'</div>';
-  };
+  const manage=can.Timetable();
   const groups=new Map(),selected=subjectClassFilter();
   for(const c of classes.filter(c=>uuid(c.id)&&(!state.branch||c.branch_id===state.branch.id))){
    const key=lookup(branches,c.branch_id,'Branch')+' · '+c.academic_year;
@@ -1099,7 +1092,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
   const classChoices=sorted.length?sorted.map(([key,rows])=>'<fieldset><legend>'+text(key)+'</legend>'+rows.map(c=>'<label class="subject-class-choice"><input type="checkbox" name="subject_class" value="'+text(c.id)+'"> <span>'+text(c.name)+'</span></label>').join('')+'</fieldset>').join(''):'<p>No classes are available in this view. You can still add the subject to the catalogue.</p>';
   return '<div class="subject-catalogue-head">'+filter+(manage?'<button type="button" class="action" data-add-subject>Add subject</button>':'')+'</div>'+
    '<p class="muted">'+(selected?'Only subjects assigned to the selected class are shown.':'This subject catalogue is shared across the school. Choose a class to see its assigned subjects.')+'</p>'+
-   (rows.length?'<div class="subject-profile-grid">'+rows.map(r=>'<article class="card subject-profile-tile"><button type="button" class="quiet subject-profile-card" data-subject-profile="'+text(r.id)+'" aria-haspopup="dialog"><span class="subject-profile-initial" aria-hidden="true">'+text(Array.from(String(r.name??''))[0]?.toUpperCase()??'')+'</span><span><strong>'+text(r.name)+'</strong><small>Open subject profile</small></span></button>'+(manage?controls(r):'')+'</article>').join('')+'</div>':empty(selected?'No subjects are assigned to this class.':'No subjects yet.'))+
+   (rows.length?'<div class="subject-profile-grid">'+rows.map(r=>'<button type="button" class="subject-profile-card" data-subject-profile="'+text(r.id)+'" aria-haspopup="dialog"><span class="subject-profile-initial" aria-hidden="true">'+text(Array.from(String(r.name??''))[0]?.toUpperCase()??'')+'</span><strong>'+text(r.name)+'</strong><span class="subject-profile-chevron" aria-hidden="true">›</span></button>').join('')+'</div>':empty(selected?'No subjects are assigned to this class.':'No subjects yet.'))+
    (manage?'<dialog id="subject-create-dialog" aria-label="Add subject"><div class="class-dialog-top"><button type="button" class="quiet" data-close-add-subject>Cancel</button></div>'+
     form('subject','Add subject',field('Subject name','text','name','required maxlength="100"')+'<div class="span subject-create-classes"><h3>Link to grades or class sections</h3><p>Select every section that should use this subject. Leave these blank to add it to the catalogue only.</p>'+classChoices+'</div>','Create subject')+'</dialog>':'')+
    button('Go to classes','Classes');
@@ -1613,15 +1606,20 @@ async function openSubjectProfile(id){
  if(state.screen!=='Subjects'||!uuid(id)||$('subject-profile-dialog'))return;
  const subject=state.cache.list?.find(row=>row.id===id);if(!subject)return;
  const dialog=document.createElement('dialog'),run=controller(),school=state.school.id,branch=state.branch?.id??null;
+ const identity=hiddenField('id',subject.id)+hiddenField('expected',subject.name);
+ const rename=can.Timetable()?form('subjectRename','Subject name',identity+
+  field('Subject name','text','name','required maxlength="100" value="'+escapeText(subject.name)+'"'),'Save name'):'';
+ const remove=role(...managers)?'<details class="subject-profile-delete"><summary>Delete</summary>'+form('subjectDelete','Delete subject',identity+
+  '<p class="span">Class, teacher and timetable setup links will be removed. Published periods, assignments and exams are protected.</p>','Delete subject and links')+'</details>':'';
  const current=()=>still(run)&&state.screen==='Subjects'&&state.school?.id===school&&(state.branch?.id??null)===branch&&dialog.isConnected;
  dialog.id='subject-profile-dialog';dialog.className='platform-dialog subject-profile-dialog';
  dialog.setAttribute('aria-labelledby','subject-profile-heading');
- dialog.innerHTML='<div class="platform-subhead"><h2 id="subject-profile-heading">'+escapeText(subject.name)+'</h2><button type="button" class="quiet" data-close-subject-profile>Close</button></div><div class="stack" data-subject-profile-body><p role="status">Loading subject profile…</p></div>';
+ dialog.innerHTML='<header class="subject-profile-header"><div><p class="eyebrow">Subject profile</p><h2 id="subject-profile-heading">'+escapeText(subject.name)+'</h2></div><button type="button" class="quiet" data-close-subject-profile>Close</button></header><div class="stack" data-subject-profile-body><p role="status">Loading subject profile…</p></div>'+remove+'<template data-subject-rename>'+rename+'</template>';
  screen.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
  try{
-  const {mountSubjectProfile}=await import('./school-subject-profiles.mjs?v=1');
+  const {mountSubjectProfile}=await import('./school-subject-profiles.mjs?v=2');
   if(!current()||!dialog.open)return;
-  await mountSubjectProfile(dialog,{subject,current,branchName:state.branch?.name,manageable:can.Classes(),errorText:nameError,
+  await mountSubjectProfile(dialog,{subject,current,branchId:branch,branchName:state.branch?.name,manageable:can.Classes(),editable:can.Timetable(),rename:dialog.querySelector('[data-subject-rename]').content,errorText:nameError,
    read:(table,fields,opts)=>{if(!current()||!dialog.open)throw new ApiError(403);return records(table,fields,{...opts,school});},
    rpc:(route,body)=>{if(!current()||!dialog.open||!can.Classes())throw new ApiError(403);return rpc(route,{...body,p_school_id:school});},
    onChange:changed=>{if(changed&&still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Subjects')void openPage('Subjects');}

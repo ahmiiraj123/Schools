@@ -267,8 +267,9 @@ ctx.resetSession();role='teacher';await signin();await ctx.openPage('Staff time'
 correctionMark=requests.length;await ctx.submitRecord(correction);assert.equal(requests.length,correctionMark);
 ctx.resetSession();role='owner';await signin();
 await ctx.openPage('Subjects');
-assert.match($('screen').innerHTML,/data-form="subjectRename"/);
-assert.match($('screen').innerHTML,/data-form="subjectDelete"/);
+assert.doesNotMatch($('screen').innerHTML,/data-form="subjectRename"/);
+assert.match($('screen').innerHTML,/data-subject-profile=/);
+assert.doesNotMatch($('screen').innerHTML,/data-form="subjectDelete"/);
 assert.match($('screen').innerHTML,/data-add-subject/);
 assert.match($('screen').innerHTML,/<dialog id="subject-create-dialog"/);
 assert.match($('screen').innerHTML,/Branch · 2026/i);

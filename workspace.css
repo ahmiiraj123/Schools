@@ -179,12 +179,25 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .attendance-chip{grid-column:2;grid-row:1 / span 2;align-self:center;padding:.15rem .45rem;border-radius:999px;border:1px solid currentColor;font-size:.72rem;font-weight:750}
 .attendance-mark-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem;align-items:end}.attendance-mark-form label{font-size:.78rem}.attendance-mark-form [role=status]{grid-column:1/-1;margin:0;min-height:0}
 .attendance-lesson-options select{max-width:100%}.attendance-students .attendance-student-grid{margin:.75rem 0}
-.subject-profile-grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
-.subject-profile-tile{display:grid;gap:.75rem;align-content:start;min-width:0}
-.subject-profile-card{display:flex;align-items:center;text-align:start;gap:.75rem;min-height:64px;width:100%;overflow-wrap:anywhere}
-.subject-profile-card small{display:block;color:var(--muted)}
-.subject-profile-initial{display:grid;place-items:center;min-width:2.5rem;min-height:2.5rem;padding:.25rem;border-radius:.6rem;background:#e9f4ee;color:#154938;font-size:1.1rem;font-weight:750}
-.subject-profile-dialog{width:min(48rem,calc(100vw - 1rem));max-height:calc(100dvh - 1rem);overflow:auto}
-.subject-profile-class .row,.subject-profile-controls{flex-wrap:wrap}
+/* Subjects directory and profile */
+.subject-profile-grid{display:grid;gap:.85rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr))}
+.subject-profile-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.75rem;text-align:start;min-height:5.1rem;width:100%;padding:.9rem;overflow-wrap:anywhere;white-space:normal;background:var(--surface,#fff);color:var(--ink,#172a25);border:1px solid var(--line);border-radius:14px}
+.subject-profile-card:hover{background:#f3faf6;border-color:#80ab97}
+.subject-profile-card:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.subject-profile-initial{display:grid;place-items:center;width:2.65rem;height:2.65rem;border-radius:12px;background:#e5f4ed;color:#154938;font-size:1.1rem;font-weight:750}
+.subject-profile-chevron{color:#507468;font-size:1.35rem}
+.subject-profile-dialog{width:min(47rem,calc(100vw - 1rem));max-height:calc(100dvh - 1rem);overflow:auto}
+.subject-profile-header,.subject-profile-section-head,.subject-profile-available-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.subject-profile-header{padding:0 0 .85rem;margin-bottom:.9rem;border-bottom:1px solid var(--line)}
+.subject-profile-header h2,.subject-profile-header .eyebrow,.subject-profile-section-head :is(h3,p),.subject-profile-class h3{margin:0;overflow-wrap:anywhere}
+.subject-profile-section-head p{margin-top:.25rem}
+.subject-profile-settings{padding:.85rem;background:#f4f8f6;border:1px solid var(--line);border-radius:12px}
+.subject-profile-settings[hidden],.subject-profile-settings [hidden]{display:none}
+.subject-profile-settings .form-grid{margin:0}
+.subject-profile-available-row{padding:.45rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.subject-profile-available-row button{flex:none}
+.subject-profile-class .row{flex-wrap:wrap}
 .subject-profile-class input[type=checkbox]{width:auto;min-height:0;margin-right:.35rem}
-.subject-profile-class :is(.quiet,.action){min-height:44px}
+.subject-profile-dialog :is(.quiet,.action){min-height:44px}
+.subject-profile-delete{border-top:1px solid var(--line);margin-top:1rem;padding-top:.6rem}
+.subject-profile-delete summary{color:#8c2738;cursor:pointer;padding:.5rem 0}

@@ -43,7 +43,15 @@ test('scoped Subject profile links the class, assigns one teacher, then requires
   return true;
  };
  await mountSubjectProfile(dialog,{subject,read,rpc,current:()=>true,manageable:true,errorText:String,branchName:'North'});
+ assert.equal(control(dialog.body,'Link class'),undefined);
+ assert.ok(!nodes(dialog.body).some(n=>n.textContent==='Class 8 A'));
+ await control(dialog.body,'Edit').invoke('click');
+ assert.ok(control(dialog.body,'Link class'));
  await control(dialog.body,'Link class').invoke('click');await flush();
+ assert.ok(nodes(dialog.body).some(n=>n.tag==='h3'&&n.textContent==='Class 8 A'));
+ await control(dialog.body,'Done').invoke('click');
+ assert.equal(control(dialog.body,'Assign teacher'),undefined);
+ await control(dialog.body,'Edit').invoke('click');
  assert.deepEqual(calls.find(([name])=>name==='schools_set_class_subjects')[1],{p_class_id:classId,p_expected:[other],p_subject_ids:[other,subject.id]});
  const assign=nodes(dialog.body).find(n=>n.tag==='form'&&control(n,'Assign teacher'));
  nodes(assign).find(n=>n.tag==='select').value=teacher;
@@ -56,6 +64,8 @@ test('scoped Subject profile links the class, assigns one teacher, then requires
  await unlink.invoke('submit');assert.equal(linked,true);
  nodes(unlink).find(n=>n.type==='checkbox').checked=true;
  await unlink.invoke('submit');await flush();
+ await control(dialog.body,'Done').invoke('click');
+ assert.ok(!nodes(dialog.body).some(n=>n.textContent==='Class 8 A'));
  assert.equal(linked,false);assert.deepEqual(calls.filter(([name])=>name==='schools_set_class_subjects').at(-1)[1].p_subject_ids,[other]);
  assert.ok(calls.every(([name])=>['schools_timetable_teachers','schools_set_class_subjects','schools_set_class_teacher_subject'].includes(name)));
 });
@@ -68,3 +78,20 @@ test('read-only subject profile never asks for teacher identities and does not s
  assert.equal(control(dialog.body,'Assign teacher'),undefined);
 });
 
+
+test('branch profile only shows linked classes for the chosen branch, including during edit',async()=>{
+ const dialog=createDialog(),differentClass=id(6),differentBranch=id(7);
+ await mountSubjectProfile(dialog,{subject,branchId:branch,manageable:true,current:()=>true,errorText:String,
+  read:async(table,fields,opts)=>{
+    if(table==='school_classes'){
+      assert.equal(opts.filters.branch_id,branch);
+      return [{id:classId,branch_id:branch,name:'Class 8 A'},{id:differentClass,branch_id:differentBranch,name:'Other branch'}];
+    }
+    if(table==='school_class_subjects')return [{class_id:classId},{class_id:differentClass}];
+    return [];
+  },rpc:async()=>[]});
+ assert.ok(nodes(dialog.body).some(n=>n.textContent==='Class 8 A'));
+ assert.ok(!nodes(dialog.body).some(n=>String(n.textContent).includes('Other branch')));
+ await control(dialog.body,'Edit').invoke('click');
+ assert.ok(!nodes(dialog.body).some(n=>String(n.textContent).includes('Other branch')));
+});
