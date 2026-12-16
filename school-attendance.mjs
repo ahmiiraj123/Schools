@@ -31,12 +31,12 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
  const doc=root.ownerDocument;
  const el=(tag,txt,cls)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
  const caps=attendanceMode(roles);
- const pageSize=50, lockedClass=uuid(initialClass)?initialClass:'';
+ const staged=new Map(), pendingSaves=new Set(), pageSize=50, bulkLimit=1000, lockedClass=uuid(initialClass)?initialClass:'';
  let day=utcDay(),past=false,pastReady=false,
   classId=lockedClass,subjectId='',lessonId='',statusFilter='',offset=0,lessons=[],lessonKey='',dashboard=null,dashboardDay='',generation=0;
  const settings=el('div',undefined,'row attendance-settings'), output=el('div',undefined,'stack');
  const p=el('p',undefined,'muted');root.replaceChildren(settings,p,output);
- let boundaryTimer=null;
+ let boundaryTimer=null,renderedLesson='';
  const active=serial=>live()&&serial===generation;
  const scope=()=>({p_school_id:school});
  const option=(value,text)=>{const o=el('option',text);o.value=value;return o;};
@@ -122,46 +122,89 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   }
   return panel;
  }
- function renderStudents({rows,has_more,title,editable,correctable=false,markAllowed=()=>false,serial,lesson=null,allowFilter=true}){
+ function renderStudents({rows,has_more,title,editable,correctable=false,markAllowed=()=>false,serial,lesson=null,allowFilter=true,editingRows=[],bulkComplete=true,syncPublication=()=>{}}){
   const panel=el('section',undefined,'card attendance-students'), head=el('div',undefined,'row between'), grid=el('div',undefined,'attendance-student-grid');
   const report=message('');
+  const eligible=editingRows.filter(row=>uuid(row.student_id)&&row.leave_locked!==true&&row.mark_locked!==true&&row.legacy_locked!==true);
+  const changes=staged.get(lesson)??new Map(), controls=new Map();
+  const saved=new Map(eligible.map(r=>[r.student_id,markKey(r.status)]));
+  let selectAllButtons=[],save=null;
+  if(lesson&&editable)staged.set(lesson,changes);
+  const sync=()=>{
+   const busy=pendingSaves.has(lesson);
+   for(const b of selectAllButtons)b.disabled=busy;
+   for(const c of controls.values())c.pick.disabled=busy;
+   if(save)save.disabled=busy||changes.size===0;
+   if(!busy)report.textContent=changes.size?changes.size+' unsaved '+(changes.size===1?'mark':'marks')+'.':'';
+   syncPublication();
+  };
+  function stage(row,value){
+   if(!marks.includes(value)||value===saved.get(row.student_id))changes.delete(row.student_id);
+   else changes.set(row.student_id,value);
+   const c=controls.get(row.student_id);
+   if(c){const status=changes.get(row.student_id)??saved.get(row.student_id);
+    c.pick.value=status==='unmarked'?'':status;c.chip.textContent=label(status);
+    c.profile.className='attendance-student attendance-'+status;}
+  }
   head.append(el('h2',title));
   if(allowFilter){
    const criteria=units.filter(([key])=>key!=='total').map(([id,name])=>({id,name}));
    head.append(picker('status','Attendance status',criteria,statusFilter,'All statuses',value=>{statusFilter=value;offset=0;void load();}));
   }
-  panel.append(head,report,grid);
+  panel.append(head);
+  if(editable&&eligible.length){
+   const form=el('form',undefined,'row attendance-bulk-actions');
+   if(bulkComplete){
+    selectAllButtons=[['present','Present all'],['absent','Absent all']].map(([mark,caption])=>button(caption,()=>{
+     if(!active(serial)||pendingSaves.has(lesson)||!markAllowed())return;
+     for(const row of eligible)stage(row,mark);
+     sync();
+    }));
+    form.append(...selectAllButtons);
+   }else form.append(message('This roster exceeds the class-wide limit. Save marks for the displayed page.'));
+   save=el('button','Save attendance','action');save.type='submit';form.append(save);panel.append(form);
+   panel.append(message(bulkComplete?'Bulk choices apply to every editable pupil in this lesson, even if filtered. Review marks before saving.':'Review marks before saving.'));
+   form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(!active(serial)||save.disabled||pendingSaves.has(lesson)||!changes.size)return;
+    if(!markAllowed()){await load('The lesson ended. Unsaved choices were not recorded.');return;}
+    const batch=[...changes].map(([student_id,status])=>({student_id,status}));
+    pendingSaves.add(lesson);sync();report.textContent='Saving attendance…';
+    try{
+     const result=await rpc('schools_mark_lesson_attendance_bulk',{...scope(),p_lesson_id:lesson,p_marks:batch});
+     if(result?.saved_count!==batch.length)throw Error('Batch unconfirmed');
+     changes.clear();pendingSaves.delete(lesson);
+     if(active(serial)||(live()&&renderedLesson===lesson)){invalidate();await load('Attendance saved. Publish the register when all pupils are marked.');}
+    }catch(e){
+     pendingSaves.delete(lesson);
+     if(active(serial)&&['P0018','P0019','P0020','42501'].includes(e?.code)){
+      invalidate();await load('No marks in this batch were saved. The lesson, register or a pupil’s access changed.');
+     }else if(active(serial)){sync();report.textContent='Attendance save was not confirmed. Review or retry the same marks.';}
+     else if(live()&&renderedLesson===lesson)await load('Attendance save was not confirmed. Review before retrying.');
+    }
+   });
+  }
+  panel.append(report,grid);
   for(const row of rows){
    if(!uuid(row.student_id))continue;
    const locked=row.leave_locked===true;
    const state=markKey(row.status);
    const profile=el('article',undefined,'attendance-student attendance-'+state);
-   const title=el('div',undefined,'attendance-student-title');
-   title.append(el('strong',name(row.display_name)),el('small',name(row.student_number)),el('span',label(state),'attendance-chip'));
+   const title=el('div',undefined,'attendance-student-title'),chip=el('span',label(state),'attendance-chip');
+   title.append(el('strong',name(row.display_name)),el('small',name(row.student_number)),chip);
    if(locked)title.append(el('span','Approved leave','muted'));
    if(row.legacy_locked===true)title.append(el('span','Existing mark locked','muted'));
    if(row.draft===true)title.append(el('span','Draft mark','muted'));
    if(row.correction_applied===true)title.append(el('span','Corrected by school admin','muted'));
    profile.append(title);
-   if(editable&&!locked&&row.mark_locked!==true){
-    const form=el('form',undefined,'attendance-mark-form'), pick=el('select'), save=el('button','Save draft mark','quiet'), feedback=message('');
-    pick.append(option('','Select status'),...marks.map(value=>option(value,label(value))));pick.value=state==='unmarked'?'':state;
-    save.type='submit';form.append(field('Status for '+name(row.display_name),'mark-'+row.student_id,pick),save,feedback);
-    form.addEventListener('submit',async e=>{
-     e.preventDefault();if(!active(serial)||save.disabled||!marks.includes(pick.value))return;
-     if(!markAllowed()){void load();return;}
-     const next=pick.value;save.disabled=true;feedback.textContent='Saving…';
-     try{
-      const args=lessonMark(school,lesson,row.student_id,next);if(!args)return;
-      await rpc('schools_mark_lesson_attendance',args);
-      if(active(serial)){invalidate();await load('Draft mark saved. Publish the register when all students are marked.');}
-     }catch(e){
-      if(active(serial)&&(e?.code==='P0019'||e?.code==='P0020'||e?.code==='P0018'))await load('This mark was not saved: the register window, publication, or approved leave changed.');
-      else if(active(serial))feedback.textContent='Not saved. Check your access and try again.';
-     }
-     finally{if(active(serial))save.disabled=false;}
-    });
-    profile.append(form);
+   if(editable&&saved.has(row.student_id)){
+    const pick=el('select');
+    pick.append(option('','Select status'),...marks.map(value=>option(value,label(value))));
+    profile.append(field('Status for '+name(row.display_name),'mark-'+row.student_id,pick));
+    controls.set(row.student_id,{pick,chip,profile});
+    const selected=changes.get(row.student_id)??state;
+    pick.value=selected==='unmarked'?'':selected;chip.textContent=label(selected);profile.className='attendance-student attendance-'+selected;
+    pick.addEventListener('change',()=>{if(active(serial)&&!pendingSaves.has(lesson)){stage(row,pick.value);sync();}});
    }
    if(correctable){
     const details=el('details'),summary=el('summary','Make an audited correction');
@@ -192,7 +235,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   const pages=el('div',undefined,'row');
   if(offset>0)pages.append(button('Previous students',()=>{offset=Math.max(0,offset-pageSize);void load();}));
   if(has_more)pages.append(button('Next students',()=>{offset+=pageSize;void load();}));
-  panel.append(pages);return panel;
+  panel.append(pages);sync();return panel;
  }
  function periodPublication(meta,lesson,serial){
   const panel=el('section',undefined,'card attendance-publication');
@@ -205,13 +248,15 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   else if(phase==='ongoing')panel.append(message('In progress · teacher marks are saved as drafts until published.'));
   else if(phase==='ended')panel.append(message('Period ended · teacher marks are locked. A complete draft can still be published.'));
   else panel.append(message('Register availability could not be confirmed. Refresh attendance before making changes.'));
+  let publishControl=null;
+  const syncPublication=()=>{if(publishControl)publishControl.disabled=pendingSaves.has(lesson.id)||Boolean(staged.get(lesson.id)?.size);};
   const remaining=meta?.remaining;
   if(status!=='published'&&Number.isSafeInteger(remaining)&&remaining>=0)panel.append(message(remaining===0?'All pupils are marked or covered by approved leave.':remaining+' '+(remaining===1?'pupil still needs':'pupils still need')+' a mark or approved leave.'));
   if(caps.teacher&&status==='draft'&&['ongoing','ended'].includes(phase)&&meta?.can_publish===true&&remaining===0){
    const form=el('form',undefined,'attendance-mark-form'),publish=el('button','Publish attendance','action'),note=message('');
-   publish.type='submit';form.append(message('Publishing locks teacher marks for this period.'),publish,note);panel.append(form);
+   publishControl=publish;publish.type='submit';form.append(message('Save any changed marks before publishing. Publishing locks teacher marks for this period.'),publish,note);panel.append(form);syncPublication();
    form.addEventListener('submit',async e=>{
-    e.preventDefault();if(!active(serial)||publish.disabled)return;
+    e.preventDefault();if(!active(serial)||publish.disabled||staged.get(lesson.id)?.size||pendingSaves.has(lesson.id))return;
     publish.disabled=true;note.textContent='Publishing attendance…';
     try{
      const outcome=await rpc('schools_publish_lesson_attendance',{...scope(),p_lesson_id:lesson.id});
@@ -226,14 +271,14 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   const boundary=phase==='upcoming'?start:phase==='ongoing'?end:NaN;
   const delay=boundary-serverNow;
   if(status!=='published'&&Number.isFinite(delay)&&delay>=0&&delay<=86400000){
-   boundaryTimer=setTimeout(()=>{if(active(serial))void load();},Math.max(250,delay+150));
+   boundaryTimer=setTimeout(()=>{if(active(serial))void load(phase==='ongoing'&&staged.get(lesson.id)?.size&&!pendingSaves.has(lesson.id)?'The lesson ended. Unsaved choices were not recorded.':'');},Math.max(250,delay+150));
    boundaryTimer?.unref?.();
   }
-  return {panel,editable:caps.teacher&&markAllowed(),markAllowed,correctable:caps.corrector&&meta?.can_correct===true};
+  return {panel,editable:caps.teacher&&markAllowed(),markAllowed,correctable:caps.corrector&&meta?.can_correct===true,syncPublication};
  }
  async function load(confirmation=''){
   if(past&&!pastReady)return;
-  const serial=++generation;clearTimeout(boundaryTimer);boundaryTimer=null;output.replaceChildren(message('Loading attendance…'));
+  const serial=++generation;renderedLesson='';clearTimeout(boundaryTimer);boundaryTimer=null;output.replaceChildren(message('Loading attendance…'));
   const chosenClass=classId, chosenLesson=lessonId, chosenDate=day, chosenSubject=subjectId;
   try{
    let panels=[];
@@ -279,11 +324,38 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
        }
        options.append(periods);
       }else options.append(message(lessonLabel(lesson)));
-      const outcome=await rpc('schools_attendance_lesson_workspace',{...scope(),p_lesson_id:lesson.id,p_status:statusFilter||null,p_limit:pageSize,p_offset:offset});
+      const fetchRoster=(status,at)=>rpc('schools_attendance_lesson_workspace',{...scope(),p_lesson_id:lesson.id,p_status:status||null,p_limit:pageSize,p_offset:at});
+      const outcome=await fetchRoster(statusFilter,offset);
       if(!active(serial))return;
       if(!Array.isArray(outcome?.roster))throw Error();
       const register=periodPublication(outcome.publication,lesson,serial);
-      panels.push(register.panel,summary('Selected period attendance',outcome.summary),renderStudents({rows:outcome.roster,has_more:outcome.has_more,title:'Students · '+name(subject.name),editable:register.editable,correctable:register.correctable,markAllowed:register.markAllowed,serial,lesson:lesson.id}));
+      let roster=outcome.roster, hasMore=outcome.has_more, editingRows=[], bulkComplete=true;
+      if(register.editable){
+       let page=statusFilter||offset?await fetchRoster('',0):outcome;
+       if(!active(serial))return;
+       const all=[];
+       for(let next=0;;next+=pageSize){
+        if(!Array.isArray(page.roster))throw Error();
+        all.push(...page.roster);
+        if(!page.has_more)break;
+        if(all.length>=bulkLimit){bulkComplete=false;break;}
+        page=await fetchRoster('',next+pageSize);if(!active(serial))return;
+       }
+       // The database revalidates every mark. Drop local selections for pupils who became locked.
+       if(bulkComplete){
+        editingRows=all;
+        const allowed=new Map(all.filter(r=>!r.leave_locked&&!r.mark_locked&&!r.legacy_locked).map(r=>[r.student_id,markKey(r.status)]));
+        const draft=staged.get(lesson.id);
+        if(draft&&!pendingSaves.has(lesson.id))for(const [id,value] of draft)if(!allowed.has(id)||allowed.get(id)===value)draft.delete(id);
+        const filtered=statusFilter?all.filter(r=>markKey(r.status)===statusFilter):all;
+        roster=filtered.slice(offset,offset+pageSize);hasMore=filtered.length>offset+pageSize;
+       }else{
+        editingRows=roster;
+        if(!pendingSaves.has(lesson.id))staged.delete(lesson.id);
+       }
+      }else if(!pendingSaves.has(lesson.id))staged.delete(lesson.id);
+      renderedLesson=lesson.id;
+      panels.push(register.panel,summary('Selected period attendance',outcome.summary),renderStudents({rows:roster,has_more:hasMore,title:'Students · '+name(subject.name),editable:register.editable,correctable:register.correctable,markAllowed:register.markAllowed,serial,lesson:lesson.id,editingRows,bulkComplete,syncPublication:register.syncPublication}));
      }
     }
    }else{
