@@ -12,7 +12,9 @@ jobs:
       - run: |
           node --check workspace.js
           node --check tab-session.js
-          python3 scripts/package-schools-cloudflare.py
+          SCHOOLS_SESSION_ORIGIN=https://schools-workspace-live.pages.dev python3 scripts/package-schools-cloudflare.py
+          grep -F 'https://schools-workspace-live.pages.dev' cloudflare-dist/school-config.js
+          ! grep -q sessionOrigin school-config.js
       - uses: actions/upload-artifact@v4
         with:
           name: schools-pages
