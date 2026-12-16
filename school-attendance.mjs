@@ -19,13 +19,20 @@ function lessonLabel(row){return time(row.begins_at)+'–'+time(row.ends_at)+' U
 const units=[['total','Total students'],['present','Present'],['absent','Absent'],['late','Late'],['unmarked','Unmarked'],['excused','Excused']];
 const markKey=value=>marks.includes(value)?value:'unmarked';
 const order=(a,b)=>name(a.name).localeCompare(name(b.name),undefined,{numeric:true,sensitivity:'base'});
+const utcDay=()=>new Date().toISOString().slice(0,10);
+const previousUtcDay=()=>new Date(Date.now()-86400000).toISOString().slice(0,10);
+const isPastRegisterDate=(value,today)=>{
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value>=today)return false;
+ const parsed=new Date(value+'T00:00:00Z');
+ return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+};
 
 export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>true,branchId=null,initialClass=null,onReturnToClass=null}){
  const doc=root.ownerDocument;
  const el=(tag,txt,cls)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
  const caps=attendanceMode(roles);
  const pageSize=50, lockedClass=uuid(initialClass)?initialClass:'';
- let day=new Date().toISOString().slice(0,10),
+ let day=utcDay(),past=false,pastReady=false,
   classId=lockedClass,subjectId='',lessonId='',statusFilter='',offset=0,lessons=[],lessonKey='',dashboard=null,dashboardDay='',generation=0;
  const settings=el('div',undefined,'row attendance-settings'), output=el('div',undefined,'stack');
  const p=el('p',undefined,'muted');root.replaceChildren(settings,p,output);
@@ -48,15 +55,37 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
  function goList(){clearSelection();void load();}
  const back=()=>lockedClass&&typeof onReturnToClass==='function'?button('Back to class',onReturnToClass):null;
  function goSubjects(){subjectId='';lessonId='';resetFilter();void load();}
- function renderSettings(){
-  const date=el('input');date.type='date';date.value=day;
-  date.addEventListener('change',()=>{if(!date.value)return;day=date.value;clearSelection();void load();});
-  const returnLink=back();
-  settings.replaceChildren(...(returnLink?[returnLink]:[]),field('Register date (UTC)','date',date));
-  settings.append(button('Refresh attendance',()=>{invalidate();void load();}));
-  p.textContent=lockedClass?'Showing attendance for the selected class only.':caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
-
+ function openPast(){
+  past=true;pastReady=false;generation++;clearTimeout(boundaryTimer);boundaryTimer=null;
+  clearSelection();renderSettings();
+  output.replaceChildren(message('Choose a past date, then load its attendance.'));
+  settings.querySelector?.('#attendance-date')?.focus?.();
  }
+ function backToday(){
+  past=false;pastReady=false;day=utcDay();clearSelection();invalidate();renderSettings();void load();
+ }
+ function renderSettings(){
+  const returnLink=back();
+  settings.replaceChildren(...(returnLink?[returnLink]:[]));
+  if(!past){
+   settings.append(el('strong','Today · '+day+' (UTC)'),button('Load past attendance',openPast),
+    button('Refresh attendance',()=>{const today=utcDay();if(day!==today){day=today;clearSelection();renderSettings();}invalidate();void load();}));
+  }else{
+   const form=el('form',undefined,'row attendance-history-form'),date=el('input'),submit=el('button','Load attendance','quiet'),feedback=message('');
+   date.type='date';date.required=true;date.max=previousUtcDay();date.value=pastReady?day:'';
+   submit.type='submit';
+   form.append(field('Past attendance date (UTC)','date',date),submit,feedback);
+   form.addEventListener('submit',e=>{
+    e.preventDefault();if(!live()||!past)return;
+    if(!isPastRegisterDate(date.value,utcDay())){feedback.textContent='Choose a valid date before today.';return;}
+    pastReady=true;day=date.value;clearSelection();invalidate();renderSettings();void load();
+   });
+   settings.append(button('Back to today',backToday),form);
+   if(pastReady)settings.append(el('strong','Showing '+day+' (UTC)'));
+  }
+  p.textContent=lockedClass?'Showing attendance for the selected class only.':caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
+ }
+
  function summary(title,stats){
   const area=el('section',undefined,'card attendance-summary'), grid=el('div',undefined,'attendance-summary-grid');
   if(!stats||!Number.isInteger(stats.total))return area;
@@ -203,6 +232,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   return {panel,editable:caps.teacher&&markAllowed(),markAllowed,correctable:caps.corrector&&meta?.can_correct===true};
  }
  async function load(confirmation=''){
+  if(past&&!pastReady)return;
   const serial=++generation;clearTimeout(boundaryTimer);boundaryTimer=null;output.replaceChildren(message('Loading attendance…'));
   const chosenClass=classId, chosenLesson=lessonId, chosenDate=day, chosenSubject=subjectId;
   try{
