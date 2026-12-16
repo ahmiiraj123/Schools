@@ -13,6 +13,15 @@ const info=(p,label)=>{const e=add(p,'p',label);e.className='muted';e.setAttribu
 const option=(s,id,label)=>{const o=add(s,'option',label);o.value=id};
 const labeled=(p,label,t)=>{const l=add(p,'label',label);return add(l,t)};
 const displayStage=stage=>STAGES[stage]??'Unknown';
+const pipeline=['enquiry','applied','interview','accepted','enrolled'];
+function stagePath(parent,stage){
+ const track=add(parent,'ol');track.className='admission-pipeline';
+ track.setAttribute('aria-label','Admission stages');
+ for(const key of stage==='rejected'?[...pipeline.slice(0,4),'rejected']:pipeline){
+  const item=add(track,'li',displayStage(key));if(key===stage)item.setAttribute('aria-current','step');
+ }
+ return track;
+}
 const textField=(p,label,kind,value,max,required=false)=>{
  const i=labeled(p,label,kind==='textarea'?'textarea':'input');
  if(kind!=='textarea')i.type=kind;
@@ -27,7 +36,7 @@ const date=v=>{const n=new Date(v);return Number.isFinite(+n)?n.toLocaleDateStri
 const contactFields=[['Applicant phone','tel','applicant_phone',40],['Applicant email','email','applicant_email',254],
  ['Parent or guardian name','text','guardian_name',120],['Parent or guardian phone','tel','guardian_phone',40],
  ['Parent or guardian email','email','guardian_email',254]];
-export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,active,errorText,requestInvite,resultCard,branchId=null}){
+export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,active,errorText,requestInvite,resultCard,openStudent,branchId=null}){
  let viewEpoch=0,disposed=false;
  const selectedBranch=isId(branchId)?branchId:null;
  const shownBranches=selectedBranch?branches.filter(b=>b.id===selectedBranch):branches;
@@ -41,6 +50,8 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
  const notice=info(top,shownBranches.length?'':'This branch is unavailable, or no school branches are configured.');
  add(top,'h3','Incoming applications');
  const incoming={root:add(top,'div'),offset:0,status:'pending',stage:null,epoch:0};
+ add(top,'h3','Accepted · ready to enrol');
+ const ready={root:add(top,'div'),offset:0,status:null,stage:'accepted',epoch:0};
  const history=add(root,'section');history.className='card';
  add(history,'h2','Admission history');
  const filterField=labeled(history,'History status','select');
@@ -70,18 +81,23 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    if(!can()||generation!==view.epoch)return;
    if(!Array.isArray(rows))throw Error();
    results.replaceChildren();
-   if(!rows.length)info(results,'No applications in this view.');
+   if(!rows.length)info(results,view===ready?'No accepted applicants are waiting to enrol.':'No applications in this view.');
    else{
     const grid=add(results,'div');grid.className='lookup-results';
     for(const r of rows.slice(0,size)){
      if(!isId(r.id)||(selectedBranch&&r.branch_id!==selectedBranch))continue;
-     const row=add(grid,'article');row.className='row between';
-     const a=add(row,'div');add(a,'strong',r.applicant_name??'Unnamed applicant');
+     const row=add(grid,'article');row.className='admission-record';
+     const topLine=add(row,'div');topLine.className='row between';
+     const a=add(topLine,'div');add(a,'strong',r.applicant_name??'Unnamed applicant');
      const branch=branches.find(b=>b.id===r.branch_id);
-     let text=[branch?.name??'Branch unavailable',r.intended_class_name,displayStage(r.stage),date(r.created_at)].filter(Boolean).join(' · ');
+     let text=[branch?.name??'Branch unavailable',r.intended_class_name,date(r.created_at)].filter(Boolean).join(' · ');
      if(r.student_number)text+=' · '+r.student_number;
      info(a,text);
-     button(row,'Open',()=>{void open(r.id)});
+     const actions=add(topLine,'div');actions.className='row';
+     const stage=add(actions,'strong',displayStage(r.stage));stage.className='badge admission-current-stage';
+     const readyToEnrol=r.stage==='accepted'&&manager;
+     button(actions,readyToEnrol?'Enrol':r.stage==='enrolled'?'Admission record':'Review application',()=>{void open(r.id,readyToEnrol)},readyToEnrol?'action':'quiet');
+     stagePath(row,r.stage);
     }
    }
    if(view.offset||rows.length>size){
@@ -91,15 +107,15 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    }
   }catch(e){if(can()&&generation===view.epoch){results.replaceChildren();info(results,'Could not load admissions. '+errorText(e));button(results,'Retry',()=>void list(view))}}
  }
- function refreshLists(){void list(incoming);void list(historyList);}
- async function open(id){
+ function refreshLists(){void list(incoming);void list(ready);void list(historyList);}
+ async function open(id,showEnrol=false){
   const run=++viewEpoch;panel.replaceChildren();show();info(panel,'Loading private application…');
   try{
    const row=await rpc('schools_admission_details',{p_admission_id:id});
-   if(can()&&run===viewEpoch&&row?.id===id&&(!selectedBranch||row.branch_id===selectedBranch))editor(row);else if(can()&&run===viewEpoch)throw Error();
+   if(can()&&run===viewEpoch&&row?.id===id&&(!selectedBranch||row.branch_id===selectedBranch))editor(row,'',showEnrol);else if(can()&&run===viewEpoch)throw Error();
   }catch(e){if(can()&&run===viewEpoch){panel.replaceChildren();info(panel,'Could not open this application. '+errorText(e));button(panel,'Close',close)}}
  }
- function editor(row,good=''){
+ function editor(row,good='',showEnrol=false){
   if(!can())return;
   const run=++viewEpoch;dirty=false;allConfirm=null;panel.replaceChildren();show();
   const current=()=>can()&&run===viewEpoch;
@@ -110,6 +126,17 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
   const details=row?.details??{};
   const stage=row?.stage??'enquiry', locked=['enrolled','rejected'].includes(stage)||(stage==='accepted'&&!manager);
   const intended=row?.intended_class_id??details.intended_class_id;
+  if(row){
+   info(panel,'Current stage: '+displayStage(stage));
+   stagePath(panel,stage);
+  }
+  if(row&&manager&&stage==='accepted'&&showEnrol){
+   if(row.intended_class_name)info(panel,'Applied for '+row.intended_class_name);
+   mountEnrol(panel,row,current);
+   button(panel,'Review full application',()=>editor(row));
+   return;
+  }
+  if(row&&!locked)mountStageChange(panel,row,current);
   if(locked){
    info(panel,displayStage(stage)+(row?.student_number?' · '+row.student_number:''));
    if(row?.intended_class_name)info(panel,'Applied for '+row.intended_class_name);
@@ -131,9 +158,10 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    const cls=labeled(destination,'Class applying for','select');cls.required=true;
    const classStatus=info(destination,'');
    const chosen=labeled(destination,'Stage','select');
-   for(const k of row?[stage,...nextStages(stage,manager)]:['enquiry','applied'])option(chosen,k,displayStage(k));
+   for(const k of row?[stage]:['enquiry','applied'])option(chosen,k,displayStage(k));
    chosen.value=stage;
-   steps[0].fields=[branch,cls,chosen];
+   if(row)chosen.disabled=true;
+   steps[0].fields=[branch,cls,...(row?[]:[chosen])];
    const people=makeStep('Student and guardian');
    const name=textField(people,'Applicant name','text',row?.applicant_name,100,true);
    const fields=contactFields.map(([label,kind,key,max])=>[key,textField(people,label,kind,details[key],max)]);
@@ -216,7 +244,29 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    });
   }
   if(manager&&stage==='accepted'&&row)mountEnrol(panel,row,current);
-  if(stage==='enrolled'&&row)mountInvite(panel,row,current);
+  if(stage==='enrolled'&&row){
+   if(openStudent&&isId(row.student_id))button(panel,'Open in Students',()=>{if(current())openStudent(row.student_id,row.student_number);},'action');
+   mountInvite(panel,row,current);
+  }
+ }
+ function mountStageChange(parent,row,current){
+  const stages=nextStages(row.stage,manager);
+  if(!stages.length)return;
+  const form=add(parent,'form');form.className='row admission-stage-action';
+  const step=labeled(form,'Change stage','select');step.required=true;
+  option(step,'','Choose next stage');for(const next of stages)option(step,next,displayStage(next));
+  if(stages.includes('interview'))step.value='interview';else if(stages.length===2&&stages.includes('applied'))step.value='applied';
+  const save=add(form,'button','Save stage');save.type='submit';save.className='action';
+  const message=info(form,'');
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();if(!current()||save.disabled||!stages.includes(step.value))return;
+   if(dirty){message.textContent='Save or discard your application edits before changing the stage.';return;}
+   save.disabled=true;const next=step.value;message.textContent='Saving stage…';
+   try{
+    const saved=await rpc('schools_save_admission_details',{p_branch_id:row.branch_id,p_applicant_name:row.applicant_name,p_stage:next,p_admission_id:row.id,p_revision:row.revision,p_details:{}});
+    if(current()){if(saved?.id!==row.id||saved.stage!==next)throw Error();editor(saved,'Stage updated to '+displayStage(next)+'.',next==='accepted');refreshLists();}
+   }catch(e){if(current()){message.textContent='Stage not updated. '+errorText(e);save.disabled=false;}}
+  });
  }
  function mountEnrol(parent,row,current){
   const block=add(parent,'section');add(block,'h3','Enrol accepted applicant');
@@ -248,7 +298,11 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    enroll.disabled=true;state.textContent='Enrolling student…';
    try{
     const enrolled=await rpc('schools_enrol_admission_record',{p_admission_id:row.id,p_class_id:intended?null:cls.value,p_revision:row.revision,p_student_email_confirmed:check?.checked===true});
-    if(current()){if(!isId(enrolled?.student_id)||!enrolled?.student_number)throw Error();editor(enrolled,'Enrolled. Student number: '+enrolled.student_number+'. No invitation was sent.');refreshLists()}
+    if(current()){
+     if(!isId(enrolled?.student_id)||!enrolled?.student_number)throw Error();
+     if(openStudent){openStudent(enrolled.student_id,enrolled.student_number);return;}
+     editor(enrolled,'Enrolled. Student number: '+enrolled.student_number+'. No invitation was sent.');refreshLists();
+    }
    }catch(e){if(current()){state.textContent='Not enrolled. '+errorText(e);enroll.disabled=false}}
   });
  }
@@ -271,7 +325,7 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    }catch(e){if(current()){status.textContent='Invitation not confirmed. '+errorText(e);send.disabled=false}}
   });
  }
- refreshLists();return ()=>{disposed=true;incoming.epoch++;historyList.epoch++;close();root.replaceChildren()};
+ refreshLists();return ()=>{disposed=true;incoming.epoch++;ready.epoch++;historyList.epoch++;close();root.replaceChildren()};
 }
 
 function mountResult(parent,row,current,transfer,label){

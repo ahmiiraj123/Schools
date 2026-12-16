@@ -347,7 +347,7 @@ const external={
  'Staff access':{table:'school_memberships',columns:'user_id,role,active',order:'role.asc,user_id.asc'},
  'School settings':{table:'school_branch_preferences',columns:'branch_id,public_label,contact_email'}
 };
-async function openPage(name,notice=''){
+async function openPage(name,notice='',admissionStudent=null){
  if(!entries().includes(name)&&!(name==='Student details'&&state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true))return;
  releaseReports();state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
@@ -411,7 +411,7 @@ async function openPage(name,notice=''){
   const school=state.school?.id,branch=state.branch?.id??null,token=state.token;
   const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name;
   const [mod,branches]=await Promise.all([
-   import('./school-admissions.mjs?v=wizard-result-1'),
+   import('./school-admissions.mjs?v=visible-stages-1'),
    records('school_branches',core.school_branches,{school,limit:250,order:'name.asc'})
   ]);
   if(!current())return;
@@ -426,6 +426,7 @@ async function openPage(name,notice=''){
    readClasses:selected=>{if(!current()||(branch&&branch!==selected))throw new ApiError(403);
     return records('school_classes',core.school_classes,{school,limit:250,order:'name.asc,academic_year.desc',filters:{branch_id:selected}});
    },
+   openStudent:(id,number)=>{if(current()&&uuid(id)){state.page.Students=0;void openPage('Students','Student record · '+String(number??'').slice(0,45),id);}},
    resultCard:cfg.sessionOrigin===window.location?.origin&&role('owner')
     ?(action,applicationId,file)=>{if(!current())throw new ApiError(403);return admissionsResultTransfer({action,applicationId,file,school,token,current});}
     :null,
@@ -552,7 +553,7 @@ async function openPage(name,notice=''){
  needsSubject?records('school_subjects','id,name',{limit:200,order:'name.asc'}):[],
  name==='Platform schools'?api('/rest/v1/rpc/schools_platform_schools?p_limit=51&p_offset='+offset):
  name==='Classes'?q('school_classes',51,offset):
- name==='Students'?q('school_students',51,offset):
+ name==='Students'?(uuid(admissionStudent)?q('school_students',1,0,{id:admissionStudent}):q('school_students',51,offset)):
  name==='Admissions'?q('school_admissions',51,offset):
  name==='Attendance'?records('school_students',core.school_students,{limit:51,offset,order:'student_number.asc,id.asc'}):
  external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order}):[],
@@ -562,7 +563,7 @@ async function openPage(name,notice=''){
  ]);
  if(!still(run))return;
  state.cache={branches,classes,students,subjects,list,extra,schoolSetup,teachers,classYear};
- screen.innerHTML=title(name,intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(name==='Overview'?'':showPagePager(list.length,offset))+refreshButtons()+'</div>';
+ screen.innerHTML=title(name,intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(name==='Overview'?'':showPagePager(list.length,offset))+(name==='Students'&&uuid(admissionStudent)?'<button class="quiet" type="button" data-refresh>Show all students</button>':refreshButtons())+'</div>';
  if(name==='Timetable')setupLessonRoom();
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
  if(name==='Staff access'&&role('owner')){
