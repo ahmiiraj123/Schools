@@ -279,14 +279,14 @@ const can={
 const read={
  'My profile':()=>role('student'),'Student profile requests':manageStudentProfiles,
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
- 'Subjects':can.Timetable,
+ 'Subjects':can.Timetable,'Teachers':can.Classes,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
  'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Admissions','Students','Student profile requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student profile requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
 function renderNav(){
@@ -327,7 +327,7 @@ async function selectBranchScope(id){
  if(id&&!choice)return;
  const seq=++branchSequence;
  try{
-  branchTools??=await import('./school-branch-scope.mjs?v=2');
+  branchTools??=await import('./school-branch-scope.mjs?v=3');
   if(seq!==branchSequence||state.school?.id!==school||state.token!==token||!branchManager())return;
   state.branch=choice?{...choice,schoolId:school}:null;
   const d=$('branch-picker');if(d?.open)d.close();
@@ -434,6 +434,17 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   return;
  }
  if(name==='Classes'){await classDirectoryPage(run,notice,state.classDetail,offset);return;}
+ if(name==='Teachers'){
+  const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
+  const active=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&can.Classes();
+  const mod=await import('./school-teachers.mjs?v=1');if(!active())return;
+  screen.innerHTML=title(name,intros[name])+'<div id="teachers-panel" class="stack"></div>'+refreshButtons();
+  await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:nameError,call:values=>{
+   if(!active())throw new ApiError(403);
+   return api('/rest/v1/rpc/schools_teachers_workspace',{method:'POST',body:{...values,p_school_id:school,p_branch_id:branch},token});
+  }});
+  return;
+ }
  if(name==='Attendance'){
   const schoolId=state.school.id,token=state.token,branch=state.branch?.id??null;
   const active=()=>still(run)&&state.school?.id===schoolId&&state.screen===name&&(state.branch?.id??null)===branch;
@@ -680,6 +691,7 @@ const intros={
  'Overview':'Your authorised school modules and real records.',
  'Platform schools':'Register schools, set their status, and manage access. School IDs are generated automatically.',
  'Classes':'Manage class groups, branch assignment and academic years.',
+ 'Teachers':'Manage teacher, class and subject links.',
  'Subjects':'Manage your school-wide subject list. Assign subjects from the Classes panel.',
  'Admissions':'Progress an application from enquiry through approval and enrolment.',
  'Students':'Only school records this account is permitted to see are shown.',

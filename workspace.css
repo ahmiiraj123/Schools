@@ -100,3 +100,8 @@
 .class-promotion-dialog label:has(>input[type=checkbox]){display:flex;align-items:flex-start;gap:.55rem;margin:0;padding:.25rem .1rem}
 .class-promotion-dialog input[type=checkbox]{flex:none;width:1.1rem;min-height:1.1rem;height:1.1rem;margin:.16rem 0 0;padding:0;accent-color:var(--blue)}
 .class-promotion-dialog form>.row{margin-top:.8rem}
+
+.teachers-directory-list>.quiet[aria-pressed=true]{border-color:var(--blue);background:#edf2fd;color:#243b91}
+.teachers-subject-form fieldset{border:1px solid var(--line);border-radius:10px;margin:10px 0 14px}
+.teachers-subject-form label{display:flex;align-items:center;gap:.55rem;margin:.25rem 0}
+.teachers-subject-form input[type=checkbox]{width:1.1rem;height:1.1rem;min-height:1.1rem;margin:0;accent-color:var(--blue)}
