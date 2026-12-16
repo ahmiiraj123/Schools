@@ -51,6 +51,8 @@ function nameError(error){
  if(error.code==='P0006')return error.serverMessage||'Check the month and any active rolling timetable.';
  if(error.code==='P0003')return 'That break overlaps a scheduled period, or the chosen period overlaps a branch break. Choose a different time.';
  if(error.code==='P0014')return error.serverMessage||'The class could not be promoted.';
+ if(error.code==='P0015')return error.serverMessage||'This subject already has a teacher in this class. Remove the old subject link first.';
+ if(error.code==='23505'&&error.serverMessage?.includes('schools_one_teacher_per_subject'))return 'This subject already has a teacher in this class. Remove the old subject link first.';
  if(error.code==='P0013')return 'This subject is linked to a class, timetable, assignment or exam. No records were deleted.';
  if(error.code==='23P01')return 'A timetable conflict appeared after this draft. Refresh the timetable and generate a new draft.';
  if(error.status===409||error.code==='23505')return 'That record already exists or changed while you were working.';
@@ -437,7 +439,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
   const active=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&can.Classes();
-  const mod=await import('./school-teachers.mjs?v=1');if(!active())return;
+  const mod=await import('./school-teachers.mjs?v=2');if(!active())return;
   screen.innerHTML=title(name,intros[name])+'<div id="teachers-panel" class="stack"></div>'+refreshButtons();
   await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:nameError,call:values=>{
    if(!active())throw new ApiError(403);
