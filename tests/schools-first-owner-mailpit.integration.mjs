@@ -71,7 +71,7 @@ for(let attempt=0;attempt<45;attempt++){
 assert.ok(found,'Invitation not captured in local-only mail inbox');
 const message=await (await local(mail+'/api/v1/message/'+found.ID)).json();
 const escaped=(message.HTML??'')+' '+(message.Text??'');
-const verify=escaped.replaceAll('&amp;','&').match(/https?:\/\/[^\s<>"']+/g)?.map(s=>new URL(s)).find(x=>x.pathname==='/auth/v1/verify');
+const verify=escaped.replaceAll('&amp;','&').match(/https?:\/\/[^\s<>"']+/g)?.flatMap(s=>{try{return [new URL(s)]}catch{return []}}).find(x=>x.origin===api&&x.pathname==='/auth/v1/verify');
 assert.equal(verify?.searchParams.get('type'),'invite');
 assert.equal(verify?.searchParams.get('redirect_to'),callback);
 const confirmation=await local(verify);
