@@ -31,7 +31,7 @@ test('default off, rejects other origins and rejects owner staff elevation witho
 });
 
 test('existing and new staff/student delivery exact Auth endpoints and no leaked recipient or ID',async()=>{
- for(const kind of ['staff','student']){
+ for(const kind of ['staff','student','guardian']){
    const mailKind=kind==='student'?'new':'existing', email='fixture-'+kind+'@example.invalid';
    const routes=[];
    const handle=createOnboardingInviteHandler({...settings,fetcher:async(url,opt)=>{
@@ -44,7 +44,7 @@ test('existing and new staff/student delivery exact Auth endpoints and no leaked
          return Response.json(actor);
        case '/rest/v1/rpc/schools_onboarding_invite_reserve':
          assert.equal(opt.headers.authorization,'Bearer fixture-service');
-         assert.deepEqual(args,{p_actor_id:actor,p_school_id:school,p_kind:kind,p_email:email,p_role:kind==='staff'?'teacher':'student',p_student_id:kind==='student'?student:null});
+         assert.deepEqual(args,{p_actor_id:actor,p_school_id:school,p_kind:kind,p_email:email,p_role:kind==='staff'?'teacher':kind==='guardian'?'parent':'student',p_student_id:kind==='staff'?null:student});
          return Response.json({code:'reserved',invite_id:invite,mail_kind:mailKind});
        case '/auth/v1/otp':
          assert.equal(mailKind,'existing');assert.deepEqual(args,{email,create_user:false});
@@ -62,7 +62,7 @@ test('existing and new staff/student delivery exact Auth endpoints and no leaked
        default:throw Error('Unexpected endpoint');
      }
    }});
-   const response=await handle(createReq({kind,school_id:school,email,...(kind==='staff'?{role:'teacher'}:{student_id:student})}));
+   const response=await handle(createReq({kind,school_id:school,email,...(kind==='staff'?{role:'teacher'}:{student_id:student,...(kind==='guardian'?{verified:true}:{})})}));
    assert.equal(response.status,201);assert.deepEqual(await response.json(),{status:'invite_requested'});
    assert.equal(response.headers.get('cache-control'),'no-store');assert.equal(routes.length,4);
  }
@@ -82,4 +82,11 @@ test('unknown provider outcome is held for review and never retried',async()=>{
  }});
  const response=await handler(createReq({kind:'student',school_id:school,student_id:student,email:'fixture@example.invalid'}));
  assert.equal(response.status,409);assert.deepEqual(await response.json(),{code:'invite_needs_review'});assert.equal(sends,1);
+});
+
+test('guardian send refuses an unverified relationship or a missing pupil before mail',async()=>{
+ const handle=createOnboardingInviteHandler({...settings,fetcher:()=>{throw Error('Unexpected fetch');}});
+ const payload={kind:'guardian',school_id:school,student_id:student,email:'guardian@example.invalid'};
+ assert.equal((await handle(createReq(payload))).status,400);
+ assert.equal((await handle(createReq({...payload,verified:true,student_id:null}))).status,400);
 });

@@ -1,3 +1,4 @@
+import {mountStudentAccess} from './school-student-access.mjs?v=1';
 const fields=[
  ['display_name','Student name','text',100],
  ['preferred_name','Preferred name','text',100],
@@ -35,7 +36,7 @@ function compare(el,changes,bases){
  }
  return group;
 }
-export async function mountStudentProfile(root,{call,current,studentId=null,own=false,errorText=()=>'Unable to load the student profile.'}){
+export async function mountStudentProfile(root,{call,current,studentId=null,own=false,sendGuardian=null,errorText=()=>'Unable to load the student profile.'}){
  const {el,button,nodeStatus}=ui(root);
  const args=own?{}:{p_student_id:studentId};
  let generation=0;
@@ -104,6 +105,7 @@ export async function mountStudentProfile(root,{call,current,studentId=null,own=
    info.append(form);
   }
   root.replaceChildren(info);
+  if(!own&&active())mountStudentAccess(info,{studentId:profile.id,call,current:active,sendGuardian,errorText});
  }
  function retry(){const n=button('Refresh student profile');n.addEventListener('click',()=>void load());return n;}
  return load();
