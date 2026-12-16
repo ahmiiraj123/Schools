@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {createHandler} from '../supabase/functions/schools-first-owner/handler.mjs';
 
 const api='http://127.0.0.1:54321', mail='http://127.0.0.1:54324', expected='https://fixture.supabase.co';
-const origin='https://schools-workspace-live.pages.dev', callback=origin+'/account.html';
+const origin='https://schools-workspace-live.pages.dev', callback=origin+'/account';
 const anon=process.env.SCHOOLS_LOCAL_ANON_KEY,service=process.env.SCHOOLS_LOCAL_SERVICE_KEY;
 assert.ok(anon?.split('.').length===3&&service?.split('.').length===3);
 const email='owner-provisioning-fixture@example.invalid', operator='operator-provisioning-fixture@example.invalid';
@@ -84,7 +85,22 @@ assert.ok(ownerAccess);
 const owner=await auth('user',undefined,ownerAccess,'GET');
 assert.equal(owner.email,email);
 assert.ok(owner.email_confirmed_at);
-await auth('user',{password},ownerAccess,'PUT');
+const accountSource=readFileSync(new URL('../account.js',import.meta.url),'utf-8');
+const authNodes={}, historyChanges=[];
+const node=()=>({hidden:true,handlers:{},value:'',textContent:'',addEventListener(k,v){this.handlers[k]=v},querySelector(){return this.button??={disabled:false}},reset(){},reportValidity(){return true}});
+const byId=id=>authNodes[id]??=node();
+const loc={origin,pathname:redirect.pathname,hash:redirect.hash,search:redirect.search,replace(){throw Error('Unexpected network navigation')}};
+const fakeHistory={replaceState(_a,_b,newUrl){historyChanges.push(newUrl);loc.hash='';loc.search=''}};
+const forward=(url,opts)=>{
+ const p=new URL(url);assert.equal(p.origin,'https://rjtqpzdybheyvbobelml.supabase.co');assert.ok(p.pathname.startsWith('/auth/v1/'));
+ return local(api+p.pathname+p.search,{...opts,headers:{...opts.headers,apikey:anon}});
+};
+new Function('document','window','history','location','fetch',accountSource)({getElementById:byId},
+ {SCHOOLS_PILOT:{url:'https://rjtqpzdybheyvbobelml.supabase.co',key:'sb_publishable_fixture'},addEventListener(){}},fakeHistory,loc,forward);
+assert.deepEqual(historyChanges,[callback]);assert.equal(loc.hash,'');assert.equal(byId('password-form').hidden,false);
+byId('account-password').value=password;byId('account-confirm').value=password;
+await byId('password-form').handlers.submit({preventDefault(){}});
+assert.equal(byId('account-title').textContent,'Password saved');
 const ownerLogin=await auth('token?grant_type=password',{email,password});
 assert.equal(ownerLogin.user.id,owner.id);
 const memberships=await local(api+'/rest/v1/school_memberships?select=school_id,role,active',{headers:{apikey:anon,authorization:'Bearer '+ownerLogin.access_token}});
