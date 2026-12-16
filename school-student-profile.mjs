@@ -5,6 +5,33 @@ const fields=[
  ['contact_email','Contact email','email',254],
  ['contact_phone','Contact phone','tel',40],
 ];
+const genderChoices=[['','Not recorded'],['female','Female'],['male','Male'],['non_binary','Non-binary'],['another','Another gender'],['prefer_not_to_say','Prefer not to say']];
+async function mountGender(root,{call,active,studentId,errorText}){
+ const {el,button,nodeStatus}=ui(root);
+ const params={p_student_id:studentId},heading=el('h3','Gender');
+ const feedback=nodeStatus('Loading gender…');root.append(heading,feedback);
+ try{
+  const record=await call('schools_student_gender',params);if(!active())return;
+  if(!record||!Object.hasOwn(record,'gender')||!genderChoices.some(([v])=>v===(record.gender??'')))throw Error('Invalid gender record');
+  let saved=record.gender??'';
+  const form=el('form','','student-gender-form'),wrap=el('label','Gender (optional)'),pick=el('select'),save=button('Save gender',true);
+  pick.name='student-gender';
+  for(const [value,caption] of genderChoices){const option=el('option',caption);option.value=value;pick.append(option);}
+  pick.value=saved;wrap.append(pick);form.append(wrap,save);feedback.textContent='';
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();if(!active()||save.disabled)return;
+   const selected=pick.value;if(!genderChoices.some(([value])=>value===selected))return;
+   if(selected===saved){feedback.textContent='No change to save.';return;}
+   save.disabled=pick.disabled=true;feedback.textContent='Saving gender…';
+   try{const result=await call('schools_set_student_gender',{...params,p_gender:selected||null});if(!active())return;
+    if(!result||!Object.hasOwn(result,'gender')||(result.gender??'')!==selected)throw Error('Gender save unconfirmed');
+    saved=selected;feedback.textContent='Gender saved.';
+   }catch(error){if(active())feedback.textContent=errorText(error);}
+   finally{if(active())save.disabled=pick.disabled=false;}
+  });
+  root.replaceChildren(heading,form,feedback);
+ }catch(error){if(active())feedback.textContent=errorText(error);}
+}
 function ui(root){
  const d=root.ownerDocument??document;
  const el=(tag,text='',cls='')=>{const n=d.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
@@ -50,8 +77,15 @@ export async function mountStudentProfile(root,{call,current,studentId=null,own=
   catch(error){if(active())root.replaceChildren(nodeStatus(errorText(error),true),retry());return;}
   if(!active())return;
   if(!profile?.id||(!own&&profile.id!==studentId)){root.replaceChildren(nodeStatus(own?'No student record is linked to your account. Ask your school administrator to link it.':'This student profile is unavailable.',true));return;}
-  const info=el('section');
-  info.append(el('h2',profile.display_name??'Student profile'),el('p','Current school-approved information. Contact details here do not change sign-in credentials.','muted'));
+  const info=el('div','','student-profile-layout stack');
+  const header=el('section','','card student-profile-hero');
+  const display=String(profile.display_name??'Student profile');
+  const initials=display.trim().split(/\s+/u).filter(Boolean).slice(0,2).map(word=>[...word][0].toLocaleUpperCase()).join('')||'?';
+  const avatar=el('span',initials,'student-profile-avatar');avatar.setAttribute('aria-hidden','true');
+  const identity=el('div');identity.append(el('p','Student profile','eyebrow'),el('h2',display));
+  header.append(avatar,identity);info.append(header);
+  const facts=el('section','','card student-profile-facts');
+  facts.append(el('h3','Official details'),el('p','Contact details do not change sign-in credentials.','muted'));
   const identifiers=el('div','','student-profile-identifiers'), copyStatus=nodeStatus();
   for(const [label,value] of [['Student number',profile.student_number],['Student ID',profile.id]]){
    const block=el('div','','student-profile-row'),caption=el('label',label),copy=button('Copy '+label.toLowerCase()),input=el('input');
@@ -65,10 +99,9 @@ export async function mountStudentProfile(root,{call,current,studentId=null,own=
    });
    identifiers.append(block);
   }
-  info.append(identifiers,copyStatus);
-  const official=el('dl');
-  for(const [key,label] of fields)official.append(el('dt',label),el('dd',String(profile[key]??'Not recorded')));
-  info.append(official);
+  const official=el('dl','','student-profile-facts-grid');
+  for(const [key,label] of fields){const cell=el('div');cell.append(el('dt',label),el('dd',String(profile[key]??'Not recorded')));official.append(cell);}
+  facts.append(official,identifiers,copyStatus);info.append(facts);
   if(confirmation)info.append(nodeStatus(confirmation));
   const pending=profile.pending_request;
   if(own&&pending?.status!=='pending'&&['rejected','approved'].includes(profile.last_request?.status)){
@@ -80,7 +113,7 @@ export async function mountStudentProfile(root,{call,current,studentId=null,own=
    info.append(box);
   }
   if(!own||pending?.status!=='pending'){
-   const form=el('form','','form-grid'),inputs={};
+   const form=el('form','','card form-grid student-profile-edit'),inputs={};
    form.append(el('h3',own?'Request a correction':'Edit student details','span'));
    for(const [key,label,type,max] of fields){
     const control=el('input'),wrap=el('label',label);
@@ -104,7 +137,10 @@ export async function mountStudentProfile(root,{call,current,studentId=null,own=
    });
    info.append(form);
   }
+  const gender=own?null:el('section','','card student-profile-gender');
+  if(gender)info.append(gender);
   root.replaceChildren(info);
+  if(gender&&active())void mountGender(gender,{call,active,studentId:profile.id,errorText});
   if(!own&&active())mountStudentAccess(info,{studentId:profile.id,call,current:active,sendGuardian,errorText});
  }
  function retry(){const n=button('Refresh student profile');n.addEventListener('click',()=>void load());return n;}
