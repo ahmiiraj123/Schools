@@ -653,7 +653,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, scoped=state.branch?.id??null, token=state.token;
   const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===scoped&&state.screen===name&&can.Classes();
   const call=(route,values)=>{if(!active()||(scoped&&values.p_branch_id!==scoped))throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body:{...values,p_school_id:school},token});};
-  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=4'):import('./school-timetable-planner.mjs?v=6'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
+  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=4'):import('./school-timetable-planner.mjs?v=modern-settings-1'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
   if(!active())return;
   const allowed=branches.filter(b=>!scoped||scoped===b.id);
   const draft=name==='Timetable draft';

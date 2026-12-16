@@ -6,32 +6,62 @@ const choice=(value,name)=>'<option value="'+esc(value)+'">'+esc(name)+'</option
 const key=(c,s,t='')=>[c,s,t].join('/');
 const clock=(value,zone)=>{try{return new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(value))}catch{return '—'}};
 const table=(header,rows)=>'<div class="scroll"><table class="table"><thead><tr>'+header.map(v=>'<th scope="col">'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const settingsSections=[['hours','School hours'],['weekly','Weekly periods'],['rooms','Rooms'],['teachers','Teacher assignments']];
+const sectionHead=(title,description,badge='')=>'<header class="tt-settings-section-head"><div><h2>'+title+'</h2><p class="muted">'+description+'</p></div>'+badge+'</header>';
+function settingsNavigation(){
+ return '<div class="tt-settings-sections" role="group" aria-label="Timetable settings sections">'+settingsSections.map(([id,title],i)=>'<button class="quiet" type="button" data-settings-tab="'+id+'" aria-pressed="'+(i===0)+'" aria-controls="tt-settings-'+id+'">'+title+'</button>').join('')+'</div>';
+}
+export function bindTimetableSettingsSections(root,form){
+ const buttons=[...root.querySelectorAll('[data-settings-tab]')],panels=[...root.querySelectorAll('[data-settings-panel]')],save=form.querySelector('[data-settings-save]');
+ const show=id=>{
+  if(!buttons.some(b=>b.dataset.settingsTab===id))return;
+  for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.settingsTab===id));
+  for(const p of panels)p.hidden=p.dataset.settingsPanel!==id;
+  save.hidden=id!=='hours'&&id!=='weekly';
+ };
+ for(const b of buttons)b.addEventListener('click',()=>show(b.dataset.settingsTab));
+ // Hidden sections keep their original values and validation. If a required
+ // field is invalid, reveal its section so the browser can focus it.
+ form.addEventListener('invalid',e=>{
+  const panel=e.target.closest('[data-settings-panel]');
+  if(panel?.hidden)show(panel.dataset.settingsPanel);
+  const details=e.target.closest('details');if(details)details.open=true;
+ },true);
+ return show;
+}
 export function roomSettingsMarkup(rooms){
- return '<section class="card"><h2>Rooms</h2><p class="muted">Only available rooms in this branch are used for new periods. Changing a room’s status does not remove existing periods.</p>'+
-  '<form data-add-room class="planner-fields"><label>Room name<input type="text" name="label" required maxlength="80" placeholder="e.g. Room 12"></label><label>Availability<select name="available"><option value="true">Available</option><option value="false">Unavailable</option></select></label><button class="action" type="submit">Add room</button></form>'+
-  (list(rooms).length?'<ul class="planner-room-list">'+rooms.map(r=>'<li><strong>'+esc(r.label)+'</strong><span>'+ (r.available?'Available':'Unavailable')+'</span>'+
-   '<button class="quiet" type="button" data-room-label="'+esc(r.label)+'" data-room-next="'+(!r.available)+'">'+(r.available?'Mark unavailable':'Mark available')+'</button></li>').join('')+'</ul>':'<p class="muted">No rooms listed for this branch.</p>')+
+ const rows=list(rooms),available=rows.filter(r=>r.available===true).length;
+ const counts='<span class="tt-settings-meta">'+available+' available · '+(rows.length-available)+' unavailable</span>';
+ return '<section class="card tt-settings-card">'+sectionHead('Rooms','Only available rooms in this branch are used for new periods. Changing a room’s status does not remove existing periods.',counts)+
+  '<form data-add-room class="planner-fields tt-settings-add-room"><label>Room name<input type="text" name="label" required maxlength="80" placeholder="e.g. Room 12"></label><label>Availability<select name="available"><option value="true">Available</option><option value="false">Unavailable</option></select></label><button class="action" type="submit">Add room</button></form>'+
+  (rows.length?'<ul class="planner-room-list tt-settings-rooms">'+rows.map(r=>'<li><strong>'+esc(r.label)+'</strong><span class="badge '+(r.available?'green':'amber')+'">'+(r.available?'Available':'Unavailable')+'</span>'+
+   '<button class="quiet" type="button" data-room-label="'+esc(r.label)+'" data-room-next="'+(!r.available)+'">'+(r.available?'Mark unavailable':'Mark available')+'</button></li>').join('')+'</ul>':'<p class="empty">No rooms listed for this branch.</p>')+
   '<p role="status" data-room-message></p></section>';
 }
 export function planSettingsMarkup(data){
  const cfg=data.plan.config??{},days=new Set(cfg.days??[1,2,3,4,5]),times=(v,f)=>esc(v??f);
  const requirements=new Map(list(cfg.requirements).map(r=>[key(r.class_id,r.subject_id),r.periods]));
  const linked=list(data.plan.config?cfg.qualifications:data.seedQualifications);
- const teacherNames=new Map(data.teachers.map(t=>[t.id,t.name]));
+ const teacherNames=new Map(list(data.teachers).map(t=>[t.id,t.name]));
  const classes=list(data.classes).map(c=>({...c,subjects:list(data.subjects).filter(x=>x.class_id===c.id&&x.subject_name)}));
  const hourFields='<div class="planner-fields"><label>Day starts<input type="time" name="start" required value="'+times(cfg.start,'09:00')+'"></label>'+
   '<label>Day ends<input type="time" name="end" required value="'+times(cfg.end,'15:00')+'"></label>'+
-  '<label>Period length (minutes)<input type="number" name="minutes" min="15" max="180" required value="'+times(cfg.minutes,45)+'"></label>'+
-  '<label>Break starts<input type="time" name="break_start" value="'+times(cfg.break_start,'')+'"></label>'+
-  '<label>Break ends<input type="time" name="break_end" value="'+times(cfg.break_end,'')+'"></label></div>';
- return '<form data-save-planner><section class="card"><h2>School hours and break</h2><p class="muted">Times are in '+esc(data.plan.time_zone)+'. Leave both break fields empty if there is no fixed break.</p>'+hourFields+
-  '<fieldset><legend>Teaching days</legend><div class="planner-days">'+DAYS.map((day,i)=>'<label><input type="checkbox" name="day" value="'+(i+1)+'"'+(days.has(i+1)?' checked':'')+'> '+day+'</label>').join('')+'</div></fieldset></section>'+
-  '<section class="card"><h2>Weekly periods per class</h2><p class="muted">Set the number of periods for each subject. Leave a subject at zero to skip it. The planner prefers the class room if it is available.</p>'+
-  (classes.length?classes.map(c=>'<details><summary>'+esc(c.name)+' · '+esc(c.room_number||'Room not set')+'</summary>'+
-   (c.subjects.length?'<div class="planner-fields">'+c.subjects.map(s=>'<label>'+esc(s.subject_name)+'<input type="number" min="0" max="15" data-weekly-period data-class="'+esc(c.id)+'" data-subject="'+esc(s.subject_id)+'" value="'+esc(requirements.get(key(c.id,s.subject_id))??0)+'"></label>').join('')+'</div>':'<p class="muted">Assign subjects to this class first.</p>')+'</details>').join(''):'<p class="muted">No classes in this branch.</p>')+'</section>'+
-  '<section class="card"><h2>Teacher assignments</h2><p class="muted">Timetables use the class subject links. To change a teacher, open Teachers or the class’s Teacher links.</p>'+
-  (linked.length?table(['Class','Subject','Teacher'],linked.map(q=>[classes.find(c=>c.id===q.class_id)?.name||'Class',list(data.subjects).find(x=>x.class_id===q.class_id&&x.subject_id===q.subject_id)?.subject_name||'Subject',teacherNames.get(q.teacher_user_id)||'Teacher'])):'<p class="muted">No active teachers are linked to subjects in this branch.</p>')+'</section>'+
-  '<div class="planner-save"><button type="submit" class="action">Save timetable settings</button><p role="status" data-planner-message></p></div></form>';
+  '<label>Period length (minutes)<input type="number" name="minutes" min="15" max="180" required value="'+times(cfg.minutes,45)+'"></label></div>';
+ return '<form data-save-planner class="tt-settings-form"><section class="card tt-settings-card" id="tt-settings-hours" data-settings-panel="hours">'+
+  sectionHead('School hours','Set the teaching week, lesson length and daily break.','<span class="tt-settings-meta">'+esc(data.plan.time_zone)+'</span>')+
+  '<fieldset class="tt-settings-fieldset"><legend>Teaching days</legend><div class="planner-days">'+DAYS.map((day,i)=>'<label class="tt-day"><input type="checkbox" name="day" value="'+(i+1)+'"'+(days.has(i+1)?' checked':'')+'> <span>'+day+'</span></label>').join('')+'</div></fieldset>'+
+  '<fieldset class="tt-settings-fieldset"><legend>Daily hours</legend>'+hourFields+'</fieldset>'+
+  '<fieldset class="tt-settings-fieldset"><legend>Break <span class="muted">(optional)</span></legend><p class="muted">Leave both times empty if there is no fixed break.</p>'+
+  '<div class="planner-fields"><label>Break starts<input type="time" name="break_start" value="'+times(cfg.break_start,'')+'"></label>'+
+  '<label>Break ends<input type="time" name="break_end" value="'+times(cfg.break_end,'')+'"></label></div></fieldset></section>'+
+  '<section class="card tt-settings-card" id="tt-settings-weekly" data-settings-panel="weekly" hidden>'+
+  sectionHead('Weekly periods per class','Open a class to set periods per subject. Leave a subject at zero to skip it.','<span class="tt-settings-meta">'+classes.length+' '+(classes.length===1?'class':'classes')+'</span>')+
+  (classes.length?'<div class="tt-grade-list">'+classes.map(c=>'<details><summary><strong>'+esc(c.name)+'</strong><span class="muted">'+esc(c.room_number||'Room not set')+'</span></summary>'+
+   (c.subjects.length?'<div class="planner-fields">'+c.subjects.map(s=>'<label>'+esc(s.subject_name)+'<input type="number" min="0" max="15" data-weekly-period data-class="'+esc(c.id)+'" data-subject="'+esc(s.subject_id)+'" value="'+esc(requirements.get(key(c.id,s.subject_id))??0)+'"></label>').join('')+'</div>':'<p class="muted">Assign subjects to this class first.</p>')+'</details>').join('')+'</div>':'<p class="empty">No classes in this branch.</p>')+'</section>'+
+  '<section class="card tt-settings-card" id="tt-settings-teachers" data-settings-panel="teachers" hidden>'+
+  sectionHead('Teacher assignments','Read-only here. To change an assignment, use Teachers or open the subject inside its class.')+
+  (linked.length?table(['Class','Subject','Teacher'],linked.map(q=>[classes.find(c=>c.id===q.class_id)?.name||'Class',list(data.subjects).find(x=>x.class_id===q.class_id&&x.subject_id===q.subject_id)?.subject_name||'Subject',teacherNames.get(q.teacher_user_id)||'Teacher'])):'<p class="empty">No active teachers are linked to subjects in this branch.</p>')+'</section>'+
+  '<div class="tt-settings-save" data-settings-save><button type="submit" class="action">Save timetable settings</button><p role="status" data-planner-message></p></div></form>';
 }
 function configFromForm(form){
  const d=new FormData(form);
@@ -50,8 +80,9 @@ export function timetableDraftMarkup(v){
 export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rpc,errorText,navigate}){
  let seq=0;
  if(!branches.length){root.innerHTML='<p class="empty">Create a school branch before setting up the timetable.</p>';return ()=>{};}
- root.innerHTML='<section class="card planner-head"><label>Branch<select data-plan-branch>'+branches.map(b=>choice(b.id,b.name)).join('')+'</select></label>'+
-  '<button class="quiet" type="button" data-switch-planner>'+ (mode==='settings'?'Create timetable':'Timetable settings')+'</button></section><div data-planner-body></div>';
+ root.innerHTML=(mode==='settings'?'<section class="card tt-settings-header"><div><p class="eyebrow">Timetable setup</p><h2>Branch settings</h2><p class="muted">Choose a branch and adjust one section at a time.</p></div><div class="tt-settings-header-controls">':'<section class="card planner-head">')+
+  '<label>Branch<select data-plan-branch>'+branches.map(b=>choice(b.id,b.name)).join('')+'</select></label>'+
+  '<button class="quiet" type="button" data-switch-planner>'+ (mode==='settings'?'Create timetable':'Timetable settings')+'</button>'+(mode==='settings'?'</div>':'')+'</section><div data-planner-body></div>';
  const selector=root.querySelector('[data-plan-branch]'),body=root.querySelector('[data-planner-body]');
  selector.value=branches.some(b=>b.id===initial)?initial:branches[0].id;
  root.querySelector('[data-switch-planner]').addEventListener('click',()=>{if(active())navigate(mode==='settings'?'Create timetable':'Timetable settings',selector.value)});
@@ -61,7 +92,7 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
   try{
    const data=await load(branch);if(!current())return;
    if(mode==='settings'){
-    body.innerHTML='<div data-rooms-host></div>'+planSettingsMarkup(data);
+    body.innerHTML=settingsNavigation()+planSettingsMarkup(data)+'<div id="tt-settings-rooms" data-settings-panel="rooms" data-rooms-host hidden></div>';
     let rooms=list(data.rooms),roomPending=false;
     const host=body.querySelector('[data-rooms-host]');
     const drawRooms=notice=>{host.innerHTML=roomSettingsMarkup(rooms);host.querySelector('[data-room-message]').textContent=notice??''};
@@ -89,12 +120,13 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
      const button=event.target.closest('[data-room-label]');if(button)void saveRoom(button.dataset.roomLabel,button.dataset.roomNext==='true');
     });
     const form=body.querySelector('form[data-save-planner]'),msg=form.querySelector('[data-planner-message]'),submit=form.querySelector('button[type=submit]');
+    const showSettings=bindTimetableSettingsSections(body,form);
     let version=data.plan.version;
     form.addEventListener('submit',async e=>{
      e.preventDefault();if(!current()||submit.disabled)return;
      const cfg=configFromForm(form);
-     if(!cfg.days.length){msg.textContent='Select at least one teaching day.';return;}
-     if(Boolean(cfg.break_start)!==Boolean(cfg.break_end)){msg.textContent='Set both break times, or leave both empty.';return;}
+     if(!cfg.days.length){showSettings('hours');msg.textContent='Select at least one teaching day.';return;}
+     if(Boolean(cfg.break_start)!==Boolean(cfg.break_end)){showSettings('hours');msg.textContent='Set both break times, or leave both empty.';return;}
      submit.disabled=true;msg.textContent='Saving settings…';
      try{
       const n=await rpc('schools_save_timetable_plan',{p_branch_id:branch,p_version:version,p_config:cfg});
