@@ -41,7 +41,7 @@ export function timetableMarkup(rows,{zone='UTC',pattern=false,editable=false}={
  if(!groups.some(g=>g.days.length))return '<p class="empty">No periods to show.</p>';
  return '<div class="timetable-groups">'+groups.filter(g=>g.days.length).map(g=>'<section class="card ttable-class"><h2>'+esc(g.name)+(g.branch?'<small>'+esc(g.branch)+'</small>':'')+'</h2>'+
   g.days.map(d=>'<section class="ttable-day"><h3>'+esc(d.label)+'</h3><div class="scroll"><table class="table"><thead><tr>'+['Time','Subject','Teacher','Room',...(editable?['Edit']:[])].map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'+
-   d.periods.map(p=>'<tr><td>'+esc(p.starts)+'–'+esc(p.ends)+'</td><td>'+esc(p.row.subject_name||'—')+'</td><td>'+esc(p.row.teacher_name||'—')+'</td><td>'+esc(p.row.room||'—')+'</td>'+
+   d.periods.map(p=>'<tr><td>'+esc(p.starts)+'–'+esc(p.ends)+'</td><td>'+esc(p.row.subject_name||'—')+'</td><td>'+esc(p.row.teacher_name||'—')+'</td><td>'+esc(p.row.room_label||p.row.room||'—')+'</td>'+
     (editable?'<td><button class="quiet" type="button" data-edit-period="'+p.index+'">Edit</button></td>':'')+'</tr>').join('')+'</tbody></table></div></section>').join('')+'</section>').join('')+'</div>';
 }
 const cell=v=>'"'+String(v??'').replace(/^[\t\r\n ]*[=+\-@]/,m=>"'"+m).replaceAll('"','""')+'"';
@@ -143,14 +143,15 @@ export function mountDraftWorkbench(root,{branches,initial,rpc,loadChoices,activ
    const v=state.draft, rolling=state.mode==='rolling', zone=v.time_zone||'UTC', rows=list(rolling?v.pattern:v.slots);
    const missing=[...list(v.missing),...list(v.template_missing)];
    body.innerHTML='<section class="card"><h2>'+esc(rolling?'Rolling timetable draft':state.mode==='monthly'?'Monthly timetable draft':'Weekly timetable draft')+'</h2>'+
-    '<p>'+esc(state.start)+' · '+esc(zone)+' · Unpublished</p>'+(note?'<p class="note" role="status">'+esc(note)+'</p>':'')+
+    '<p>Starts '+esc(state.start)+' · '+esc(zone)+' · Unpublished</p>'+(note?'<p class="note" role="status">'+esc(note)+'</p>':'')+
     '<div class="ttable-actions"><button class="quiet" type="button" data-add-period>Add period</button>'+(rows.length?buttons():'')+'</div>'+
     '<div data-period-editor></div><p role="status" data-work-status></p></section>'+
     (rolling?'<h3>Repeating weekly pattern</h3>':'')+timetableMarkup(rows,{zone,pattern:rolling,editable:true})+
-    (rolling?'<h3>Proposed dates this month</h3>'+timetableMarkup(v.slots,{zone}):'')+
+    (rolling?'<h3>New dates in the first month</h3><p class="muted">'+list(v.slots).length+' new · '+esc(v.already??0)+' already scheduled</p>'+
+     (list(v.slots).length?timetableMarkup(v.slots,{zone}):'<p class="empty">No new periods to add in the first month. Existing periods will not be duplicated.</p>'):'')+
     (missing.length?'<section class="card"><h3>Not placed by the generator</h3><ul>'+missing.map(x=>'<li>'+esc([x.class_name,x.subject_name,x.count,x.reason].filter(Boolean).join(' · '))+'</li>').join('')+'</ul></section>':'')+
     '<section class="card"><form data-draft-publish><label><input type="checkbox" name="approved" required> I reviewed these periods'+(rolling?' and want the pattern to repeat until stopped':'')+'.</label>'+
-    '<button class="action" type="submit"'+(list(v.slots).length?'':' disabled')+'>Publish timetable</button></form></section>';
+    '<button class="action" type="submit"'+((rolling?rows.length:list(v.slots).length)?'':' disabled')+'>Publish timetable</button></form></section>';
    if(rows.length)bindExports(body,rows,zone,rolling,'timetable-draft-'+state.start);
    let busy=false; const status=body.querySelector('[data-work-status]'), panel=body.querySelector('[data-period-editor]');
    async function save(entries){
@@ -216,8 +217,8 @@ export function mountDraftWorkbench(root,{branches,initial,rpc,loadChoices,activ
     const button=publish.querySelector('button');busy=true;button.disabled=true;pick.disabled=true;status.textContent='Checking and publishing…';
     try{
      const verified=await call('publish',state.revision,{draft_id:state.draft_id});if(!live())return;
-     if(!Number.isInteger(verified?.published)||verified.published<1)throw Error('No periods published');
-     body.innerHTML='<section class="card"><h2>Timetable published</h2><p>'+esc(verified.published)+' periods saved.'+(verified.rolling?' Rolling monthly is active.':'')+'</p><button class="quiet" data-open-published>Open timetable</button></section>';
+     if(!Number.isInteger(verified?.published)||verified.published<0||(verified.published===0&&verified.rolling!==true))throw Error('No periods published');
+     body.innerHTML='<section class="card"><h2>Timetable published</h2><p>'+esc(verified.published)+' periods saved.'+(verified.rolling?' Rolling monthly is on from the selected start date.':'')+'</p><button class="quiet" data-open-published>Open timetable</button></section>';
      body.querySelector('[data-open-published]').addEventListener('click',()=>{if(live())go('Timetable',branch);});
     }catch(err){if(live()){status.textContent=errorText(err);button.disabled=false;}}
     finally{if(active()){busy=false;pick.disabled=false;}}

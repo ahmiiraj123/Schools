@@ -56,7 +56,7 @@ export function planSettingsMarkup(data){
   '<label>Break ends<input type="time" name="break_end" value="'+times(cfg.break_end,'')+'"></label></div></fieldset></section>'+
   '<section class="card tt-settings-card" id="tt-settings-weekly" data-settings-panel="weekly" hidden>'+
   sectionHead('Weekly periods per class','Open a class to set periods per subject. Leave a subject at zero to skip it.','<span class="tt-settings-meta">'+classes.length+' '+(classes.length===1?'class':'classes')+'</span>')+
-  (classes.length?'<div class="tt-grade-list">'+classes.map(c=>'<details><summary><strong>'+esc(c.name)+'</strong><span class="muted">'+esc(c.room_number||'Room not set')+'</span></summary>'+
+  (classes.length?'<div class="tt-grade-list">'+classes.map(c=>'<details><summary><strong>'+esc(c.name)+'</strong><span class="muted">'+c.subjects.length+' subjects</span></summary>'+
    (c.subjects.length?'<div class="planner-fields">'+c.subjects.map(s=>'<label>'+esc(s.subject_name)+'<input type="number" min="0" max="15" data-weekly-period data-class="'+esc(c.id)+'" data-subject="'+esc(s.subject_id)+'" value="'+esc(requirements.get(key(c.id,s.subject_id))??0)+'"></label>').join('')+'</div>':'<p class="muted">Assign subjects to this class first.</p>')+'</details>').join('')+'</div>':'<p class="empty">No classes in this branch.</p>')+'</section>'+
   '<section class="card tt-settings-card" id="tt-settings-teachers" data-settings-panel="teachers" hidden>'+
   sectionHead('Teacher assignments','Read-only here. To change an assignment, use Teachers or open the subject inside its class.')+
@@ -142,20 +142,26 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
     body.querySelector('[data-planner-setup]').addEventListener('click',()=>{if(current())navigate('Timetable settings',branch)});return;
    }
 
-   const month=(new Intl.DateTimeFormat('en-CA',{timeZone:data.plan.time_zone||'UTC',year:'numeric',month:'2-digit'}).formatToParts().filter(p=>p.type==='year'||p.type==='month').reduce((o,p)=>(o[p.type]=p.value,o),{}));
-   const monthValue=month.year+'-'+month.month;
+   const schoolZone=data.plan.time_zone||'UTC';
+   const local=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:schoolZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+   const schoolToday=local.year+'-'+local.month+'-'+local.day;
+   const teacherPairs=new Set(list(data.plan.config?.qualifications).map(q=>key(q.class_id,q.subject_id)));
+   const noTeacher=list(data.plan.config?.requirements).filter(q=>!teacherPairs.has(key(q.class_id,q.subject_id))).length;
+   const hasRoom=list(data.rooms).some(r=>r.available===true);
    let rollingState=data.rolling??{};
    const rollingPanel=()=>'<section class="card" data-rolling-panel><h2>Rolling timetable</h2>'+
-    (rollingState.active?'<p>Active'+(rollingState.next_month?' · Next month: '+esc(rollingState.next_month.slice(0,7)):'')+'</p>'+
+    (rollingState.active?'<p>Active'+(rollingState.starts_on?' · Starts '+esc(rollingState.starts_on):'')+(rollingState.next_month?' · Next month: '+esc(rollingState.next_month.slice(0,7)):'')+'</p>'+
       (rollingState.last_month?'<p class="muted">Last considered: '+esc(rollingState.last_month.slice(0,7))+' · '+esc(rollingState.last_added??0)+' added · '+esc(rollingState.last_skipped??0)+' skipped</p>':'')+
       '<button type="button" class="quiet" data-stop-rolling>Stop rolling timetable</button><p class="muted">Stopping hides this branch timetable and prevents future months from being generated. Past periods and attendance are kept.</p>':'<p>Not active for this branch.</p>')+
     (rollingState.last_note?'<p class="muted">'+esc(rollingState.last_note)+'</p>':'')+'<p role="status" data-rolling-message></p></section>';
    body.innerHTML='<div data-rolling-host>'+rollingPanel()+'</div>'+
-    '<section class="card"><h2>Generate Rolling Monthly timetable</h2><p>After publishing, the same weekly pattern repeats each month until you stop it. Existing periods are kept and conflicts are skipped.</p>'+
-    '<form data-preview-plan><label>Starting month<input type="month" name="month" value="'+esc(monthValue)+'" min="'+esc(monthValue)+'" required></label>'+
+    '<section class="card"><h2>Generate Rolling Monthly timetable</h2><p>Starts on the selected school date and repeats every month until stopped. Existing periods are kept; conflicts are reported and skipped.</p>'+
+    (!hasRoom?'<p class="note">No room is marked available in this branch.</p>':'')+
+    (noTeacher?'<p class="note">'+noTeacher+' class–subject assignments with weekly periods have no active linked teacher. Link them from Teachers, Classes or Subjects.</p>':'')+
+    '<form data-preview-plan><label>Start date (school time: '+esc(schoolZone)+')<input type="date" name="start_on" value="'+esc(schoolToday)+'" min="'+esc(schoolToday)+'" required></label>'+
     '<button class="action" type="submit">Generate draft</button><p role="status" data-draft-message></p></form></section>'+
     '<section class="card" data-generated-plan hidden></section>';
-   const form=body.querySelector('form'),monthInput=form.elements.month,
+   const form=body.querySelector('form'),startInput=form.elements.start_on,
     msg=form.querySelector('[data-draft-message]'),submit=form.querySelector('button[type=submit]'),result=body.querySelector('[data-generated-plan]');
    const rollingHost=body.querySelector('[data-rolling-host]');
    let publishing=false;
@@ -176,10 +182,10 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
    }
    form.addEventListener('submit',async e=>{
     e.preventDefault();if(!current()||submit.disabled||publishing)return;
-    const day=monthInput.value+'-01';
+    const day=startInput.value;
     if(rollingState.active){msg.textContent='Stop the existing rolling timetable before starting another.';return;}
     if(data.draftState&&!form.elements.replace_draft?.checked){msg.textContent='Open the saved draft, or tick the replacement box first.';return;}
-    submit.disabled=true;selector.disabled=true;monthInput.disabled=true;
+    submit.disabled=true;selector.disabled=true;startInput.disabled=true;
     msg.textContent='Generating and saving the draft…';
     try{
      const saved=await rpc('schools_timetable_draft_checkout',{p_branch_id:branch,p_action:'generate',p_revision:data.draftState?.revision??0,p_input:{mode:'rolling',start:day,draft_id:data.draftState?.draft_id}});
@@ -187,7 +193,7 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
      if(!saved?.draft||!Number.isInteger(saved.revision))throw Error('Draft not saved');
      navigate('Timetable draft',branch);
     }catch(error){if(current())msg.textContent=errorText(error);}
-    finally{if(current()){submit.disabled=false;selector.disabled=false;monthInput.disabled=false;}}
+    finally{if(current()){submit.disabled=false;selector.disabled=false;startInput.disabled=false;}}
    });
   }catch(error){if(current())body.innerHTML='<p role="alert">'+esc(errorText(error))+'</p>';}
  }

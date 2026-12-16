@@ -1,0 +1,45 @@
+// Run with PGlite installed locally, or set PGLITE_MODULE to its file URL.
+import {readFileSync} from 'node:fs';
+const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
+const root=new URL('../',import.meta.url);
+const db=new PGlite();
+await db.exec(`
+create role anon;create role authenticated;
+create schema auth;create schema schools_private;create schema cron;
+create table cron.job(jobname text,active boolean);
+create table auth.users(id uuid,email text,email_confirmed_at timestamptz);
+create function auth.uid() returns uuid language sql stable as $$select '30000000-0000-4000-8000-000000000001'::uuid$$;
+create type public.school_role as enum ('owner','administrator','principal','vice_principal','teacher');
+create table public.school_branches(school_id uuid,id uuid,name text,primary key(school_id,id));
+create table public.school_classes(school_id uuid,id uuid,branch_id uuid,name text,primary key(school_id,id));
+create table public.school_staff_directory(school_id uuid,user_id uuid,display_name text);
+create table public.school_subjects(school_id uuid,id uuid,name text,primary key(school_id,id));
+create table public.school_class_subjects(school_id uuid,class_id uuid,subject_id uuid);
+create table public.school_teacher_subjects(school_id uuid,class_id uuid,teacher_user_id uuid,subject_id uuid);
+create table public.school_memberships(school_id uuid,user_id uuid,role public.school_role,active boolean);
+create table public.school_timetable_plans(school_id uuid,branch_id uuid,config jsonb,version int);
+create table public.school_timetable_rooms(school_id uuid,branch_id uuid,room_key text,label text,available bool);
+create table public.school_lessons(school_id uuid,class_id uuid,subject_id uuid,teacher_user_id uuid,room text,begins_at timestamptz,ends_at timestamptz,branch_id uuid);
+create table public.school_rolling_timetables(school_id uuid,branch_id uuid,pattern jsonb,next_month date,active bool,actor_id uuid,last_month date,last_added int,last_skipped int,last_note text,checked_at timestamptz,primary key(school_id,branch_id));
+create table public.school_timetable_drafts(school_id uuid,branch_id uuid,revision int,draft_id uuid,mode text,start_on date,body jsonb,updated_at timestamptz,primary key(school_id,branch_id));
+create function schools_private.planning_zone(uuid) returns text language sql stable as $$select 'UTC'::text$$;
+create function schools_private.planner_allowed(uuid) returns boolean language sql stable as $$select $1='10000000-0000-4000-8000-000000000001'::uuid$$;
+create function public.schools_publish_timetable_period(uuid,uuid,text,date,jsonb) returns int language sql as $$select 0$$;
+create function schools_private.publish_timetable_period(uuid,uuid,text,date,jsonb) returns int language sql as $$select 0$$;
+create function schools_private.qa_set_branch() returns trigger language plpgsql as $$begin
+ select branch_id into new.branch_id from public.school_classes where school_id=new.school_id and id=new.class_id;return new;end$$;
+create trigger qa_branches before insert on public.school_lessons for each row execute function schools_private.qa_set_branch();
+`);
+const rolling=readFileSync(new URL('migrations/20261216171000_schools_rolling_timetable_rooms.sql',root),'utf8');
+const auto=readFileSync(new URL('migrations/20261216160000_schools_auto_timetable.sql',root),'utf8');
+const canonical=readFileSync(new URL('migrations/20261216214000_schools_canonical_teacher_links.sql',root),'utf8');
+const between=(s,a,b)=>{const i=s.indexOf(a);if(i<0)throw Error(a);const j=s.indexOf(b,i);if(j<0)throw Error(b);return s.slice(i,j);};
+await db.exec(auto.slice(auto.indexOf("create function schools_private.period_hits_break")).match(/^[\s\S]+?\$\$;/)[0]);
+await db.exec(between(canonical,'create function schools_private.canonical_timetable_config','revoke all on function schools_private.canonical_timetable_config'));
+await db.exec(`create function schools_private.preview_timetable_window(uuid,uuid,date,date,date) returns jsonb language sql as $$select '{}'::jsonb$$;`);
+await db.exec(between(rolling,'create or replace function schools_private.preview_auto_timetable','create table public.school_rolling_timetables'));
+await db.exec(between(rolling,'create function schools_private.insert_period_plan','revoke all on function schools_private.insert_period_plan'));
+await db.exec(readFileSync(new URL('migrations/20261217007000_schools_rolling_exact_start.sql',root),'utf8'));
+await db.exec(readFileSync(new URL('tests/rolling_exact_start.sql',root),'utf8'));
+console.log('Exact start, month boundary, teacher links, prior coverage, labels, worker readiness, activation and stopping passed.');
+await db.close();

@@ -681,7 +681,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, scoped=state.branch?.id??null, token=state.token;
   const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===scoped&&state.screen===name&&can.Classes();
   const call=(route,values)=>{if(!active()||(scoped&&values.p_branch_id!==scoped))throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body:{...values,p_school_id:school},token});};
-  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=4'):import('./school-timetable-planner.mjs?v=modern-settings-1'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
+  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=exact-start-1'):import('./school-timetable-planner.mjs?v=exact-start-1'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
   if(!active())return;
   const allowed=branches.filter(b=>!scoped||scoped===b.id);
   const draft=name==='Timetable draft';
@@ -1956,7 +1956,7 @@ openWorkspace();
 
 async function setupPublishedSchedule(run,label){
  const personal=studentOnly()||teacherWorkspace();
- const [work,todayUi]=await Promise.all([import('./school-timetable-review.mjs?v=4'),personal?import('./school-timetable-today.mjs?v=1'):null]);
+ const [work,todayUi]=await Promise.all([import('./school-timetable-review.mjs?v=exact-start-1'),personal?import('./school-timetable-today.mjs?v=1'):null]);
  if(!still(run)||state.screen!=='Timetable')return;
  const root=$('published-timetable'),school=state.school.id,branch=state.branch?.id??null,token=state.token;
  if(!root)return;
