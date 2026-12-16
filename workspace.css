@@ -201,3 +201,8 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .subject-profile-dialog :is(.quiet,.action){min-height:44px}
 .subject-profile-delete{border-top:1px solid var(--line);margin-top:1rem;padding-top:.6rem}
 .subject-profile-delete summary{color:#8c2738;cursor:pointer;padding:.5rem 0}
+
+.attendance-subjects h2,.attendance-lesson-options h2{margin-top:0}
+.attendance-period-list{display:flex;flex-wrap:wrap;gap:.5rem}
+.attendance-period-list button{min-height:44px}
+.attendance-period-list [aria-pressed=true]{background:#e6f3ff;color:#204c78;border-color:#8bbadd;font-weight:750}

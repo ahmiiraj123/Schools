@@ -15,7 +15,7 @@ export function lessonMark(scope,lessonId,studentId,mark){
 }
 const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function time(date){const d=new Date(date);return Number.isFinite(d.getTime())?fmt.format(d):'—'}
-function lessonLabel(row){return [time(row.begins_at)+'–'+time(row.ends_at)+' UTC',row.class_name,row.subject_name].filter(Boolean).join(' · ');}
+function lessonLabel(row){return time(row.begins_at)+'–'+time(row.ends_at)+' UTC';}
 const units=[['total','Total students'],['present','Present'],['absent','Absent'],['late','Late'],['unmarked','Unmarked'],['excused','Excused']];
 const markKey=value=>marks.includes(value)?value:'unmarked';
 const order=(a,b)=>name(a.name).localeCompare(name(b.name),undefined,{numeric:true,sensitivity:'base'});
@@ -45,6 +45,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,records,live
  function clearSelection(){classId='';subjectId='';lessonId='';statusFilter='';offset=0;}
  function resetFilter(){statusFilter='';offset=0;}
  function goList(){clearSelection();void load();}
+ function goSubjects(){subjectId='';lessonId='';resetFilter();void load();}
  function renderSettings(){
   const date=el('input');date.type='date';date.value=day;
   date.addEventListener('change',()=>{if(!date.value)return;day=date.value;clearSelection();void load();});
@@ -55,7 +56,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,records,live
    settings.prepend(field('Register type','type',choice));
   }
   settings.append(button('Refresh attendance',()=>{lessonDate='';void load();}));
-  p.textContent=mode==='lesson'?'Lesson attendance is recorded separately for each scheduled lesson.':'Daily attendance uses one mark per student for the selected date.';
+  p.textContent=mode==='lesson'?'Open a class and subject to view or mark each scheduled period. Lesson marks do not change daily attendance.':'Daily attendance uses one mark per student for the selected date.';
  }
  function summary(title,stats){
   const area=el('section',undefined,'card attendance-summary'), grid=el('div',undefined,'attendance-summary-grid');
@@ -88,6 +89,20 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,records,live
    map.get(row.class_id).lessons++;
   }
   return [...map.values()];
+ }
+ function subjectCards(c){
+  const subjects=new Map();
+  for(const lesson of matchingLessons(lessons,c.id)){
+   if(!subjects.has(lesson.subject_id))subjects.set(lesson.subject_id,{id:lesson.subject_id,name:lesson.subject_name,count:0});
+   subjects.get(lesson.subject_id).count++;
+  }
+  const panel=el('section',undefined,'card attendance-subjects'),grid=el('div',undefined,'attendance-class-grid');
+  panel.append(el('h2',name(c.name)+' · Subjects'),grid);
+  for(const subject of [...subjects.values()].sort(order)){
+   const card=button(subject.name||'Subject',()=>{subjectId=subject.id;lessonId='';resetFilter();void load();},'attendance-class-card');
+   card.append(el('small',subject.count+' period'+(subject.count===1?'':'s')+' on this date'));grid.append(card);
+  }
+  return panel;
  }
  function renderStudents({rows,has_more,title,editable,serial,kind='daily',lesson=null,allowFilter=true}){
   const panel=el('section',undefined,'card attendance-students'), head=el('div',undefined,'row between'), grid=el('div',undefined,'attendance-student-grid');
@@ -142,7 +157,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,records,live
     const c=data.classes.find(r=>r.id===chosenClass);
     if(chosenClass&&!c){goList();return;}
     if(c){
-     panels=[button('Back to classes',goList),summary(name(c.name)+' attendance summary',c.summary),
+     panels=[button('Back to classes',goList),button('Subject attendance',()=>{mode='lesson';goSubjects();renderSettings();}),summary(name(c.name)+' attendance summary',c.summary),
       renderStudents({rows:data.roster,has_more:data.has_more,title:'Students in '+name(c.name),editable:true,serial})];
     }else{
      panels=[summary('Overall daily attendance',data.summary),classCards(data.classes)];
@@ -156,22 +171,31 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,records,live
     }
     const c=lessonClasses().find(r=>r.id===chosenClass);
     if(chosenClass&&!c){goList();return;}
-    if(!c)panels=[classCards(lessonClasses())];
-    else{
-     const subjects=[...new Map(matchingLessons(lessons,chosenClass).map(r=>[r.subject_id,{id:r.subject_id,name:r.subject_name}])).values()].sort(order);
-     const eligible=matchingLessons(lessons,chosenClass,chosenSubject);
-     const lesson=eligible.find(r=>r.id===chosenLesson);
-     const options=el('section',undefined,'card attendance-lesson-options');options.append(el('h2',name(c.name)),el('p','Choose a lesson to see its attendance summary.','muted'),
-     picker('subject','Subject',subjects,chosenSubject,'All subjects',v=>{subjectId=v;lessonId='';resetFilter();void load();}),
-     picker('lesson','Lesson',eligible.map(r=>({id:r.id,name:lessonLabel(r)})),chosenLesson,'Select a scheduled lesson',v=>{lessonId=v;resetFilter();void load();}));
-     panels=[button('Back to classes',goList),options];
-     if(lesson){
-      const outcome=await rpc('schools_attendance_lesson_workspace',{...scope(),p_lesson_id:lesson.id,p_status:statusFilter||null,p_limit:pageSize,p_offset:offset});
-      if(!active(serial))return;
-      if(!Array.isArray(outcome?.roster))throw Error();
-      panels.push(summary(name(c.name)+' lesson summary',outcome.summary),
-       renderStudents({rows:outcome.roster,has_more:outcome.has_more,title:'Students · '+name(lesson.subject_name),editable:true,serial,kind:'lesson',lesson:lesson.id}));
-     }
+    if(!c){
+     panels=lessons.length?[classCards(lessonClasses())]:[message(caps.markDaily?
+      'No scheduled lessons for this date and branch. Choose another date or check the timetable.':
+      'No lessons are assigned to you on this date in this branch. Choose another date or ask your school administrator to check your timetable and teaching assignments.')];
+    }else if(!chosenSubject){
+     panels=[button('Back to classes',goList),subjectCards(c)];
+    }else{
+     const eligible=matchingLessons(lessons,chosenClass,chosenSubject).sort((a,b)=>Date.parse(a.begins_at)-Date.parse(b.begins_at)||a.id.localeCompare(b.id));
+     const lesson=eligible.find(r=>r.id===chosenLesson)??eligible[0];
+     if(!lesson){goSubjects();return;}
+     const options=el('section',undefined,'card attendance-lesson-options');
+     options.append(el('h2',name(c.name)+' · '+name(lesson.subject_name)));
+     if(eligible.length>1){
+      const periods=el('div',undefined,'attendance-period-list');periods.setAttribute('aria-label','Scheduled periods');
+      for(const item of eligible){
+       const period=button(lessonLabel(item),()=>{lessonId=item.id;resetFilter();void load();});
+       period.setAttribute('aria-pressed',String(item.id===lesson.id));periods.append(period);
+      }
+      options.append(periods);
+     }else options.append(message(lessonLabel(lesson)));
+     const outcome=await rpc('schools_attendance_lesson_workspace',{...scope(),p_lesson_id:lesson.id,p_status:statusFilter||null,p_limit:pageSize,p_offset:offset});
+     if(!active(serial))return;
+     if(!Array.isArray(outcome?.roster))throw Error();
+     panels=[button('Back to subjects',goSubjects),options,summary(name(lesson.subject_name)+' attendance summary',outcome.summary),
+      renderStudents({rows:outcome.roster,has_more:outcome.has_more,title:'Students · '+name(lesson.subject_name),editable:true,serial,kind:'lesson',lesson:lesson.id})];
     }
    }else{
     // Existing row security determines which children a parent or pupil can see.
