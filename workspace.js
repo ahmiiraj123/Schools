@@ -1076,7 +1076,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   };
   screen.innerHTML=title(name,editable?'Manage exam dates and results separately.':teacher?'Enter marks for your assigned subjects and submit them for owner approval.':'See your exam dates and published results.')+
    '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
-  const {mountSchoolExams}=await import('./school-exams.mjs?v=result-card-1'),panel=$('class-exams');
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=result-card-2'),panel=$('class-exams');
   if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,schoolName:state.school.name,
    errorText:e=>['22023','55000','23505','40001'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
    read:(view,limit,offset)=>call('schools_exam_feed',{p_branch_id:branch,p_view:view,p_limit:limit,p_offset:offset}),

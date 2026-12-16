@@ -1,4 +1,4 @@
-import {downloadExamResultCard} from './school-exam-result-card.mjs?v=1';
+import {downloadExamResultCard} from './school-exam-result-card.mjs?v=2';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const array=x=>Array.isArray(x)?x:[];
 const option=(id,label)=>'<option value="'+esc(id)+'">'+esc(label)+'</option>';
@@ -54,7 +54,7 @@ export async function examReportCards(exam,loadMarks){
  }
  return [...roster.values()].map(({studentName,scores})=>({studentName,rows:papers.map(p=>{
   const score=scores.get(p.id)??null;
-  return {subject:p.subject,score,remark:examResultRemark(score,exam.passing_percentage)};
+  return {subject:p.subject,scheduledAt:p.scheduled_at,releasedAt:p.result_date,score,remark:examResultRemark(score,exam.passing_percentage)};
  })}));
 }
 const reportButton=(exam,view)=>publishedResultsView(view)&&array(exam.papers).some(p=>p.published===true)?
@@ -88,7 +88,7 @@ function paperListMarkup(exam,editable,view){
  const dates=scheduleView(view),manage=editable&&['latest','past-exams'].includes(view),canEditDates=dates&&editable;
  const cols=dates?'<th>Subject</th><th>Scheduled</th><th>Exam dates</th>'+(canEditDates?'<th>Actions</th>':''):'<th>Subject</th><th>Exam date</th><th>Status</th><th></th>';
  return '<section class="exam-detail"><div class="row exam-detail-nav">'+button('back',dates?'Back to exams':'Back to results')+
-  (manage&&!exam.legacy?button('add','Add subjects'):'')+reportButton(exam,view)+'</div><header class="exam-detail-heading"><p class="exam-eyebrow">'+(dates?'Exam schedule':'Exam results')+'</p><h2>'+esc(exam.name)+'</h2><p>'+esc(exam.class_name)+'</p>'+(exam.passing_percentage!=null?'<p>Passing percentage: '+esc(exam.passing_percentage)+'%</p>':'')+'</header>'+
+  (manage&&!exam.legacy?button('add','Add subjects'):'')+reportButton(exam,view)+'</div><header class="exam-detail-heading"><p class="exam-eyebrow">'+(dates?'Exam schedule':'Exam results')+'</p><h2>'+esc(exam.name)+'</h2><p>'+esc(exam.class_name)+'</p>'+(manage&&exam.passing_percentage!=null?'<p>Passing percentage: '+esc(exam.passing_percentage)+'%</p>':'')+'</header>'+
   (manage&&exam.has_unpublished_dates?'<form class="exam-date-publish" data-publish-dates><p class="muted">Publish future and ongoing exam dates without releasing any marks.</p>'+
    '<button type="submit" class="action">Publish exam dates</button></form>':'')+
   '<div class="scroll exam-table-wrap"><table class="table exam-table"><thead><tr>'+cols+'</tr></thead><tbody>'+
