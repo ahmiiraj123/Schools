@@ -1,0 +1,40 @@
+name: Schools private admissions regression
+on:
+  push:
+    branches: [schools-admissions-flow]
+  pull_request:
+    paths: ['school-admissions.mjs','tests/schools-admissions*','supabase/migrations/*admissions_private_workflow.sql','.github/workflows/schools-admissions.yml']
+concurrency:
+  group: schools-admissions-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  admissions:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports: ['5432:5432']
+        options: '--health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10'
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: fixture-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/auth_stub.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/auth_jwt_stub.sql
+          psql -v ON_ERROR_STOP=1 -c 'create role service_role nologin'
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215234200_schools_operational_writes.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216124000_schools_student_profile_workflow.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216130500_schools_admissions_private_workflow.sql
+          psql -v ON_ERROR_STOP=1 -f tests/schools-admissions-private.sql
+          node tests/schools-admissions-ui.test.mjs
