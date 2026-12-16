@@ -35,19 +35,19 @@ $f$;
 revoke all on function schools_private.require_staff_inviter(uuid) from public,anon,authenticated,service_role;
 
 -- Server-side preparation only. This function does not contact Auth or send email.
-create function schools_private.prepare_staff_invite(p_school_id uuid,p_email text,p_role public.school_role)
+create function schools_private.prepare_staff_invite(p_actor uuid,p_school_id uuid,p_email text,p_role public.school_role)
 returns jsonb language plpgsql security definer set search_path='' as $f$
 declare v_email text:=lower(btrim(p_email)); v_token text; v_id uuid;
  v_now timestamptz:=now(); v_expiry timestamptz:=v_now+interval '24 hours';
 begin
- perform schools_private.require_staff_inviter(p_school_id);
+ if p_actor is null then raise exception 'School owner verification required' using errcode='42501'; end if;
  if v_email is null or char_length(v_email)>254 or v_email!~'^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
   or v_email~'[[:cntrl:]]' or not coalesce(schools_private.staff_invite_role(p_role),false) then
   raise exception 'Enter a staff role and a valid email' using errcode='22023';
  end if;
  perform 1 from public.schools s where s.id=p_school_id and s.status='active' for update;
  if not found then raise exception 'School owner verification required' using errcode='42501'; end if;
- perform 1 from public.school_memberships m where m.school_id=p_school_id and m.user_id=auth.uid()
+ perform 1 from public.school_memberships m where m.school_id=p_school_id and m.user_id=p_actor
   and m.role='owner' and m.active for share;
  if not found then raise exception 'School owner verification required' using errcode='42501'; end if;
 
@@ -64,8 +64,9 @@ begin
  end if;
  v_token:=encode(extensions.gen_random_bytes(32),'hex');
  insert into schools_private.staff_invites(school_id,invited_by,email_normalized,role,token_hash,expires_at)
- values(p_school_id,auth.uid(),v_email,p_role,extensions.digest(v_token,'sha256'),v_expiry) returning id into v_id;
- perform schools_private.log_write(p_school_id,'staff_invite.prepared',v_id);
+ values(p_school_id,p_actor,v_email,p_role,extensions.digest(v_token,'sha256'),v_expiry) returning id into v_id;
+ insert into schools_private.audit_log(school_id,actor_id,action,target_id)
+ values(p_school_id,p_actor,'staff_invite.prepared',v_id);
  return jsonb_build_object('invite_id',v_id,'expires_at',v_expiry,'token',v_token);
 end
 $f$;
@@ -136,9 +137,20 @@ begin
 end
 $f$;
 
-create function public.schools_create_staff_invite(p_school_id uuid,p_email text,p_role public.school_role)
+create function schools_private.assert_staff_inviter(p_school_id uuid)
+returns uuid language plpgsql stable security definer set search_path='' as $f$
+begin
+ perform schools_private.require_staff_inviter(p_school_id);
+ return auth.uid();
+end
+$f$;
+create function public.schools_assert_staff_inviter(p_school_id uuid)
+returns uuid language sql stable security invoker set search_path='' as $f$
+select schools_private.assert_staff_inviter(p_school_id);
+$f$;
+create function public.schools_prepare_staff_invite(p_actor uuid,p_school_id uuid,p_email text,p_role public.school_role)
 returns jsonb language sql security invoker set search_path='' as $f$
-select schools_private.prepare_staff_invite(p_school_id,p_email,p_role);
+select schools_private.prepare_staff_invite(p_actor,p_school_id,p_email,p_role);
 $f$;
 create function public.schools_revoke_staff_invite(p_school_id uuid,p_invite_id uuid)
 returns boolean language sql security invoker set search_path='' as $f$
@@ -154,14 +166,18 @@ returns jsonb language sql security invoker set search_path='' as $f$
 select schools_private.accept_staff_invite(p_token);
 $f$;
 
-revoke all on function schools_private.prepare_staff_invite(uuid,text,public.school_role),
+revoke all on function schools_private.assert_staff_inviter(uuid),
  schools_private.revoke_staff_invite(uuid,uuid),schools_private.list_staff_invites(uuid,integer,integer),
- schools_private.accept_staff_invite(text),public.schools_create_staff_invite(uuid,text,public.school_role),
+ schools_private.accept_staff_invite(text),public.schools_assert_staff_inviter(uuid),
  public.schools_revoke_staff_invite(uuid,uuid),public.schools_list_staff_invites(uuid,integer,integer),
  public.schools_accept_staff_invite(text) from public,anon,authenticated,service_role;
-grant execute on function schools_private.prepare_staff_invite(uuid,text,public.school_role),
+grant execute on function schools_private.assert_staff_inviter(uuid),
  schools_private.revoke_staff_invite(uuid,uuid),schools_private.list_staff_invites(uuid,integer,integer),
- schools_private.accept_staff_invite(text),public.schools_create_staff_invite(uuid,text,public.school_role),
+ schools_private.accept_staff_invite(text),public.schools_assert_staff_inviter(uuid),
  public.schools_revoke_staff_invite(uuid,uuid),public.schools_list_staff_invites(uuid,integer,integer),
  public.schools_accept_staff_invite(text) to authenticated;
+revoke all on function schools_private.prepare_staff_invite(uuid,uuid,text,public.school_role),
+ public.schools_prepare_staff_invite(uuid,uuid,text,public.school_role) from public,anon,authenticated,service_role;
+grant execute on function schools_private.prepare_staff_invite(uuid,uuid,text,public.school_role),
+ public.schools_prepare_staff_invite(uuid,uuid,text,public.school_role) to service_role;
 commit;
