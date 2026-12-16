@@ -101,4 +101,11 @@ revoke all on function public.sandbox_fee_reconcile(uuid,text,text,text,integer,
 grant execute on function public.sandbox_fee_quote(uuid,uuid) to authenticated;
 grant execute on function public.sandbox_fee_bind(uuid,text) to service_role;
 grant execute on function public.sandbox_fee_reconcile(uuid,text,text,text,integer,text,boolean) to service_role;
+create function public.sandbox_fee_lookup(p_quote uuid)
+returns table(id uuid,amount integer,currency text,session_id text)
+language sql stable security definer set search_path='' as $
+select q.id,q.amount,q.currency,q.session_id from schools_checkout_sandbox.quotes q where q.id=p_quote
+$;
+revoke all on function public.sandbox_fee_lookup(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.sandbox_fee_lookup(uuid) to service_role;
 commit;
