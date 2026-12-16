@@ -116,7 +116,7 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
    const rollingPanel=()=>'<section class="card" data-rolling-panel><h2>Rolling timetable</h2>'+
     (rollingState.active?'<p>Active'+(rollingState.next_month?' · Next month: '+esc(rollingState.next_month.slice(0,7)):'')+'</p>'+
       (rollingState.last_month?'<p class="muted">Last considered: '+esc(rollingState.last_month.slice(0,7))+' · '+esc(rollingState.last_added??0)+' added · '+esc(rollingState.last_skipped??0)+' skipped</p>':'')+
-      '<button type="button" class="quiet" data-stop-rolling>Stop rolling timetable</button><p class="muted">Stopping does not remove periods already published.</p>':'<p>Not active for this branch.</p>')+
+      '<button type="button" class="quiet" data-stop-rolling>Stop rolling timetable</button><p class="muted">Stopping hides this branch timetable and prevents future months from being generated. Past periods and attendance are kept.</p>':'<p>Not active for this branch.</p>')+
     (rollingState.last_note?'<p class="muted">'+esc(rollingState.last_note)+'</p>':'')+'<p role="status" data-rolling-message></p></section>';
    body.innerHTML='<div data-rolling-host>'+rollingPanel()+'</div>'+
     '<section class="card"><h2>Generate Rolling Monthly timetable</h2><p>After publishing, the same weekly pattern repeats each month until you stop it. Existing periods are kept and conflicts are skipped.</p>'+

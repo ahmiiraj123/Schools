@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {groupTimetable,timetableCsv,timetableMarkup,schoolTimeToIso,timetablePrintGrid,removalRange} from '../school-timetable-review.mjs';
+import {groupTimetable,timetableCsv,timetableMarkup,schoolTimeToIso,timetablePrintGrid} from '../school-timetable-review.mjs';
 test('timetable uses numerical grade ordering, school dates and start times',()=>{
  const rows=[
   {class_id:'10',class_name:'Grade 10',begins_at:'2026-12-22T05:00Z',ends_at:'2026-12-22T05:45Z'},
@@ -37,6 +37,19 @@ test('export compacts subjects and teachers into weekday cells, with calendar we
  const csv=timetableCsv(rows,'Asia/Karachi');
  assert.match(csv,/^"Grade","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Week starting"/);
  assert.match(csv,/"13:00–14:00 Maths · Ayesha\n14:00–15:00 English · Bilal"/);
- assert.deepEqual(removalRange('2028-02-14','month'),{from:'2028-02-01',days:29});
- assert.deepEqual(removalRange('2026-12-21','week'),{from:'2026-12-21',days:7});
+});
+
+test('an inactive roll hides even stale returned periods and has no delete or export controls',async()=>{
+ const root={
+  innerHTML:'',nodes:{},
+  querySelector(k){return this.nodes[k]??={innerHTML:'',textContent:'',replaceChildren(){this.innerHTML='';}};}
+ };
+ const {mountPublishedTimetable}=await import('../school-timetable-review.mjs');
+ const clean=mountPublishedTimetable(root,{call:async()=>({rolling_active:false,slots:[{subject_name:'Stale maths'}]}),active:()=>true,label:'test',errorText:()=>''});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(root.nodes['[data-view-periods]'].innerHTML,/No active rolling timetable/);
+ assert.doesNotMatch(root.nodes['[data-view-periods]'].innerHTML,/Stale maths/);
+ assert.equal(root.nodes['[data-view-export]'].innerHTML,'');
+ assert.doesNotMatch(root.innerHTML,/Delete timetable/);
+ clean();
 });
