@@ -21,51 +21,90 @@ export function resultCardPDF(jpegs,width,height){
  return new Blob(parts,{type:'application/pdf'});
 }
 const size={w:595,h:842,scale:2};
-const perPage=17;
-function renderPage(g,{exam,studentName,rows,schoolName},index,count){
- const {w,h,scale}=size;g.scale(scale,scale);
+const perPage=15;
+const scoreNumber=value=>value==null||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
+const pct=value=>value==null?'—':new Intl.NumberFormat('en-GB',{maximumFractionDigits:2}).format(value)+'%';
+function reportDate(value,zone){
+ const date=value==null?null:new Date(value);
+ if(!date||!Number.isFinite(+date))return '—';
+ const format={day:'2-digit',month:'short',year:'numeric'};
+ try{return new Intl.DateTimeFormat('en-GB',{...format,timeZone:zone||undefined}).format(date);}
+ catch{return new Intl.DateTimeFormat('en-GB',format).format(date);}
+}
+export function resultCardSummary(rows){
+ const values=rows.map(row=>scoreNumber(row.score)).filter(n=>n!==null);
+ return {released:rows.length,graded:values.length,
+  passed:rows.filter(r=>scoreNumber(r.score)!==null&&r.remark==='Pass').length,
+  failed:rows.filter(r=>scoreNumber(r.score)!==null&&r.remark==='Fail').length,
+  ungraded:rows.length-values.length,
+  average:values.length?values.reduce((sum,n)=>sum+n,0)/values.length:null};
+}
+export function drawExamResultCardPage(g,{exam,studentName,rows,schoolName,generatedAt},index,count){
+ const {w,h,scale}=size;
+ g.scale(scale,scale);
+ const ink='#132921',green='#215943',muted='#50645a',line='#dce6e0',pale='#f3f7f4',white='#ffffff';
  const box=(x,y,width,height,color)=>{g.fillStyle=color;g.fillRect(x,y,width,height);};
  const text=(value,x,y,font,color,max,alignment='left')=>{
   g.fillStyle=color;g.font=font;g.textAlign=alignment;g.fillText(String(value??''),x,y,max);
  };
- const dark='#173732',muted='#526962',line='#e4ede8';
- box(0,0,w,h,'#ffffff'); box(0,0,w,158,dark);box(40,38,22,3,'#92d6b6');
- text(schoolName||'School',40,62,'bold 12px sans-serif','#c5ead7',516);
- text('Examination result card',40,98,'bold 29px sans-serif','#ffffff',516);
- text(exam.name,40,128,'16px sans-serif','#e1f2e9',510);
- box(40,174,515,68,'#f0f6f2');
- text('STUDENT',55,194,'bold 9px sans-serif',muted,286);
- text(studentName,55,216,'bold 15px sans-serif',dark,285);
- text('CLASS',370,194,'bold 9px sans-serif',muted,165);
- text(exam.class_name,370,216,'bold 15px sans-serif',dark,165);
- box(40,263,515,30,dark);
- text('SUBJECT',53,282,'bold 10px sans-serif','#ffffff',230);
- text('SCORE',323,282,'bold 10px sans-serif','#ffffff',65);
- text('PASS MARK',399,282,'bold 10px sans-serif','#ffffff',72);
- text('REMARK',486,282,'bold 10px sans-serif','#ffffff',61);
- rows.slice(index*perPage,(index+1)*perPage).forEach((r,i)=>{
-  const y=293+i*27;box(40,y,515,27,i%2?'#f5f8f6':'#ffffff');box(40,y+26,515,1,line);
-  text(r.subject,53,y+17,'12px sans-serif',dark,252);
-  text(r.score==null?'—':r.score+'%',323,y+17,'12px sans-serif',dark,68);
-  text(exam.passing_percentage==null?'—':exam.passing_percentage+'%',399,y+17,'12px sans-serif',muted,72);
-  text(r.remark,486,y+17,'bold 11px sans-serif',r.remark==='Fail'?'#963e35':r.remark==='Pass'?'#226745':muted,62);
+ const label=(value,x,y,max=220)=>text(value,x,y,'bold 9px sans-serif',muted,max);
+ const rowStart=333,rowHeight=27;
+ const totals=resultCardSummary(rows);
+ const publication=rows.map(r=>Date.parse(r.releasedAt)).filter(Number.isFinite);
+ const latest=publication.length?Math.max(...publication):null;
+ box(0,0,w,h,white);
+ box(0,0,w,7,green);
+ box(40,40,3,55,'#78a88e');
+ text(schoolName||'School',53,53,'bold 12px sans-serif',green,500);
+ text('Examination result card',53,86,'bold 28px sans-serif',ink,500);
+ text(exam.name,53,110,'14px sans-serif',muted,500);
+ box(40,131,515,1,line);
+ label('STUDENT',40,151,275);label('CLASS',350,151,205);
+ text(studentName,40,174,'bold 17px sans-serif',ink,286);
+ text(exam.class_name,350,174,'bold 17px sans-serif',ink,205);
+ text(latest==null?'Released results only':'Results last released: '+reportDate(latest,exam.time_zone),40,196,'10px sans-serif',muted,300);
+ text('Generated: '+reportDate(generatedAt,exam.time_zone),555,196,'10px sans-serif',muted,195,'right');
+ const metrics=[['GRADED SUBJECTS',totals.graded+' / '+totals.released],['AVERAGE SCORE',pct(totals.average)],['PASSED',String(totals.passed)],['FAILED',String(totals.failed)]];
+ metrics.forEach(([title,value],i)=>{
+  const x=40+i*130;
+  box(x,214,125,57,pale);label(title,x+11,233,103);
+  text(value,x+11,255,'bold 17px sans-serif',ink,103);
  });
- box(40,782,515,1,line);
- text('Only released subject results are included.',40,802,'10px sans-serif',muted,395);
- text('Page '+(index+1)+' of '+count,555,802,'10px sans-serif',muted,90,'right');
+ text('Subject results',40,293,'bold 13px sans-serif',ink,350);
+ box(40,304,515,29,green);
+ text('SUBJECT',52,323,'bold 9px sans-serif',white,205);
+ text('EXAM DATE',263,323,'bold 9px sans-serif',white,95);
+ text('SCORE',426,323,'bold 9px sans-serif',white,57,'right');
+ text('REMARK',461,323,'bold 9px sans-serif',white,83);
+ rows.slice(index*perPage,(index+1)*perPage).forEach((r,i)=>{
+  const y=rowStart+i*rowHeight,score=scoreNumber(r.score), remark=score===null?'Not graded':r.remark==='Not set'?'—':r.remark;
+  box(40,y,515,rowHeight,i%2?pale:white);box(40,y+rowHeight-1,515,1,line);
+  text(r.subject,52,y+17,'12px sans-serif',ink,195);
+  text(reportDate(r.scheduledAt,exam.time_zone),263,y+17,'11px sans-serif',muted,94);
+  text(pct(score),426,y+17,'bold 11px sans-serif',ink,62,'right');
+  if(remark==='Pass'||remark==='Fail'){
+   const passed=remark==='Pass';
+   box(454,y+5,47,17,passed?'#e7f4eb':'#fbeee9');
+   text(remark,477.5,y+17,'bold 10px sans-serif',passed?'#245e41':'#963e35',40,'center');
+  }else text(remark,461,y+17,'11px sans-serif',muted,86);
+ });
+ box(40,773,515,1,line);
+ text('The average includes recorded scores only. Unreleased subjects are not included.',40,790,'9px sans-serif',muted,515);
+ text('Private student record',40,811,'9px sans-serif',muted,285);
+ text('Page '+(index+1)+' of '+count,555,811,'9px sans-serif',muted,90,'right');
 }
 export async function downloadExamResultCard(data){
- const pages=[],count=Math.ceil(data.rows.length/perPage),{w,h,scale}=size;
+ const generatedAt=new Date(),pages=[],count=Math.ceil(data.rows.length/perPage),{w,h,scale}=size;
  if(!count)throw Error('There are no released subjects to download.');
  for(let i=0;i<count;i++){
   const c=document.createElement('canvas');c.width=w*scale;c.height=h*scale;
   const g=c.getContext('2d',{alpha:false});if(!g)throw Error('Cannot render the result card in this browser.');
-  renderPage(g,data,i,count);
+  drawExamResultCardPage(g,{...data,generatedAt},i,count);
   const image=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.92));
   if(!image)throw Error('Cannot export the result card in this browser.');
   pages.push(new Uint8Array(await image.arrayBuffer()));
  }
  const url=URL.createObjectURL(resultCardPDF(pages,w*scale,h*scale));
- const a=document.createElement('a');a.href=url;a.download='exam-result-card.pdf';
+ const a=document.createElement('a');a.href=url;a.download=(String(data.exam.name??'Exam').replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'').slice(0,60)||'Exam')+'-result-card.pdf';
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
