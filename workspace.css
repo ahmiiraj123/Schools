@@ -217,3 +217,7 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .class-subject-link-dialog .form-grid{border:0;padding:0}
 .class-subject-link-dialog ul{padding:0;list-style:none}
 .class-subject-link-dialog li+li{border-top:1px solid var(--line);padding-top:.75rem}
+
+.class-subject-assign-dialog{width:min(35rem,calc(100% - 2rem));max-height:calc(100dvh - 2rem);overflow:auto}
+.class-subject-assign-dialog fieldset{margin:1rem 0;padding:.65rem .85rem;border:1px solid var(--line);border-radius:10px;min-width:0}
+.class-subject-assign-dialog legend{font-weight:650}
