@@ -1064,12 +1064,14 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   };
   screen.innerHTML=title(name,editable?'Manage exam dates and results separately.':teacher?'Enter marks for your assigned subjects and submit them for owner approval.':'See your exam dates and published results.')+
    '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
-  const {mountSchoolExams}=await import('./school-exams.mjs?v=exam-visual-1'),panel=$('class-exams');
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=latest-and-past-1'),panel=$('class-exams');
   if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,
    errorText:e=>['22023','55000','23505','40001'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
    read:(view,limit,offset)=>call('schools_exam_feed',{p_branch_id:branch,p_view:view,p_limit:limit,p_offset:offset}),
    publishDates:(id,legacy)=>{if(!editable||!can.Exams())throw new ApiError(403);
     return call('schools_publish_exam_dates',{p_branch_id:branch,p_exam_id:id,p_legacy:legacy});},
+   reschedule:(id,expected,scheduled)=>{if(!editable||!can.Exams())throw new ApiError(403);
+    return call('schools_reschedule_exam_paper',{p_branch_id:branch,p_paper_id:id,p_expected_scheduled_at:expected,p_scheduled_at:scheduled});},
    correction:(id,action,data)=>call('schools_exam_result_correction',{p_branch_id:branch,p_paper_id:id,p_action:action,p_input:data}),
    review:(id,action,data)=>call('schools_exam_review_action',{p_branch_id:branch,p_paper_id:id,p_action:action,p_input:data}),
    write:(action,data)=>{if(!editable||!can.Exams())throw new ApiError(403);

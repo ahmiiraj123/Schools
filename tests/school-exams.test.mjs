@@ -23,7 +23,7 @@ test('navigation has exactly two top sections and keeps approval inside Results'
  const {examNavigationMarkup}=await import('../school-exams.mjs');
  const exam=examNavigationMarkup({panel:'exams',view:'latest',editable:true,owner:true});
  assert.deepEqual([...exam.primary.matchAll(/data-id="([^"]+)"/g)].map(x=>x[1]),['exams','results']);
- assert.match(exam.secondary,/Latest exams/);assert.match(exam.secondary,/Upcoming &amp; ongoing/);
+ assert.match(exam.secondary,/Latest exam/);assert.match(exam.secondary,/Upcoming &amp; ongoing/);
  assert.doesNotMatch(exam.secondary,/Waiting approval/);
  const results=examNavigationMarkup({panel:'results',view:'review',editable:true,owner:true});
  assert.match(results.secondary,/Waiting approval/);assert.match(results.secondary,/Enter &amp; publish/);
@@ -51,9 +51,22 @@ test('owner opens reason and score changes from the Results approval queue',asyn
  await click('open','g');
  assert.doesNotMatch(children.get('[data-exam-list]').innerHTML,/data-exam-action="paper"/);
  await click('panel','results');await click('view','review');await click('open','g');await click('paper','p');
- assert.deepEqual(history,['latest','latest','review','p:read']);
+ assert.deepEqual(history,['latest','results','review','p:read']);
  assert.match(paper.innerHTML,/Verified marking error/);
  assert.match(paper.innerHTML,/70% → 74%/);
  assert.match(paper.innerHTML,/Approve &amp; publish correction/);
  assert.doesNotMatch(paper.innerHTML,/name="score-s"/);
+});
+
+test('latest panels take one record; past pages exclude it without hiding the second record',async()=>{
+ const {examFeedPage,examNavigationMarkup}=await import('../school-exams.mjs');
+ assert.deepEqual(examFeedPage('latest',true,0),{feed:'latest',limit:1,offset:0});
+ assert.deepEqual(examFeedPage('past-exams',true,0),{feed:'latest',limit:31,offset:1});
+ assert.deepEqual(examFeedPage('past-exams',false,30),{feed:'history',limit:31,offset:31});
+ assert.deepEqual(examFeedPage('latest',false,0),{feed:'history',limit:1,offset:0});
+ assert.deepEqual(examFeedPage('latest-result',false,0),{feed:'results',limit:1,offset:0});
+ assert.deepEqual(examFeedPage('past-results',false,0),{feed:'results',limit:31,offset:1});
+ assert.doesNotMatch(examListMarkup([{id:'g',name:'An older result',papers:[{}]}],{view:'past-results'}),/Latest result/);
+ assert.match(examNavigationMarkup({panel:'exams',view:'latest'}).secondary,/Latest exam.*Past exams.*Upcoming/);
+ assert.match(examNavigationMarkup({panel:'results',view:'latest-result'}).secondary,/Latest result.*Past results/);
 });
