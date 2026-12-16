@@ -32,4 +32,7 @@ console.log('PASS: local invoices; legacy GBP fallback; PKR and USD bank instruc
 await db.exec(src('20261217010000_schools_preview_bank_statement.sql'));
 await db.exec(readFileSync(new URL('preview_bank_statement.sql',import.meta.url),'utf8'));
 console.log('PASS: verified-owner-only statement preview, tenant isolation and no payment writes.');
+await db.exec(src("20261217010500_schools_bank_csv_import.sql"));
+await db.exec(readFileSync(new URL("bank_csv_import.sql",import.meta.url),"utf8"));
+console.log("PASS: saved mappings, verified-owner import, partial and full payment, stale checks and dedupe.");
 await db.close();

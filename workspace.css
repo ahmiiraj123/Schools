@@ -319,3 +319,17 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .class-fee-control input{min-width:0;max-width:13rem}
 .class-fee-control button{white-space:nowrap}
 .class-fee-in-dialog{border-top:1px solid rgba(127,127,127,.24);padding-top:1rem;margin-bottom:0}
+
+/* School billing settings: keep payment instructions separate from statement imports. */
+.school-billing-panel { display: grid; gap: 1rem; }
+.school-billing-panel > h2, .school-billing-section > h3 { margin-block: 0; }
+.school-billing-panel > p:empty { display: none; }
+.school-billing-section { border: 1px solid #dce5df; border-radius: 14px; padding: clamp(.9rem, 3vw, 1.4rem); min-width: 0; }
+.school-billing-section > p { margin: .35rem 0 1rem; }
+.school-billing-section > form { margin-block: .8rem; }
+.school-statement-dialog { width: min(54rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: 90dvh; overflow: auto; }
+.school-statement-dialog section { border-top: 1px solid #dce5df; margin-top: 1rem; padding-top: .55rem; }
+.school-statement-dialog button { margin: .35rem .4rem .35rem 0; }
+.school-statement-dialog label:has(input[type="checkbox"]) { display: block; margin-top: 1rem; }
+.school-statement-dialog label[hidden] { display: none !important; }
+.school-statement-dialog input[type="checkbox"] { width: auto; min-height: auto; margin-inline-end: .3rem; }
