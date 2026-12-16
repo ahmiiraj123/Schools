@@ -48,7 +48,7 @@ export function createHandler({supabaseUrl,anonKey,serviceKey,origin:configuredO
   let payload;
   try{payload=await readSmallBody(req)}catch{return response('invalid_request')}
   const school=payload?.school_id,email=typeof payload?.owner_email==='string'?payload.owner_email.trim().toLowerCase():'';
-  if(!UUID.test(school??'')||email.length>254||!EMAIL.test(email)||Object.keys(payload).some(k=>k!=='school_id'&&k!=='owner_email'))return response('invalid_request');
+  if(typeof school!=='string'||!UUID.test(school)||email.length>254||!EMAIL.test(email)||Object.keys(payload).some(k=>k!=='school_id'&&k!=='owner_email'))return response('invalid_request');
   if(!validProject||!anonKey||!serviceKey)return response('mail_not_configured');
   let actor;
   try{
