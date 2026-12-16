@@ -22,7 +22,13 @@ function avatar(root,teacher){
   img.addEventListener('load',()=>{img.hidden=false;fallback.hidden=true;});img.src=photo;
  }
 }
-export async function mountSchoolTeachers(root,{call,active,errorText,branchName}){
+export const teacherPanelChoices=[
+ ['classes','Classes'],['students','Students'],['attendance','Attendance'],['timetable','Timetable'],
+ ['learning','Learning'],['exams','Exams'],['academic_settings','Academic settings'],['academic_reports','Academic reports'],
+ ['staff_time','Staff time'],['library','Library'],['calendar_progression','Calendar & progression'],
+ ['canteen','Canteen'],['transport','Transport'],['payroll','Payroll'],['family_services','Family services'],['staff_leave','Staff & leave']
+];
+export async function mountSchoolTeachers(root,{call,active,errorText,branchName,panelAccess}){
  let seq=0,busy=false,teachers=[],teacher=null,classes=[],profileActive=false,focusReturn=null;
  const directory=make(root,'section');directory.className='card';
  make(directory,'h2','Teacher directory');
@@ -44,9 +50,11 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
  search.addEventListener('input',drawDirectory);
  try{const result=await call({});if(!active())return;teachers=result.teachers;if(!Array.isArray(teachers))throw Error();drawDirectory();}
  catch(e){if(active())report.textContent=errorText(e);return;}
- const title=(label,back,action)=>{
+ const title=(label,back,action,edit=null)=>{
   main.replaceChildren();main.hidden=false;
-  button(main,back,action);
+  const actions=make(main,'div');actions.className='row between';
+  button(actions,back,action);
+  if(edit)button(actions,'Edit access',edit).setAttribute('aria-haspopup','dialog');
   const head=make(main,'h2',label);head.tabIndex=-1;head.focus?.();
  };
  async function openTeacher(t){
@@ -61,7 +69,7 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
  }
  function drawClasses(restoreId=null){
   if(!active()||busy)return;seq++;
-  title(teacher.name,'Back to teachers',backDirectory);
+  title(teacher.name,'Back to teachers',backDirectory,profileActive&&typeof panelAccess?.read==='function'&&typeof panelAccess?.save==='function'?()=>void editPanelAccess(teacher):null);
   make(main,'p',profileActive?'Choose a class to review or update its subjects.':'This teacher is inactive. Existing links can be viewed.');
   if(!classes.length){make(main,'p','No classes are available in this view.');return;}
   const cards=make(main,'div');cards.className='teachers-class-grid';
@@ -74,6 +82,58 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
    badge.className=c.linked?'teacher-class-badge is-linked':'teacher-class-badge';
    if(restoreId===c.id)tile.focus?.();
   }
+ }
+ async function editPanelAccess(t){
+  if(!active()||busy||!profileActive||teacher?.id!==t.id)return;
+  const run=seq,dialog=make(main,'dialog');
+  dialog.className='platform-dialog teacher-panel-access-dialog';
+  dialog.setAttribute('aria-labelledby','teacher-panel-access-title');
+  const header=make(dialog,'div');header.className='row between';
+  const heading=make(header,'h2','Edit access · '+t.name);heading.id='teacher-panel-access-title';
+  let saving=false;
+  const close=button(header,'Close',()=>{if(!saving)dialog.close();});
+  dialog.addEventListener('cancel',e=>{if(saving)e.preventDefault();});
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  const content=make(dialog,'div');
+  const current=()=>dialog.open&&live(run)&&teacher?.id===t.id;
+  const codes=new Set(teacherPanelChoices.map(([id])=>id));
+  const valid=result=>typeof result?.can_mark_attendance==='boolean'&&Array.isArray(result?.panels)&&new Set(result.panels).size===result.panels.length&&result.panels.every(code=>codes.has(code));
+  async function load(){
+   if(!current())return;
+   content.replaceChildren();const hint=status(content,'Loading teacher access…');
+   try{
+    const result=await panelAccess.read(t.id);if(!current())return;
+    if(!valid(result))throw Error();
+    hint.textContent='Choose the panels shown in this teacher’s workspace. Mark and publish attendance is a separate permission. These settings do not grant access to other classes or change other roles.';
+    const form=make(content,'form');
+    const fields=make(form,'fieldset');make(fields,'legend','Teacher panels');
+    const boxes=teacherPanelChoices.map(([code,label])=>{
+     const row=make(fields,'label');row.className='row';
+     const input=make(row,'input');input.type='checkbox';input.value=code;input.checked=result.panels.includes(code);
+     make(row,'span',label);return input;
+    });
+    const marking=make(fields,'label');marking.className='row';
+    const canMark=make(marking,'input');canMark.type='checkbox';canMark.checked=result.can_mark_attendance;
+    make(marking,'span','Mark and publish attendance');
+    let saved=new Set(result.panels),savedCanMark=result.can_mark_attendance;
+    const report=status(form,''),save=make(form,'button','Save access');save.type='submit';save.className='action';
+    const selected=()=>boxes.filter(box=>box.checked).map(box=>box.value);
+    const update=()=>{const next=selected();save.disabled=saving||(next.length===saved.size&&next.every(code=>saved.has(code))&&canMark.checked===savedCanMark);};
+    for(const box of [...boxes,canMark])box.addEventListener('change',update);
+    update();
+    form.addEventListener('submit',async e=>{
+     e.preventDefault();if(!current()||saving||save.disabled)return;
+     const panels=selected(),markAttendance=canMark.checked;saving=true;close.disabled=true;fields.disabled=true;update();report.textContent='Saving access…';
+     try{
+      const confirmed=await panelAccess.save(t.id,panels,markAttendance);if(!current())return;
+      if(!valid(confirmed)||confirmed.can_mark_attendance!==markAttendance||confirmed.panels.length!==panels.length||confirmed.panels.some(code=>!panels.includes(code)))throw Error();
+      saved=new Set(confirmed.panels);savedCanMark=confirmed.can_mark_attendance;report.textContent='Teacher access saved.';
+     }catch(e){if(current())report.textContent=errorText(e);}
+     finally{saving=false;if(current()){close.disabled=false;fields.disabled=false;update();}}
+    });
+   }catch(e){if(current()){hint.textContent=errorText(e);button(content,'Retry',()=>void load());}}
+  }
+  dialog.showModal();await load();
  }
  async function openClass(c){
   if(!active()||busy)return;
