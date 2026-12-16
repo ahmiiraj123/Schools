@@ -44,13 +44,14 @@ begin
 end;
 $$;
 
-create function schools_private.admission_summary(t uuid,lim int,off int,filter_stage text)
+create function schools_private.admission_summary(t uuid,lim int,off int,filter_stage text,branch_filter uuid)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare stage_key text:=case when filter_stage='accepted' then 'approved' else nullif(filter_stage,'') end;
 begin
  perform schools_private.require_staff(t,true);
  if lim is null or lim not between 1 and 51 or off is null or off not between 0 and 100000 or
-  stage_key not in ('enquiry','applied','interview','approved','rejected','enrolled') then
+  stage_key not in ('enquiry','applied','interview','approved','rejected','enrolled') or
+  (branch_filter is not null and not exists(select 1 from public.school_branches b where b.school_id=t and b.id=branch_filter)) then
   raise exception 'Invalid admissions page' using errcode='22023';
  end if;
  return coalesce((select jsonb_agg(to_jsonb(x) order by x.created_at desc,x.id) from (
@@ -59,7 +60,7 @@ begin
   from public.school_admissions a
    left join schools_private.admission_student_links l on l.school_id=a.school_id and l.admission_id=a.id
    left join public.school_students s on s.school_id=l.school_id and s.id=l.student_id
-  where a.school_id=t and (stage_key is null or a.stage=stage_key)
+  where a.school_id=t and (stage_key is null or a.stage=stage_key) and (branch_filter is null or a.branch_id=branch_filter)
   order by a.created_at desc,a.id limit lim offset off
  )x),'[]'::jsonb);
 end;
@@ -157,8 +158,8 @@ begin
 end;
 $$;
 
-create function public.schools_admissions_list(p_school_id uuid,p_limit int default 26,p_offset int default 0,p_stage text default null)
-returns jsonb language sql stable security invoker set search_path='' as $$ select schools_private.admission_summary(p_school_id,p_limit,p_offset,p_stage); $$;
+create function public.schools_admissions_list(p_school_id uuid,p_limit int default 26,p_offset int default 0,p_stage text default null,p_branch_id uuid default null)
+returns jsonb language sql stable security invoker set search_path='' as $$ select schools_private.admission_summary(p_school_id,p_limit,p_offset,p_stage,p_branch_id); $$;
 create function public.schools_admission_details(p_school_id uuid,p_admission_id uuid)
 returns jsonb language sql stable security invoker set search_path='' as $$ select schools_private.admission_detail(p_school_id,p_admission_id); $$;
 create function public.schools_save_admission_details(p_school_id uuid,p_branch_id uuid,p_applicant_name text,p_stage text,p_admission_id uuid,p_revision text,p_details jsonb)
@@ -170,14 +171,14 @@ returns jsonb language sql security invoker set search_path='' as $$
  select schools_private.enrol_admission_record(p_school_id,p_admission_id,p_class_id,p_revision,p_student_email_confirmed);
 $$;
 revoke all on function schools_private.admissions_manager(uuid),schools_private.admission_clean_details(jsonb,boolean) from public,anon,authenticated;
-revoke all on function schools_private.admission_summary(uuid,int,int,text),schools_private.admission_detail(uuid,uuid),
+revoke all on function schools_private.admission_summary(uuid,int,int,text,uuid),schools_private.admission_detail(uuid,uuid),
  schools_private.save_admission_details(uuid,uuid,text,text,uuid,text,jsonb),schools_private.enrol_admission_record(uuid,uuid,uuid,text,boolean),
- public.schools_admissions_list(uuid,int,int,text),public.schools_admission_details(uuid,uuid),
+ public.schools_admissions_list(uuid,int,int,text,uuid),public.schools_admission_details(uuid,uuid),
  public.schools_save_admission_details(uuid,uuid,text,text,uuid,text,jsonb),public.schools_enrol_admission_record(uuid,uuid,uuid,text,boolean)
  from public,anon,authenticated;
-grant execute on function schools_private.admission_summary(uuid,int,int,text),schools_private.admission_detail(uuid,uuid),
+grant execute on function schools_private.admission_summary(uuid,int,int,text,uuid),schools_private.admission_detail(uuid,uuid),
  schools_private.save_admission_details(uuid,uuid,text,text,uuid,text,jsonb),schools_private.enrol_admission_record(uuid,uuid,uuid,text,boolean),
- public.schools_admissions_list(uuid,int,int,text),public.schools_admission_details(uuid,uuid),
+ public.schools_admissions_list(uuid,int,int,text,uuid),public.schools_admission_details(uuid,uuid),
  public.schools_save_admission_details(uuid,uuid,text,text,uuid,text,jsonb),public.schools_enrol_admission_record(uuid,uuid,uuid,text,boolean)
  to authenticated;
 commit;
