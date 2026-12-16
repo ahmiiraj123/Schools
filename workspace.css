@@ -333,3 +333,17 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .school-statement-dialog label:has(input[type="checkbox"]) { display: block; margin-top: 1rem; }
 .school-statement-dialog label[hidden] { display: none !important; }
 .school-statement-dialog input[type="checkbox"] { width: auto; min-height: auto; margin-inline-end: .3rem; }
+
+/* Exams: primary panels, review sub-navigation and responsive result editor. */
+.school-exam-workspace .exam-primary,.school-exam-workspace .exam-secondary{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}
+.school-exam-workspace .exam-primary{padding:.38rem;border:1px solid #dce6df;background:#eef5f1;border-radius:14px;width:fit-content}
+.school-exam-workspace .exam-primary button{min-width:6rem}
+.school-exam-workspace button[aria-pressed="true"]{background:#184739;color:white;border-color:#184739}
+.school-exam-workspace .exam-secondary[hidden]{display:none}
+.exam-worklist-head{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;margin-block:.5rem 1rem}
+.exam-worklist-head h2,.exam-worklist-head p{margin:.25rem 0}
+.exam-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr));gap:.75rem;margin-block-end:.8rem}
+.exam-list-card h3{margin:.5rem 0 .15rem}.exam-list-card p{margin:.25rem 0}
+.exam-detail table{width:100%}.exam-correction{border:1px solid #dce6df;border-radius:12px;padding:1rem;margin-block:1rem}
+.exam-correction-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.65rem}
+.exam-correction textarea{width:100%;padding:.6rem}

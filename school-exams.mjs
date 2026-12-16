@@ -7,42 +7,63 @@ const dateText=(value,zone)=>{const d=new Date(value);return Number.isFinite(+d)
 const pageSize=30, marksSize=50;
 const button=(key,label,id='')=>'<button type="button" class="quiet" data-exam-action="'+key+'" data-id="'+esc(id)+'">'+label+'</button>';
 const badge=t=>'<span class="badge">'+t+'</span>';
-export function examListMarkup(exams,{view='latest',firstPage=true}={}){
- const empty={latest:'No exams to show.',upcoming:'No published upcoming or ongoing exams.',results:'No published results to show.',review:'No results waiting for owner approval.'};
- return exams.length?exams.map((e,i)=>'<article class="card"><div class="row"><div>'+
- (view==='results'&&firstPage&&i===0?badge('Latest result'):view==='upcoming'?badge(e.phase==='ongoing'?'Ongoing':'Upcoming'):'')+
- '<h2>'+esc(e.name)+'</h2><p class="muted">'+esc(e.class_name)+' · '+array(e.papers).length+' subject'+(array(e.papers).length===1?'':'s')+
- (view!=='latest'&&e.sort_at?' · '+esc(dateText(e.sort_at,e.time_zone)):'')+
- '</p></div>'+button('open',view==='upcoming'?'View dates':view==='results'?'View results':view==='review'?'Review results':'Open exam',e.id)+'</div></article>').join(''):'<p class="empty">'+empty[view]+'</p>';
+const sectionTitles={latest:'Latest exams',upcoming:'Upcoming & ongoing',work:'Enter & publish results',review:'Waiting approval',published:'Published results'};
+const feedView=view=>({work:'latest',published:'results'}[view]??view);
+const navButton=(action,id,title,selected)=>'<button type="button" class="quiet" data-exam-action="'+action+'" data-id="'+id+'" aria-pressed="'+String(selected)+'">'+esc(title)+'</button>';
+export function examNavigationMarkup({panel='exams',view='upcoming',editable=false,teacher=false,owner=false}={}){
+ const choices=panel==='exams'?[...(editable||teacher?['latest']:[]),'upcoming']:[...(editable||teacher?['work']:[]),...(owner?['review']:[]),'published'];
+ return {choices,
+  primary:navButton('panel','exams','Exams',panel==='exams')+navButton('panel','results','Results',panel==='results'),
+  secondary:choices.length>1?choices.map(v=>navButton('view',v,sectionTitles[v],v===view)).join(''):''};
 }
-function paperStatus(p){return p.published?'Published':p.review_state==='pending'?'Awaiting owner approval':'Draft';}
+export function examCorrectionChanges(fields,rows){
+ const changes=[];
+ for(const row of rows){
+  const value=String(fields['score-'+row.student_id]??'').trim();if(!value)continue;
+  if(!/^(?:100(?:\.0{1,2})?|[0-9]{1,2}(?:\.\d{1,2})?)$/.test(value)||Number(value)>100)return null;
+  if(Number(value)!==Number(row.score_percent))changes.push({student_id:row.student_id,score_percent:Number(value)});
+ }
+ return changes;
+}
+export function examListMarkup(exams,{view='latest',firstPage=true}={}){
+ const empty={latest:'No exams to show.',upcoming:'No published upcoming or ongoing exams.',results:'No published results to show.',review:'No results waiting for owner approval.',work:'No exam papers available for marks entry.'};
+ return exams.length?exams.map((e,i)=>{
+ const dates=array(e.papers).map(p=>p.scheduled_at).filter(x=>x&&Number.isFinite(Date.parse(x))).sort((a,b)=>Date.parse(a)-Date.parse(b));
+ const pending=array(e.papers).filter(p=>p.review_state==='pending'||p.correction_state==='pending').length;
+ return '<article class="card exam-list-card"><div class="row between"><div>'+
+ (view==='results'&&firstPage&&i===0?badge('Latest result'):view==='upcoming'?badge(e.phase==='ongoing'?'Ongoing':'Upcoming'):'')+
+ '<h3>'+esc(e.name)+'</h3><p class="muted">'+esc(e.class_name)+' · '+array(e.papers).length+' subject'+(array(e.papers).length===1?'':'s')+
+ (view==='latest'&&dates.length?' · First paper '+esc(dateText(dates[0],e.time_zone)):view!=='latest'&&view!=='work'&&e.sort_at?' · '+esc(dateText(e.sort_at,e.time_zone)):'')+
+ '</p>'+(['work','review'].includes(view)&&pending?badge(pending+' waiting approval'):'')+'</div>'+button('open',view==='upcoming'?'View dates':view==='results'?'View results':view==='review'?'Review results':view==='work'?'Open marks':'Open exam',e.id)+'</div></article>';}).join(''):'<p class="empty">'+empty[view]+'</p>';
+}
+function paperStatus(p){return p.correction_state==='pending'?'Correction waiting approval':p.published?'Published':p.review_state==='pending'?'Awaiting owner approval':'Draft';}
 function paperListMarkup(exam,editable,view){
- const manage=editable&&view==='latest';
- const cols=view==='upcoming'?'<th>Subject</th><th>Scheduled</th>':view==='results'||view==='review'?'<th>Subject</th><th>Exam date</th><th></th>':
-  '<th>Subject</th><th>Scheduled</th><th>Exam dates</th><th>Results</th><th></th>';
- return '<section class="card"><div class="row">'+button('back','Back to exams')+
+ const dates=['latest','upcoming'].includes(view),manage=editable&&view==='latest';
+ const cols=dates?'<th>Subject</th><th>Scheduled</th><th>Exam dates</th>':'<th>Subject</th><th>Exam date</th><th>Status</th><th></th>';
+ return '<section class="card exam-detail"><div class="row">'+button('back',dates?'Back to exams':'Back to results')+
   (manage&&!exam.legacy?button('add','Add subjects'):'')+'</div><h2>'+esc(exam.name)+'</h2><p>'+esc(exam.class_name)+'</p>'+
   (manage&&exam.has_unpublished_dates?'<form data-publish-dates><p class="muted">Publish future and ongoing exam dates without releasing any marks.</p>'+
    '<button type="submit" class="action">Publish exam dates</button></form>':'')+
   '<div class="scroll"><table class="table"><thead><tr>'+cols+'</tr></thead><tbody>'+
   array(exam.papers).map(p=>'<tr><td>'+esc(p.subject)+'</td><td>'+esc(dateText(p.scheduled_at,exam.time_zone))+'</td>'+
-   (view==='latest'?'<td>'+(p.schedule_published?'Published':'Draft')+'</td><td>'+paperStatus(p)+'</td>':'')+
-   (view==='upcoming'?'':'<td>'+button('paper',view==='review'?'Review marks':view==='latest'&&!p.published&&p.review_state!=='pending'&&(manage||p.teacher_can_mark)?'Record marks':'View results',p.id)+'</td>')+'</tr>').join('')+
+   (dates?'<td>'+(p.schedule_published?'Published':'Draft')+'</td>':'<td>'+paperStatus(p)+'</td><td>'+button('paper',
+    view==='review'?(p.correction_state==='pending'?'Review correction':'Review marks'):
+    view==='work'&&p.published&&p.teacher_can_mark?'View or correct marks':
+    view==='work'&&!p.published&&p.review_state!=='pending'&&(editable||p.teacher_can_mark)?'Record marks':'View results',p.id)+'</td>')+'</tr>').join('')+
   '</tbody></table></div></section><div data-exam-paper></div>';
 }
 function paperChoices(subjects){
  if(!subjects.length)return '<p class="empty">No more subjects are assigned to this class.</p>';
  return '<fieldset><legend>Subjects and dates (your local time)</legend>'+subjects.map(s=>'<div class="row"><label><input type="checkbox" name="subject" value="'+esc(s.id)+'"> '+esc(s.name)+'</label><label data-paper-time hidden>'+esc(s.name)+' date and time<input type="datetime-local" name="when-'+esc(s.id)+'" disabled></label></div>').join('')+'</fieldset>';
 }
-export async function mountSchoolExams(root,{active,editable,teacher,owner,read,write,publishDates,review,loadClasses,loadSubjects,loadMarks,loadStudents,errorText}){
+export async function mountSchoolExams(root,{active,editable,teacher,owner,read,write,publishDates,review,loadClasses,loadSubjects,loadMarks,loadStudents,correction,errorText}){
  let exams=[],selected=null,selectedPaper=null,offset=0,markOffset=0,sequence=0,busy=false,more=false;
- let view=editable||teacher?'latest':'upcoming';
- const views=[...(editable||teacher?['latest']:[]),'upcoming',...(owner?['review']:[]),'results'];
- const labels={latest:'Latest Exams',upcoming:'Upcoming & Ongoing',review:'Awaiting Approval',results:'Results'};
+ let panelName='exams',view=editable||teacher?'latest':'upcoming';
  const live=n=>active()&&sequence===n;
- root.innerHTML='<div class="row" role="group" aria-label="Exam sections" data-exam-views></div><div data-exam-list></div><div data-exam-dialog></div><p role="status" data-exam-status></p>';
- const tabs=root.querySelector('[data-exam-views]');
- const drawTabs=()=>{tabs.innerHTML=views.map(v=>'<button type="button" class="quiet" data-exam-action="view" data-id="'+v+'" aria-pressed="'+(v===view)+'">'+labels[v]+'</button>').join('');};
+ root.classList.add('school-exam-workspace');
+ root.innerHTML='<div class="exam-primary" role="group" aria-label="Main exam panels" data-exam-panels></div><div class="exam-secondary" role="group" aria-label="Sections in this panel" data-exam-views></div><div data-exam-list></div><div data-exam-dialog></div><p role="status" data-exam-status></p>';
+ const tabs=root.querySelector('[data-exam-views]'),primary=root.querySelector('[data-exam-panels]');
+ const drawTabs=()=>{const nav=examNavigationMarkup({panel:panelName,view,editable,teacher,owner});primary.innerHTML=nav.primary;tabs.innerHTML=nav.secondary;tabs.hidden=!nav.secondary;};
  drawTabs();
  const pane=root.querySelector('[data-exam-list]'),dialog=root.querySelector('[data-exam-dialog]'),status=root.querySelector('[data-exam-status]');
  const say=t=>{if(active())status.textContent=t??'';};
@@ -50,12 +71,14 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
  function drawList(){
   selected=selectedPaper=null;
   drawTabs();
-  pane.innerHTML='<h2>'+labels[view]+'</h2>'+(editable&&view==='latest'?'<div class="row">'+button('create','Create exam')+'</div>':'')+examListMarkup(exams,{view,firstPage:offset===0})+
+  pane.innerHTML='<header class="exam-worklist-head"><div><h2>'+esc(sectionTitles[view])+'</h2><p class="muted">'+
+   (panelName==='exams'?'Review schedules and publish exam dates.':view==='review'?'Approve submitted marks or corrections.':view==='work'?'Record marks for each exam subject.':'Only published marks are shown here.')+
+   '</p></div>'+(editable&&view==='latest'?button('create','Create exam'):'')+'</header><div class="exam-card-grid">'+examListMarkup(exams,{view:view==='published'?'results':view,firstPage:offset===0})+'</div>'+
    '<div class="row">'+(offset?button('prev','Previous'):'')+(more?button('next','Next'):'')+'</div>';
  }
  async function reload(wanted=null,notice=null){
   const n=++sequence;
-  const rows=await read(view,pageSize+1,offset);
+  const rows=await read(feedView(view),pageSize+1,offset);
   if(!live(n))return;
   if(!Array.isArray(rows))throw Error('Exams are unavailable');
   exams=rows.slice(0,pageSize);more=rows.length>pageSize;
@@ -130,13 +153,14 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
   const exam=selected,p=exam?.papers.find(x=>x.id===paperId);if(!p)return;
   const n=++sequence,panel=pane.querySelector('[data-exam-paper]');if(!panel)return;
   selectedPaper=p;markOffset=at;panel.innerHTML='<p role="status">Loading results…</p>';
-  const teacherEntry=teacher&&view==='latest'&&p.teacher_can_mark===true;
-  const canReview=owner&&(view==='latest'||view==='review')&&p.review_state==='pending';
-  const writable=view==='latest'&&p.review_state!=='pending'&&p.review_state!=='approved'&&
-   (teacherEntry&&!p.published||editable&&(!p.published||exam.legacy));
-  const canPublish=editable&&view==='latest'&&!p.published&&!p.review_state;
+  const teacherEntry=teacher&&view==='work'&&p.teacher_can_mark===true;
+  const canReview=owner&&(view==='work'||view==='review')&&!p.published&&p.review_state==='pending';
+  const writable=view==='work'&&!p.published&&p.review_state!=='pending'&&p.review_state!=='approved'&&(teacherEntry||editable);
+  const canPublish=editable&&view==='work'&&!p.published&&!p.review_state;
   const canSubmit=teacherEntry&&!p.published&&p.review_state!=='pending';
-  const [marks,students]=await Promise.all([loadMarks(p.id,marksSize+1,at),writable?loadStudents(exam.class_id):[]]);
+  const pending=p.published&&p.correction_state==='pending'&&(owner||teacherEntry);
+  const canCorrect=teacherEntry&&p.published&&!pending;
+  const [marks,students,request]=await Promise.all([loadMarks(p.id,marksSize+1,at),writable?loadStudents(exam.class_id):[],pending?correction(p.id,'read',{}):null]);
   if(!live(n))return;
   const names=new Map(students.map(x=>[x.id,x.display_name]));
   const shown=marks.slice(0,marksSize);
@@ -148,6 +172,14 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
   (canSubmit&&shown.length?'<form data-paper-command="submit"><p>Marks stay private until the school owner approves them.</p><button type="submit" class="action">Submit for approval</button></form>':'')+
   (canReview?'<form data-paper-command="approve"><label><input type="checkbox" required> Release '+esc(p.subject)+' results to students and guardians</label><button type="submit" class="action">Approve &amp; publish</button></form>'+
    '<form data-paper-command="return"><button type="submit" class="quiet">Return for corrections</button></form>':'')+
+  (canCorrect&&shown.length?'<form data-paper-command="correction_submit" class="exam-correction"><h4>Correct published marks</h4>'+
+   '<p>Enter only the scores you want to change. Students keep their current results until the owner approves the correction.</p>'+
+   '<div class="exam-correction-grid">'+shown.map(m=>'<label>'+esc(m.student_name??'Student')+' · currently '+esc(m.score_percent)+'%<input type="number" min="0" max="100" step="0.01" name="score-'+esc(m.student_id)+'" placeholder="No change"></label>').join('')+'</div>'+
+   '<label>Reason for correction<textarea name="reason" required maxlength="500" rows="3"></textarea></label><button type="submit" class="action">Submit correction for approval</button></form>':'')+
+  (request?.id?'<section class="exam-correction"><h4>Correction waiting approval</h4><p><strong>Reason:</strong> '+esc(request.reason)+'</p>'+
+   '<ul>'+array(request.changes).map(m=>'<li>'+esc(m.student_name??'Student')+': '+esc(m.previous_score_percent)+'% → '+esc(m.score_percent)+'%</li>').join('')+'</ul>'+
+   (owner?'<form data-paper-command="correction_approve"><label><input type="checkbox" required> Publish these corrected marks to students and guardians</label><button type="submit" class="action">Approve &amp; publish correction</button></form>'+
+   '<form data-paper-command="correction_return"><button type="submit" class="quiet">Return correction</button></form>':'')+'</section>':'')+
   '<p role="status" data-paper-status></p></section>';
   for(const f of panel.querySelectorAll('form'))f.addEventListener('submit',async e=>{
    e.preventDefault();if(!live(n)||busy)return;
@@ -155,6 +187,16 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
    const action=f.dataset.paperCommand;msg.textContent='Saving…';
    try{
     const data=Object.fromEntries(new FormData(f));
+    if(action==='correction_submit'){
+     const reason=String(data.reason??'').trim(),changes=examCorrectionChanges(data,shown);
+     if(!canCorrect||!reason||reason.length>500||!changes?.length){msg.textContent='Enter a reason and at least one changed score from 0 to 100.';return;}
+     await correction(p.id,'submit',{reason,changes});
+     await reload(exam.id,'Correction submitted. The currently published result has not changed.');
+    }else if(action==='correction_approve'||action==='correction_return'){
+     if(!owner||!request?.id)throw Error('Correction is not available.');
+     await correction(p.id,action==='correction_approve'?'approve':'return',{correction_id:request.id});
+     await reload(exam.id,action==='correction_approve'?'Corrected results published.':'Correction returned. Published results did not change.');
+    }else{
     if(action==='save_mark'&&!teacherEntry||action==='publish')await write(action,{paper_id:p.id,...data});
     else await review(p.id,action,data);
     if(!active())return;
@@ -162,6 +204,7 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
     else if(action==='submit')await reload(exam.id,'Submitted for owner approval. The results are not published.');
     else if(action==='return')await reload(exam.id,'Returned for corrections. The results are not published.');
     else say('Mark saved.');
+    }
     if(selected?.id===exam.id)await openPaper(p.id,at);
    }catch(error){if(active()){msg.textContent=errorText(error);fail(error);}}
    finally{busy=false;submit.disabled=false;}
@@ -172,7 +215,13 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
   say('');
   try{
    switch(b.dataset.examAction){
-    case 'view':if(views.includes(b.dataset.id)&&view!==b.dataset.id){view=b.dataset.id;offset=0;drawTabs();pane.innerHTML='<p role="status">Loading exams…</p>';await reload();}break;
+    case 'panel':if(['exams','results'].includes(b.dataset.id)&&panelName!==b.dataset.id){
+     panelName=b.dataset.id;view=panelName==='exams'?(editable||teacher?'latest':'upcoming'):(editable||teacher?'work':'published');
+     offset=0;drawTabs();pane.innerHTML='<p role="status">Loading…</p>';await reload();
+    }break;
+    case 'view':if(examNavigationMarkup({panel:panelName,view,editable,teacher,owner}).choices.includes(b.dataset.id)&&view!==b.dataset.id){
+     view=b.dataset.id;offset=0;drawTabs();pane.innerHTML='<p role="status">Loading…</p>';await reload();
+    }break;
     case 'create':if(editable&&view==='latest')await editor(false);break;
     case 'add':if(editable&&selected&&!selected.legacy)await editor(true);break;
     case 'cancel':sequence++;closeEditor();break;

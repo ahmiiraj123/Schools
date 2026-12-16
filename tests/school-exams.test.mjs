@@ -18,3 +18,42 @@ test('only the first results page highlights its newest result, and dates have t
  assert.match(upcoming,/View dates/);
  assert.doesNotMatch(upcoming,/View results/);
 });
+
+test('navigation has exactly two top sections and keeps approval inside Results',async()=>{
+ const {examNavigationMarkup}=await import('../school-exams.mjs');
+ const exam=examNavigationMarkup({panel:'exams',view:'latest',editable:true,owner:true});
+ assert.deepEqual([...exam.primary.matchAll(/data-id="([^"]+)"/g)].map(x=>x[1]),['exams','results']);
+ assert.match(exam.secondary,/Latest exams/);assert.match(exam.secondary,/Upcoming &amp; ongoing/);
+ assert.doesNotMatch(exam.secondary,/Waiting approval/);
+ const results=examNavigationMarkup({panel:'results',view:'review',editable:true,owner:true});
+ assert.match(results.secondary,/Waiting approval/);assert.match(results.secondary,/Enter &amp; publish/);
+ assert.doesNotMatch(examNavigationMarkup({panel:'results',view:'published'}).secondary,/Waiting approval|Enter &amp; publish/);
+});
+test('correction only includes changed visible marks and ignores blank fields',async()=>{
+ const {examCorrectionChanges}=await import('../school-exams.mjs');
+ const marks=[{student_id:'s1',score_percent:65},{student_id:'s2',score_percent:80},{student_id:'s3',score_percent:10}];
+ assert.deepEqual(examCorrectionChanges({'score-s1':'65.00','score-s2':'0','score-s3':'','score-foreign':'40'},marks),[{student_id:'s2',score_percent:0}]);
+ assert.equal(examCorrectionChanges({'score-s1':'100.01'},marks),null);
+});
+test('owner opens reason and score changes from the Results approval queue',async()=>{
+ const {mountSchoolExams}=await import('../school-exams.mjs');
+ const history=[], children=new Map(), paper={innerHTML:'',querySelectorAll:()=>[]};
+ const root={classList:{add(){}},querySelector(k){
+  if(!children.has(k))children.set(k,{innerHTML:'',querySelector:q=>q==='[data-exam-paper]'?paper:null});
+  return children.get(k);
+ },addEventListener(type,callback){this[type]=callback;}};
+ const exam={id:'g',name:'Midterm',class_name:'8A',papers:[{id:'p',subject:'Maths',published:true,correction_state:'pending'}]};
+ await mountSchoolExams(root,{active:()=>true,editable:true,teacher:false,owner:true,
+  read:async view=>{history.push(view);return [exam];},loadMarks:async()=>[{student_id:'s',student_name:'Pupil',score_percent:70}],
+  correction:async (id,action)=>{history.push(id+':'+action);return {id:'r',reason:'Verified marking error',changes:[{student_name:'Pupil',previous_score_percent:70,score_percent:74}]};},
+  errorText:e=>String(e)});
+ const click=(examAction,id)=>root.click({target:{closest:()=>({dataset:{examAction,id}})}});
+ await click('open','g');
+ assert.doesNotMatch(children.get('[data-exam-list]').innerHTML,/data-exam-action="paper"/);
+ await click('panel','results');await click('view','review');await click('open','g');await click('paper','p');
+ assert.deepEqual(history,['latest','latest','review','p:read']);
+ assert.match(paper.innerHTML,/Verified marking error/);
+ assert.match(paper.innerHTML,/70% → 74%/);
+ assert.match(paper.innerHTML,/Approve &amp; publish correction/);
+ assert.doesNotMatch(paper.innerHTML,/name="score-s"/);
+});
