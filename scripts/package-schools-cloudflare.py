@@ -36,4 +36,8 @@ if origin:
         sys.exit('Expected the exact, dedicated Schools Pages hostname')
     with (out/'school-config.js').open('a',encoding='utf-8') as f:
         f.write("\nwindow.SCHOOLS_PILOT.sessionOrigin = "+json.dumps(origin)+";\n")
+invite_ready=(origin=='https://schools-workspace-live.pages.dev' and os.environ.get('SCHOOLS_FIRST_OWNER_INVITES_READY')=='true')
+if invite_ready:
+    with (out/'school-config.js').open('a',encoding='utf-8') as f:
+        f.write("\nwindow.SCHOOLS_PILOT.firstOwnerInvitesReady = true;\n")
 print('Packaged only these web assets:',*sorted(publish),sep='\n')

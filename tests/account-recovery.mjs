@@ -4,15 +4,16 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const source=read('account.js'), router=read('account-redirect.js'), html=read('account.html');
 const origin='https://ahmiiraj123.github.io';
 const base=origin+'/Schools/account.html', app=origin+'/Schools/app.html';
+const cloud='https://schools-workspace-live.pages.dev', cloudBase=cloud+'/account', cloudApp=cloud+'/app';
 const jwt='ABCDEFGHIJKL.MNOPQRSTUVWXYZ.AllMockNoSecret';
 const mockKey='sb_publishable_fixture';
 const project='https://rjtqpzdybheyvbobelml.supabase.co';
 const make=()=>({events:{},button:{disabled:false},hidden:true,textContent:'',value:'',
  addEventListener(k,f){this.events[k]=f},querySelector(){return this.button},checkValidity(){return true},
  reportValidity(){return true},focus(){},reset(){this.resetCalled=true}});
-function attach(fragment='',search='',responses=[],host=origin){
+function attach(fragment='',search='',responses=[],host=origin,path='/Schools/account.html'){
  const calls=[],changes=[], nodes={},events={};
- const loc={origin:host,pathname:'/Schools/account.html',search,hash:fragment,replace(v){changes.push(v)}};
+ const loc={origin:host,pathname:path,search,hash:fragment,replace(v){changes.push(v)}};
  const history={replaceState(_a,_b,v){changes.push(v);loc.hash='';loc.search=''}};
  const $=id=>nodes[id]??=make();
  const fetch=async (url,options)=>{
@@ -74,8 +75,8 @@ assert.equal(resetOK.calls[0].headers.Authorization,undefined);
 assert.equal(resetOK.$('account-status').textContent,resetDenied.$('account-status').textContent);
 const foreign=attach('#type=invite&access_token='+jwt,'',[],'https://other.example.test');assert.deepEqual(foreign.changes,[]);assert.equal(foreign.calls.length,0);
 const gone=attach('#type=invite&access_token='+jwt);gone.events.pagehide();await gone.set();assert.equal(gone.calls.length,0);
-function route(hash,search=''){
- const result=[];const l={hash,search,origin,pathname:'/Schools/app.html',replace(v){result.push(v);}};
+function route(hash,search='',host=origin,path='/Schools/app.html'){
+ const result=[];const l={hash,search,origin:host,pathname:path,replace(v){result.push(v);}};
  new Function('location','history',router)(l,{replaceState(_a,_b,v){result.push(v);l.hash='';}});
  return result;
 }
@@ -83,6 +84,18 @@ assert.deepEqual(route('#type=invite&access_token='+jwt+'&redirect_to=https://ou
 assert.deepEqual(route('#error=access_denied&error_description=private'),[app,base+'#link_unavailable']);
 assert.deepEqual(route('#type=invite&access_token='+jwt+'&access_token='+jwt),[app]);
 assert.deepEqual(route('','?access_token='+jwt),[app]);
+for(const path of ['/account','/account.html']){
+ const cloudInvite=attach('#type=invite&access_token='+jwt,'',[permitted,permitted,done],cloud,path);
+ assert.deepEqual(cloudInvite.changes,[cloudBase]);assert.equal(cloudInvite.$('password-form').hidden,false);
+ await cloudInvite.set();assert.equal(cloudInvite.calls[1].method,'PUT');
+ const cloudReset=attach('','',[permitted],cloud,path);
+ await cloudReset.recover();assert.equal(cloudReset.calls[0].url,project+'/auth/v1/recover?redirect_to='+encodeURIComponent(cloudBase));
+}
+const cloudForeign=attach('#type=invite&access_token='+jwt,'',[],'https://other.pages.dev','/account');
+assert.deepEqual(cloudForeign.changes,[]);assert.equal(cloudForeign.calls.length,0);
+assert.deepEqual(route('#type=invite&access_token='+jwt+'&redirect_to=https://outside.test','',cloud,'/app.html'),[cloudApp,cloudBase+'#type=invite&access_token='+jwt]);
+assert.deepEqual(route('#type=invite&access_token='+jwt,'?token=unsafe',cloud,'/app'),[cloudApp]);
+assert.deepEqual(route('#type=invite&access_token='+jwt,'','https://other.pages.dev','/app'),[]);
 assert.match(html,/name="referrer" content="no-referrer"/);assert.match(html,/form-action 'none'/);assert.match(html,/connect-src https:\/\/rjtqpzdybheyvbobelml\.supabase\.co/);
 assert.doesNotMatch(html,/<script[^>]+src="https:/);
 console.log('Account recovery fixtures passed: redirect, implicit + hash flows, generic email outcome, no remote navigation, validation and secret handling.');

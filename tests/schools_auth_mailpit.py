@@ -81,7 +81,7 @@ def callback(message, kind):
 def main():
     src=(ROOT/"account.js").read_text()
     redirect=(ROOT/"account-redirect.js").read_text()
-    assert re.search(r"const canonical=['\"]"+re.escape(ACCOUNT)+r"['\"]",src), "Canonical account callback changed"
+    assert re.search(r"const legacyCanonical=['\"]"+re.escape(ACCOUNT)+r"['\"]",src), "Canonical account callback changed"
     assert "recover?redirect_to='+encodeURIComponent(canonical)" in src and "kind==='invite'" in src and "type==='recovery'" in src and "q.has('access_token')" in src
     assert "kind==='invite'||kind==='recovery'" in redirect and "access_token" in redirect, "Legacy app redirect parity changed"
     query="?"+urlencode({"redirect_to":ACCOUNT})

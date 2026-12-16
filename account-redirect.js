@@ -1,11 +1,15 @@
 'use strict';
 (() => {
- const source='https://ahmiiraj123.github.io/Schools/app.html', target='https://ahmiiraj123.github.io/Schools/account.html';
- if(location.origin+location.pathname!==source||(!location.hash&&!location.search))return;
- const hash=location.hash;
+ const legacySource='https://ahmiiraj123.github.io/Schools/app.html', legacyTarget='https://ahmiiraj123.github.io/Schools/account.html';
+ const cloudSource='https://schools-workspace-live.pages.dev/app', cloudTarget='https://schools-workspace-live.pages.dev/account';
+ const current=location.origin+location.pathname;
+ const source=current===legacySource?legacySource:(current===cloudSource||current===cloudSource+'.html'?cloudSource:'');
+ if(!source||(!location.hash&&!location.search))return;
+ const target=source===legacySource?legacyTarget:cloudTarget;
+ const hash=location.hash, hasQuery=!!location.search;
  // Queries/fragments are not application routing state. Clean old Auth redirects before loading the app.
  try{history.replaceState(null,'',source)}catch{return}
- if(hash.length>12000)return;
+ if(hasQuery||hash.length>12000)return;
  const fields=new URLSearchParams(hash.slice(1)), kind=fields.get('type');
  const passwordKind=kind==='invite'||kind==='recovery';
  if(passwordKind&&(fields.has('access_token')||fields.has('token_hash'))){
