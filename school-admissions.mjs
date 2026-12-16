@@ -170,13 +170,12 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    const resultLabel=info(prior,'Choose a class to see the suggested result card.');
    let resultTitle='Previous grade result card', resultHeading=null;
    if(manager){
-    const education=[
-      ['previous_school',textField(prior,'Previous school','text',details.previous_school,120)],
-      ['previous_grade',textField(prior,'Previous grade','text',details.previous_grade,40)],
-      ['previous_academic_year',textField(prior,'Previous academic year','text',details.previous_academic_year,9)],
-      ['previous_result_summary',textField(prior,'Previous result summary','textarea',details.previous_result_summary,400)],
-      ['history_notes',textField(prior,'Admissions history notes (education only)','textarea',details.history_notes,1000)]
-    ];
+    const school=textField(prior,'Previous school','text',details.previous_school,120);
+    const grade=textField(prior,'Previous grade','text',details.previous_grade,40);
+    const summary=textField(prior,'Previous result summary (optional)','textarea',details.previous_result_summary,400);
+    summary.placeholder='e.g. Grade 7 passed, 78%';
+    const notes=textField(prior,'Admissions history notes (education only)','textarea',details.history_notes,1000);
+    const education=[['previous_school',school],['previous_grade',grade],['previous_result_summary',summary],['history_notes',notes]];
     fields.push(...education);steps[2].fields=education.map(row=>row[1]);
     info(prior,'Record only known education details. Do not add medical, safeguarding or identity documents.');
     if(row)resultHeading=mountResult(prior,row,current,resultCard,resultTitle);

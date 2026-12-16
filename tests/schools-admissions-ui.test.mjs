@@ -88,11 +88,14 @@ get(wizard,'Next').click();assert.ok(get(wizard,'Step 2 of 3: Student and guardi
 get(wizard,'Applicant name').children[0].value='Fiction Student';
 get(wizard,'Next').click();assert.ok(get(wizard,'Step 3 of 3: Previous education and results'));
 assert.ok(get(wizard,'For Grade 8, ask for the Grade 7 result card. Record the student’s actual previous grade if different.'));
-get(wizard,'Previous grade').children[0].value='Grade 7';get(wizard,'Previous academic year').children[0].value='2025/26';
+get(wizard,'Previous grade').children[0].value='Grade 7';
+assert.equal(get(wizard,'Previous academic year'),undefined);
+const summary=get(wizard,'Previous result summary (optional)').children[0];
+assert.equal(summary.required,false);assert.match(summary.placeholder,/Grade 7 passed/);
 const wizardForm=all(dialog).find(n=>n.tag==='form');
 await wizardForm.submit();await wait();
 assert.equal(savedCalls.length,1);assert.equal(savedCalls[0].p_details.intended_class_id,cls);
-assert.equal(savedCalls[0].p_details.previous_grade,'Grade 7');assert.equal(savedCalls[0].p_details.previous_academic_year,'2025/26');
+assert.equal(savedCalls[0].p_details.previous_grade,'Grade 7');assert.equal(Object.hasOwn(savedCalls[0].p_details,'previous_academic_year'),false);assert.equal(savedCalls[0].p_details.previous_result_summary,null);
 assert.deepEqual(fileCalls,[['status',aid]]);
 assert.equal(get(wizard,'Upload private result PDF'),undefined);
 assert.ok(get(wizard,'Private PDF transfer is not enabled. No file was uploaded.'));
