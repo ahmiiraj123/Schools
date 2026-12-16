@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mountMembershipPlans,majorToMinor,periodEnd,assignmentState,overlapsAssignment} from '../school-memberships.mjs';
+import {mountMembershipPlans,mountMembershipGate,majorToMinor,periodEnd,assignmentState,overlapsAssignment} from '../school-memberships.mjs';
 
 class Element {
  constructor(tag,ownerDocument){this.tagName=tag;this.ownerDocument=ownerDocument;this.children=[];this._text='';this.parentNode=null;this.listeners={};this.dataset={};this.className='';this.checked=false;this.disabled=false;this.value='';}
@@ -110,4 +110,39 @@ test('a tier only fills a local draft; store writes exactly the selected feature
  assert.equal(value.p_name,'Growth');assert.equal(value.p_price_minor,2999);
  assert.equal(value.p_plan_id,null);assert.ok(value.p_features.includes('Fees and bank payment slips'));
  assert.ok(!calls.some(([name])=>name==='schools_assign_plan'||name==='schools_set_plan_status'));
+});
+
+test('owner requests a plan without granting access; pending and scheduled cannot submit',async()=>{
+ const doc=new Doc(),root=doc.createElement('div'),requests=[];let refreshes=0;
+ const mount=gate=>mountMembershipGate(root,{gate,request:async id=>requests.push(id),refresh:()=>refreshes++});
+ mount({state:'none',can_request:true,plans:[list[0]]});
+ assert.match(root.textContent,/Choose a membership/);
+ first(root,'select').value='active1';
+ await first(root,'form').dispatch('submit');
+ assert.deepEqual(requests,['active1']);assert.equal(refreshes,1);
+ mount({state:'pending',can_request:false,plans:[list[0]]});
+ assert.match(root.textContent,/Awaiting approval/);assert.equal(first(root,'form'),undefined);
+ mount({state:'scheduled',assignment:{starts_on:'2028-01-01'},can_request:false});
+ assert.match(root.textContent,/Access starts/);assert.equal(first(root,'form'),undefined);
+ mount({state:'none',can_request:false});
+ assert.match(root.textContent,/Ask your school owner/);assert.equal(first(root,'form'),undefined);
+});
+test('super admin upgrade targets existing assignment and approval targets request',async()=>{
+ const doc=new Doc(),root=doc.createElement('div'),calls=[];
+ const ass={...plan('assignment-a','active'),plan_name:'Basic',plan_id:'basic',starts_on:'2022-01-01',ends_on:'2099-12-01'};
+ await mountMembershipPlans(root,{platform:true,schoolId:'school-a',schoolStatus:'active',assignmentOnly:true,approvalWorkflow:true,rpc:async(name,args)=>{
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_list_plan_assignments')return [ass];
+   if(name==='schools_admin_membership_requests')return [{id:'request-a',school_id:'school-a',school_name:'Fixture Academy',plan_id:'active1',plan_name:'Essential',status:'pending'}];
+   if(name==='schools_admin_manage_membership'){calls.push(args);return {};}throw Error('Unexpected RPC');
+ }});
+ assert.doesNotMatch(root.textContent,/Assign a membership/);
+ const upgrade=all(root,e=>e.tagName==='form'&&!!button(e,'Change or upgrade plan'))[0];
+ first(upgrade,'select').value='active1';
+ await upgrade.dispatch('submit');
+ assert.deepEqual(calls[0],{p_school_id:'school-a',p_action:'upgrade',p_plan_id:'active1',p_assignment_id:'assignment-a'});
+ const approval=all(root,e=>e.tagName==='form'&&!!button(e,'Approve request'))[0];
+ await approval.dispatch('submit');
+ assert.equal(calls[1].p_request_id,'request-a');assert.equal(calls[1].p_action,'approve');
+ assert.match(calls[1].p_starts_on,/^\d{4}-\d{2}-\d{2}$/);
 });

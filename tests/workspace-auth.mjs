@@ -12,6 +12,7 @@ const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
 let features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};
+let gateState='active', gateMount;
 let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, otherOpen=true, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
@@ -23,6 +24,7 @@ const fetch=async (url,options)=>{
   if(path.endsWith('/factors')&&options.method==='POST')return jsonResponse(200,{id:'setup',totp:{secret:'TEMP_FIXTURE'}});
   if(path.startsWith('/rest/v1/schools?'))return jsonResponse(200,memberships?[{id:'tenant-a',name:'Authorised school'},{id:'tenant-b',name:'Extra school'}]:[]);
   if(path.includes('school_memberships?'))return jsonResponse(200,memberships?[{school_id:'tenant-a',role,active:true}]:[]);
+  if(path.endsWith('/schools_membership_gate'))return jsonResponse(200,memberships?[{school_id:'tenant-a',school_name:'Authorised school',role,access_allowed:gateState==='active',state:gateState,can_request:gateState==='none'}]:[]);
   if(path.includes('schools_platform_schools'))return isPlatform?jsonResponse(200,[{id:'tenant-a',name:'Platform fixture',slug:'fixture',status:'active'}]):jsonResponse(403,{code:'42501'});
   if(expire)return jsonResponse(401,{code:'mock'});
   if(path.includes('schools_feature_flags'))return jsonResponse(200,features);
@@ -85,9 +87,9 @@ const campusMock=async()=>({mountSchoolCampusServices:async (_el,options)=>{camp
 const calendarMock=async()=>{window.mountSchoolsCalendarProgression=(_el,options)=>{calendarMount=options;return ()=>reportCleanup++}};
 const reportsMock=async()=>{window.mountSchoolsAcademicReports=(_el,options)=>{reportsMount=options;return ()=>reportCleanup++}};
 
-const mountPlanMock=async()=>({mountMembershipPlans:async (el,options)=>{membershipMount=options}});
+const mountPlanMock=async()=>({mountMembershipGate:(_el,options)=>{gateMount=options},mountMembershipPlans:async (el,options)=>{membershipMount=options}});
 const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock',
-  app.replace("import('./school-memberships.mjs?v=console-2')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant,details};'
+  app.replaceAll("import('./school-memberships.mjs?v=membership-approval-1')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant,details};'
 )(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
@@ -96,7 +98,7 @@ assert.equal(ctx.state.schools.length,1);
 assert.equal(ctx.state.school.id,'tenant-a');
 assert.match($('screen').innerHTML,/Fictional student/);
 assert(requests.filter(r=>r.path.includes('school_students')).every(r=>r.path.includes('school_id=eq.tenant-a')));
-assert(requests.some(r=>r.path.includes('/rest/v1/schools?')&&r.headers.Authorization==='Bearer aal1'));
+assert(requests.some(r=>r.path.endsWith('/schools_membership_gate')&&r.headers.Authorization==='Bearer aal1'));
 assert.equal($('password').value,'');
 const form=el();form.dataset={form:'attendance'};form.data={id:'student',status:'present'};
 await ctx.submitRecord(form);
@@ -246,3 +248,13 @@ assert.equal($('setup-secret').textContent,'TEMP_FIXTURE');
 $('mfa-setup').close();assert.equal($('setup-secret').textContent,'');
 expire=true;await ctx.openPage('Students');assert.equal($('screen').hidden,true);assert.equal(ctx.state.token,'');
 console.log('Schools workspace auth, MFA, tenant, policy-facing action and expiry fixture checks passed.');
+
+ctx.resetSession();role='owner';memberships=true;isPlatform=false;gateState='none';
+const beforeGate=requests.length;
+await signin();assert.equal(ctx.state.screen,'Membership access');assert.equal(gateMount.gate.can_request,true);
+assert.doesNotMatch($('nav').innerHTML,/Attendance|Admissions/);
+await ctx.openPage('Attendance');
+assert.equal(requests.slice(beforeGate).some(r=>r.path.includes('school_students')||r.path.includes('schools_feature_flags')),false);
+gateState='pending';await ctx.openPage('Membership access');assert.equal(gateMount.gate.state,'pending');
+gateState='active';await ctx.openPage('Membership access');assert.equal(ctx.state.screen,'Overview');
+assert.match($('nav').innerHTML,/Attendance/);
