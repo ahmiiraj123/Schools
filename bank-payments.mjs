@@ -52,19 +52,23 @@ export function makeSlipPdf(raw,invoiceId,now=new Date()){
  tx('OUTSTANDING AMOUNT',62,651,10,true);
  tx(data.amount+' GBP',62,623,20,true);
  tx('UNPAID   /   NOT A RECEIPT',290,631,12,true,'0.38 0.21 0.08');
+ const fields=[
+  ['INVOICE',data.invoiceReference?data.label+' / '+data.invoiceReference:data.label,63],
+  ['PAYMENT REFERENCE',data.reference,42],
+  ['ACCOUNT NAME',data.recipient,55],
+  ['SORT CODE / ACCOUNT NUMBER',data.sort+'    /    '+data.account,63],
+  ['DUE DATE',data.due,63]
+ ];
+ if(data.instructions)fields.push(['SCHOOL INSTRUCTIONS',data.instructions,74]);
+ const annotated=fields.map(([name,value,width])=>[name,lines(value,width)]);
+ const lineCount=annotated.reduce((sum,[,rows])=>sum+rows.length,0);
+ const step=lineCount>17?13:16,gap=lineCount>17?10:15;
  let y=579;
- function field(name,value,width=63){
-  tx(name,48,y,9,true,'0.08 0.28 0.32');
-  y-=18;
-  for(const line of lines(value,width)){tx(line,48,y,13,name==='PAYMENT REFERENCE');y-=16}
-  y-=15;
+ for(const [name,rows] of annotated){
+  tx(name,48,y,9,true,'0.08 0.28 0.32');y-=18;
+  for(const row of rows){tx(row,48,y,step===13?11:13,name==='PAYMENT REFERENCE');y-=step}
+  y-=gap;
  }
- field('INVOICE',data.invoiceReference?data.label+' / '+data.invoiceReference:data.label);
- field('PAYMENT REFERENCE',data.reference,42);
- field('ACCOUNT NAME',data.recipient,55);
- field('SORT CODE / ACCOUNT NUMBER',data.sort+'    /    '+data.account);
- field('DUE DATE',data.due);
- if(data.instructions)field('SCHOOL INSTRUCTIONS',data.instructions,74);
  rect(48,109,499,1,'0.78 0.84 0.86');
  tx('Use the exact reference in your own bank app or at your bank.',48,88,10,true);
  tx('This slip does not transfer funds or confirm payment. Check the live invoice',48,71,10);
