@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStaffInviteHandler,SCHOOLS_ORIGIN} from './handler.mjs';
+import {createStaffInviteHandler,SCHOOLS_ORIGIN,inviteRpcDependencies} from './handler.mjs';
 const school='10000000-0000-0000-0000-000000000001', actor='20000000-0000-0000-0000-000000000001';
 const id='30000000-0000-0000-0000-000000000001', bearer='x'.repeat(50),token='a'.repeat(64);
 const defaults={school_id:school,email:'New.Staff@example.invalid',role:'teacher'};
@@ -41,4 +41,19 @@ test('filters privilege elevation before any auth/DB access and revokes on rejec
  const bad=createStaffInviteHandler({...mock,sendApprovedInvite:async()=>false,
   revokeInvite:async (jwt,tenant,row)=>{assert.deepEqual([jwt,tenant,row],[bearer,school,id]);revoked=true;return true;}});
  assert.equal((await bad(req())).status,502);assert.equal(revoked,true);
+});
+
+test('RPC adapter uses owner bearer for attestation and backend client for sealed token',async()=>{
+ const calls=[];
+ const dependencies=inviteRpcDependencies({
+   userRpc:async (...args)=>{calls.push(['owner',...args]);return {data:actor};},
+   serviceRpc:async (...args)=>{calls.push(['backend',...args]);return {data:{invite_id:id,token,expires_at:'2030-01-01T00:00:00Z'}};},
+ });
+ const handle=createStaffInviteHandler({enabled:true,authBootstrapReady:true,
+  ...dependencies,sendApprovedInvite:async()=>true});
+ assert.equal((await handle(req())).status,201);
+ assert.deepEqual(calls,[
+   ['owner',bearer,'schools_assert_staff_inviter',{p_school_id:school}],
+   ['backend','schools_prepare_staff_invite',{p_actor:actor,p_school_id:school,p_email:'new.staff@example.invalid',p_role:'teacher'}],
+ ]);
 });
