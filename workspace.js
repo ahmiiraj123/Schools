@@ -1231,6 +1231,7 @@ async function classDirectoryPage(run,notice,classId,offset){
   '<div><dt>Branch</dt><dd>'+text(lookup(branches,row.branch_id))+'</dd></div>'+
   '<div><dt>Academic year</dt><dd>'+text(row.academic_year||'—')+'</dd></div></dl>'+
   (acts?'<div class="class-actions">'+acts+'</div>':'')+'</section>'+
+  (role('owner','administrator')?'<section id="class-monthly-fee" class="card class-fee-card"><p role="status">Loading class fee…</p></section>':'')+
   '<dialog id="class-edit" aria-label="Edit class"></dialog><dialog id="class-subject-editor" class="class-subject-assign-dialog" aria-labelledby="class-subject-assign-title"></dialog>'+
   '<dialog id="record-links" class="class-subject-link-dialog" aria-labelledby="class-subject-link-title"></dialog><section id="class-add-student" class="card class-work-pane" hidden></section>'+
   '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
@@ -1764,7 +1765,7 @@ async function setupMonthlyFeeReport(run,students){
  const key=[school,branch,state.account?.id].join('/');
  if(!monthlyFeeFilters.has(key))monthlyFeeFilters.set(key,{});
  try{
-  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=1'),schoolFinanceContext(school)]);
+  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=simple-class-fee-1'),schoolFinanceContext(school)]);
   if(!active())return;
   const call=(name,body)=>{if(!active())throw new ApiError(403);return rpc(name,{p_school_id:school,...body});};
   await ui.mountMonthlyFeeReport(panel,{active,staff,students,...ctx,remember:monthlyFeeFilters.get(key),
@@ -1781,12 +1782,12 @@ async function setupMonthlyFeeReport(run,students){
 async function setupClassMonthlyFee(school,classId,active){
  const panel=$('class-monthly-fee');if(!panel)return;
  try{
-  const ui=await import('./school-monthly-fees.mjs?v=1');if(!active())return;
+  const ui=await import('./school-monthly-fees.mjs?v=simple-class-fee-1');if(!active())return;
   await ui.mountClassMonthlyFee(panel,{active,
    errorText:e=>e.code==='22023'&&e.serverMessage?e.serverMessage:nameError(e),
    load:async()=>{const [ctx,rates]=await Promise.all([schoolFinanceContext(school),records('school_class_monthly_fees','starts_month,amount_minor,currency',{school,allBranches:true,filters:{class_id:classId},limit:30,order:'starts_month.desc'})]);return {...ctx,rates};},
-   save:(month,minor)=>{if(!active()||!role('owner','administrator'))throw new ApiError(403);
-     return rpc('schools_set_monthly_class_fee',{p_school_id:school,p_class_id:classId,p_month:month,p_amount_minor:minor});}
+   save:minor=>{if(!active()||!role('owner','administrator'))throw new ApiError(403);
+     return rpc('schools_save_class_monthly_fee',{p_school_id:school,p_class_id:classId,p_amount_minor:minor});}
   });
  }catch(e){if(active())panel.textContent=nameError(e);}
 }
