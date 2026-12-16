@@ -156,6 +156,10 @@ const fetch=async (url,options)=>{
     if(subject.p_action==='delete')return jsonResponse(400,{code:'P0013'});
     return jsonResponse(200,true);
   }
+  if(path.endsWith('/schools_class_timetable_periods')){
+   if(JSON.parse(options.body).p_class_id!==countedClass)return jsonResponse(200,[]);
+   return jsonResponse(200,['Lab 2','Room 4','Lab 2'].map((room,i)=>({id:'fixture-period-'+i,subject_id:'00000000-0000-4000-8000-000000000099',room,begins_at:'2099-02-01T10:00:00Z',ends_at:'2099-02-01T11:00:00Z',school_subjects:{name:'Mathematics'}})));
+  }
   if(path.startsWith('/rest/v1/school_class_subjects?')){
    const rows=[{subject_id:'00000000-0000-4000-8000-000000000099',school_subjects:{name:'Mathematics'}},{subject_id:'00000000-0000-4000-8000-000000000098',school_subjects:{name:'Science'}}];
    const filter=new URLSearchParams(path.split('?')[1]).get('subject_id');
@@ -687,6 +691,11 @@ await new Promise(resolve=>setImmediate(resolve));
 assert.equal(ctx.state.classDetail,countedClass);
 assert.match($('screen').innerHTML,/<strong>125<\/strong><span>Total students<\/span>/);
 const classMath='00000000-0000-4000-8000-000000000099',classScience='00000000-0000-4000-8000-000000000098';
+assert.match($('screen').innerHTML,/<strong>Mathematics<\/strong><small>Alex Teacher<\/small><small>Rooms: Lab 2, Room 4<\/small>/);
+assert.match($('screen').innerHTML,/<strong>Science<\/strong><small>Not assigned<\/small><small>No timetable room yet<\/small>/);
+assert.doesNotMatch($('screen').innerHTML,/<dt>Room<\/dt>|B-12/);
+assert.ok(requests.some(r=>r.path.endsWith('schools_class_timetable_periods')&&JSON.parse(r.body).p_class_id===countedClass));
+
 assert.match($('screen').innerHTML,/data-class-subject-link="[^"]+" aria-haspopup="dialog"><strong>Mathematics<\/strong><small>Alex Teacher<\/small>/);
 assert.match($('screen').innerHTML,/<strong>Science<\/strong><small>Not assigned<\/small>/);
 assert.doesNotMatch($('screen').innerHTML,/Teacher links|alex@example\.test/);
@@ -727,6 +736,7 @@ assert.equal($('class-edit').open,true);
 assert.match($('class-edit').innerHTML,/Edit class/);
 assert.match($('class-edit').innerHTML,/Grade 8 A/);
 assert.match($('class-edit').innerHTML,/Save class/);
+assert.doesNotMatch($('class-edit').innerHTML,/name="room"|Room number/);
 document.events.click({target:{closest:selector=>selector==='button'?{dataset:{},hasAttribute:n=>n==='data-close-edit-class'}:null}});
 assert.equal($('class-edit').open,false);
 document.events.click({target:{closest:selector=>selector==='button'?{dataset:{},hasAttribute:n=>n==='data-class-attendance'}:null}});
@@ -739,12 +749,12 @@ await new Promise(resolve=>setImmediate(resolve));
 assert.equal(ctx.state.screen,'Classes');assert.equal(ctx.state.classDetail,countedClass);
 classCountMode=false;await ctx.openPage('Classes');
 assert.match($('screen').innerHTML,/Academic year: 2026–27/);
-assert.match($('screen').innerHTML,/name="room"/);
+assert.doesNotMatch($('screen').innerHTML,/name="room"/);
 assert.doesNotMatch($('screen').innerHTML,/name="year"/);
 const classEdit=el();classEdit.dataset={form:'class'};classEdit.data={id:'one',branch:'first',name:'Year 8',room:'B-12',year:'must-not-send'};
 await ctx.submitRecord(classEdit);
-assert.deepEqual(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_save_class_room')).body),{
-  p_school_id:'tenant-a',p_branch_id:'first',p_name:'Year 8',p_room_number:'B-12',p_class_id:'one'
+assert.deepEqual(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_save_class_details')).body),{
+  p_school_id:'tenant-a',p_branch_id:'first',p_name:'Year 8',p_class_id:'one'
 });
 await ctx.openPage('Timetable');
 assert.match($('screen').innerHTML,/data-open-schedule-lesson/);
@@ -780,7 +790,7 @@ assert.match($('screen').innerHTML,/Only classes linked to your account are show
 assert.match($('screen').innerHTML,/Linked Grade 8A/);
 assert.doesNotMatch($('screen').innerHTML,/data-class-add/);
 await ctx.openPage('Classes','',null,countedClass);
-assert.match($('screen').innerHTML,/My subjects[^]*?<li><strong>Mathematics<\/strong><\/li>[^]*?Other subjects[^]*?<li><strong>Science<\/strong><\/li>/);
+assert.match($('screen').innerHTML,/My subjects[^]*?<li><strong>Mathematics<\/strong><small>Rooms: Lab 2, Room 4<\/small><\/li>[^]*?Other subjects[^]*?<li><strong>Science<\/strong><small>No timetable room yet<\/small><\/li>/);
 assert.doesNotMatch($('screen').innerHTML,/data-class-subject-link=/);
 
 await ctx.openPage('Classes','',null,'00000000-0000-4000-8000-000000000777');
