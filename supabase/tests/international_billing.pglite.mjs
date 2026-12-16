@@ -29,4 +29,7 @@ await db.exec(readFileSync(new URL('simple_class_fee.sql',import.meta.url),'utf8
 await db.exec(src('20261217009500_schools_international_billing.sql'));
 await db.exec(readFileSync(new URL('international_billing.sql',import.meta.url),'utf8'));
 console.log('PASS: local invoices; legacy GBP fallback; PKR and USD bank instructions; historical precision; FX guard; owner MFA; student isolation.');
+await db.exec(src('20261217010000_schools_preview_bank_statement.sql'));
+await db.exec(readFileSync(new URL('preview_bank_statement.sql',import.meta.url),'utf8'));
+console.log('PASS: verified-owner-only statement preview, tenant isolation and no payment writes.');
 await db.close();

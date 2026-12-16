@@ -1,3 +1,4 @@
+import {mountBankConnection} from './school-bank-match.mjs?v=1';
 import {billingCurrencies,bankPreset,formatBillingMoney} from './school-billing-money.mjs?v=1';
 const el=(root,tag,text='')=>{const n=root.ownerDocument.createElement(tag);n.textContent=text;root.append(n);return n;};
 const option=(parent,value,label)=>{const n=el(parent,'option',label);n.value=value;return n;};
@@ -41,6 +42,7 @@ export async function mountBillingSettings(panel,{call,current}){
  if(!cfg.bank_verified){
   el(holder,'p','Verify your owner login with your authenticator to view or change bank details.');
  } else {
+  mountBankConnection(el(panel,'section'),{call,current:show});
   const bankCurrency=choices(holder,'Bank account currency','currency',currencies,cfg.currency);
   const bankBox=el(holder,'div');
   banking=async()=>{
