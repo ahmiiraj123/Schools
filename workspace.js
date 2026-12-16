@@ -13,6 +13,7 @@ function releaseReports(){if(typeof reportCleanup==='function')reportCleanup();r
 const screen=$('screen');
 function clear(el){el.replaceChildren();el.hidden=true;}
 function authMessage(text){$('auth-message').textContent=text}
+function finishOpening(signedIn){const opening=$('session-opening');if(opening)opening.hidden=true;$('gate').hidden=signedIn;}
 function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="note warn" role="alert">'+escapeText(text)+'</div><button class="quiet" type="button" data-refresh>Try again</button>'}
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
@@ -20,7 +21,7 @@ function resetSession(reason=''){
  tabSession.clear();
  releaseReports();requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
- $('login').reset();$('password').value='';$('gate').hidden=false;clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
+ $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
 class ApiError extends Error{constructor(status,code){super('Request failed');this.status=status;this.code=code}}
 async function api(route,{method='GET',body,token=state.token}={}){
@@ -104,7 +105,7 @@ async function startSession(session,attempt){
  tabSession.save(session);
  const allowed=new Set(state.members.map(m=>m.school_id));
  state.schools=state.schools.filter(x=>allowed.has(x.id));
- $('gate').hidden=true;screen.hidden=false;$('signout').hidden=false;
+ finishOpening(true);screen.hidden=false;$('signout').hidden=false;
  $('sidebar').hidden=false;$('open-nav').hidden=false;
  $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
  $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;
@@ -584,15 +585,20 @@ screen.addEventListener('submit',e=>{
  return}
  const formEl=e.target.closest('form[data-form]');if(formEl){e.preventDefault();void submitRecord(formEl)}
 });
-if(!host){$('login').querySelector('button[type=submit]').disabled=true;authMessage('The secure workspace is not configured. You can still use the fictional design preview.')}
-else{
- const restored=tabSession.restore();
- if(restored){
-  const attempt=++requestEpoch,submit=$('login').querySelector('button[type=submit]');
-  state.pending=true;submit.disabled=true;authMessage('Checking your existing session…');
-  void startSession(restored,attempt).finally(()=>{submit.disabled=false;if(attempt===requestEpoch)state.pending=false});
+function openWorkspace(){
+ const submit=$('login').querySelector('button[type=submit]');
+ if(!host){
+  submit.disabled=true;
+  authMessage('The secure workspace is not configured. You can still use the fictional design preview.');
+  finishOpening(false);return;
  }
+ const restored=tabSession.restore();
+ if(!restored){finishOpening(false);return;}
+ const attempt=++requestEpoch;
+ state.pending=true;submit.disabled=true;
+ void startSession(restored,attempt).finally(()=>{submit.disabled=false;if(attempt===requestEpoch)state.pending=false});
 }
+openWorkspace();
 
 async function recordLinks(kind,id){
  const ver=controller(),panel=$('record-links');
