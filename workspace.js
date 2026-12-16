@@ -598,7 +598,7 @@ function switchTenant(id){
 }
 const external={
  'Timetable':{table:'school_lessons',columns:'id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room',order:'begins_at.asc'},
- 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published',order:'due_at.asc.nullslast'},
+ 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published,scheduled_for',order:'due_at.asc.nullslast'},
  'Exams':{table:'school_exams',columns:'id,class_id,subject_id,name,scheduled_at,published',order:'scheduled_at.asc'},
  'Fees & finance':{table:'school_fee_balances',columns:'*',order:'due_date.asc.nullslast'},
  'Communications':{table:'school_announcements',columns:'*'},
@@ -960,11 +960,12 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
- const needsSubject=scheduling||['Learning','Exams'].includes(name);
+ const teacherLearning=name==='Learning'&&teacherWorkspace();
+ const needsSubject=scheduling||name==='Learning'||name==='Exams';
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
  const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=school-picker-1')).schoolFeatureChecklist({}):'';
  if(!still(run))return;
- const [branches,classes,students,subjects,list,extra,teachers,classYear]=await Promise.all([
+ const [branches,classes,students,subjects,list,extra,teachers,classYear,assignmentChoices]=await Promise.all([
  base?q('school_branches',200):[],name==='Subjects'?records('school_classes',core.school_classes,{limit:250,order:'name.asc,academic_year.desc,id.asc'}):base?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],
  needsSubject?records('school_subjects','id,name',{limit:200,order:'name.asc'}):[],
  name==='Platform schools'?api('/rest/v1/rpc/schools_platform_schools?p_limit=51&p_offset='+offset):
@@ -976,12 +977,13 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  name==='Timetable'?[]:external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order}):[],
  name==='Attendance'?q('school_attendance',2000,0,{day:state.date}):name==='Communications'?records('school_announcement_receipts','announcement_id',{limit:500}):[],
  scheduling?rpc('schools_timetable_teachers',{p_school_id:state.school.id}).catch(()=>null):[],
- null
+ null,teacherLearning?rpc('schools_assignment_choices',{p_school_id:state.school.id,p_branch_id:state.branch?.id??null}).catch(()=>null):null
  ]);
  if(!still(run))return;
- state.cache={branches,classes,students,subjects,list,extra,schoolSetup,teachers,classYear};
+ state.cache={branches,classes,students,subjects,list,extra,schoolSetup,teachers,classYear,assignmentChoices};
  screen.innerHTML=title(name,name==='Students'&&teacherWorkspace()?'Students from your linked classes.':intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(['Overview','Timetable'].includes(name)?'':showPagePager(list.length,offset))+(name==='Students'&&uuid(admissionStudent)?'<button class="quiet" type="button" data-refresh>Show all students</button>':refreshButtons())+'</div>';
  if(name==='Timetable'){if(scheduling)setupLessonRoom();else await setupPublishedSchedule(run,'school-timetable');}
+ if(teacherLearning)setupTeacherAssignmentForm(run,assignmentChoices);
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
  if(name==='Staff access'&&role('owner')){
   const token=state.token, id=state.school?.id, panel=$('staff-invite');
@@ -1239,8 +1241,21 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
   }
   return timetableToolbar('published')+(teacherWorkspace()?'<section id="timetable-today" class="card"></section>':'')+'<div id="published-timetable"></div>';
  }
- case 'Learning':return (editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'')+
- (rows.length?table(['Assignment','Class','Due','Status','Responses'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft'),'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>'+(editable&&!r.published?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'')])):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
+ case 'Learning':{
+ const teacher=teacherWorkspace(), choices=state.cache.assignmentChoices;
+ const linked=Array.isArray(choices)?choices:[];
+ const assignmentForm=teacher?teacherAssignmentForm(choices,classes,branches):editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
+ return assignmentForm+(rows.length?table(['Assignment','Class','Subject','Due','Status','Responses'],rows.map(r=>{
+ const scheduled=!r.published&&r.scheduled_for;
+ const className=lookup(classes,r.class_id,teacher?linked.find(x=>x.class_id===r.class_id)?.class_name??'—':'—');
+ const subjectName=lookup(subjects,r.subject_id,teacher?linked.find(x=>x.class_id===r.class_id&&x.subject_id===r.subject_id)?.subject_name??'—':'—');
+ const label=scheduled?status('scheduled')+'<br><span class="muted">'+text(displayDate(r.scheduled_for))+'</span>':status(r.published?'published':'draft');
+ const responses=scheduled?'—':'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>';
+ const publish=editable&&!r.published&&!scheduled?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'';
+ return [text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(className),text(subjectName),text(displayDate(r.due_at)),label,responses+publish];
+ })):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
+ }
+
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
  case 'Fees & finance':return (editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
@@ -1279,6 +1294,39 @@ function lessonDate(value,zone){
 function displayDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(+d)?'—':d.toLocaleString()}
 function money(n,c){try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).format(Number(n)/100)}catch{return '—'}}
 
+function teacherAssignmentForm(choices,classes,branches){
+ if(!Array.isArray(choices))return empty('Your teaching assignments could not load. Refresh this page to try again.');
+ const unique=new Map(choices.filter(x=>uuid(x.class_id)&&uuid(x.subject_id)).map(x=>[x.class_id,x.class_name]));
+ if(!unique.size)return empty('No linked classes and subjects are available in this view.');
+ const options=[...unique].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),undefined,{numeric:true})).map(([id,name])=>{
+  const cls=classes.find(c=>c.id===id);
+  const branch=cls?lookup(branches,cls.branch_id,''):null;
+  return option(id,[name,branch].filter(Boolean).join(' · '));
+ }).join('');
+ return form('teacherAssignment','Add assignment',select('Class', 'class',option('','Choose a linked class')+options)+
+ select('Subject','subject',option('','Choose a class first'))+field('Title','text','title','required maxlength="120"')+
+ field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due')+
+ select('Posting','mode',option('now','Post now')+option('schedule','Schedule'))+
+ '<div data-assignment-schedule hidden>'+field('Post at (your local date and time)','datetime-local','schedule_at','disabled')+'</div>', 'Post assignment');
+}
+function setupTeacherAssignmentForm(run,choices){
+ const form=screen.querySelector('form[data-form="teacherAssignment"]');
+ if(!form||!Array.isArray(choices)||!choices.length)return;
+ const cls=form.querySelector('[name=class]'),subject=form.querySelector('[name=subject]'),mode=form.querySelector('[name=mode]'),schedule=form.querySelector('[name=schedule_at]'),wrapper=form.querySelector('[data-assignment-schedule]'),submit=form.querySelector('button[type=submit]');
+ const updateSubjects=()=>{
+  if(!still(run))return;
+  const subjects=new Map(choices.filter(x=>x.class_id===cls.value&&uuid(x.subject_id)).map(x=>[x.subject_id,x.subject_name]));
+  subject.innerHTML=option('',subjects.size?'Choose a linked subject':'Choose a class first')+[...subjects].sort((a,b)=>String(a[1]).localeCompare(String(b[1]))).map(([id,label])=>option(id,label)).join('');
+  subject.value='';subject.disabled=!subjects.size;
+ };
+ const updateMode=()=>{
+  if(!still(run))return;
+  const scheduling=mode.value==='schedule';wrapper.hidden=!scheduling;schedule.disabled=!scheduling;schedule.required=scheduling;
+  submit.textContent=scheduling?'Schedule assignment':'Post assignment';
+ };
+ cls.addEventListener('change',updateSubjects);mode.addEventListener('change',updateMode);
+ updateSubjects();updateMode();
+}
 function datetime(value){if(!value)return null;const date=new Date(value);if(Number.isNaN(+date))throw new ApiError(400);return date.toISOString()}
 function payload(table,data,method='POST',filters={}){
  const q=new URLSearchParams();for(const [k,v] of Object.entries(filters))q.set(k,'eq.'+v);
@@ -1295,7 +1343,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,teacherAssignment:()=>teacherWorkspace()&&teacherPanelAllowed('Learning'),exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -1367,7 +1415,17 @@ async function submitRecord(formEl){
   return;}
  case 'lesson':if(state.screen!=='Timetable'||state.timetableView!=='schedule'||!state.cache.lessonChoices?.some(row=>row.class_id===a.class&&row.subject_id===a.subject&&row.teacher_user_id===a.teacher)||!state.cache.classes.some(row=>row.id===a.class)||!state.cache.subjects.some(row=>row.id===a.subject)||!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
  await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:datetime(a.start),ends_at:datetime(a.end),room:a.room.trim().toLowerCase()});break;
- case 'assignment':if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
+ case 'teacherAssignment':{
+ if(state.screen!=='Learning'||!uuid(a.class)||!uuid(a.subject)||!Array.isArray(state.cache.assignmentChoices)||!state.cache.assignmentChoices.some(x=>x.class_id===a.class&&x.subject_id===a.subject)||!['now','schedule'].includes(a.mode))throw new ApiError(400);
+ const title=String(a.title??'').trim(),instructions=String(a.instructions??'').trim(),due=datetime(a.due),schedule=a.mode==='schedule'?datetime(a.schedule_at):null, now=Date.now();
+ if(!title||title.length>120||instructions.length>500)throw new ApiError(400);
+ if(a.mode==='schedule'&&(!schedule||Date.parse(schedule)<=now)){statusText(feedback,'Choose a future date and time to schedule the assignment.');return;}
+ if(!due||Date.parse(due)<=(schedule?Date.parse(schedule):now)){statusText(feedback,'Choose a due date and time after the assignment will be posted.');return;}
+ const result=await rpc('schools_post_assignment',{...schoolKey,p_class_id:a.class,p_subject_id:a.subject,p_title:title,p_instructions:instructions,p_due_at:due,p_schedule_at:schedule});
+ if(!uuid(result?.id)||result.published!==(schedule===null)||Boolean(result.scheduled_for)!==Boolean(schedule))throw new ApiError(502);
+ if(still(ver))await openPage('Learning',schedule?'Assignment scheduled.':'Assignment posted.');
+ return;}
+ case 'assignment':if(teacherWorkspace())throw new ApiError(403);if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
  case 'documentRegister':await rpc('schools_register_document',{...schoolKey,p_title:a.title.trim(),p_kind:a.kind,p_extension:a.extension});break;
  case 'documentArchive':if(!state.cache.docs?.some(r=>r.id===a.id&&r.state!=='archived'))throw new ApiError(409);
  await rpc('schools_archive_document',{...schoolKey,p_document_id:a.id});break;
@@ -1375,7 +1433,7 @@ async function submitRecord(formEl){
  case 'saveBranch':await rpc('schools_save_branch',{...schoolKey,p_name:a.name.trim(),p_branch_id:a.id||null});break;
  case 'saveYear':await rpc('schools_save_academic_year',{...schoolKey,p_name:a.name.trim(),p_starts_on:a.start,p_ends_on:a.end,p_year_id:a.id||null});break;
  case 'saveTerm':await rpc('schools_save_term',{...schoolKey,p_year_id:a.year,p_name:a.name.trim(),p_starts_on:a.start,p_ends_on:a.end,p_term_id:a.id||null});break;
- case 'publishAssignment':{const draft=state.cache.list.find(r=>r.id===a.assignment);if(!draft||draft.published||!a.due||Date.parse(a.due)<=Date.now())throw new ApiError(400);await payload('school_assignments',{due_at:datetime(a.due),published:true},'PATCH',{...scope,id:a.assignment});break;}
+ case 'publishAssignment':{const draft=state.cache.list.find(r=>r.id===a.assignment);if(!draft||draft.published||draft.scheduled_for||!a.due||Date.parse(a.due)<=Date.now())throw new ApiError(400);await payload('school_assignments',{due_at:datetime(a.due),published:true},'PATCH',{...scope,id:a.assignment});break;}
  case 'homeworkResponse':case 'homeworkFeedback':{
  const candidate=state.cache.list.find(r=>r.id===a.assignment);
  const isResponse=key==='homeworkResponse', message=String(a.answer??'').trim();
