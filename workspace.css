@@ -243,3 +243,8 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .teacher-panel-access-dialog input[type=checkbox]{width:1.1rem;height:1.1rem;min-height:0;margin:0 .2rem 0 0;accent-color:var(--blue)}
 .teacher-class-subject-group+.teacher-class-subject-group{margin-top:1rem}
 .teacher-class-subject-group h3{margin:0 0 .35rem}
+
+.attendance-history-form{align-items:flex-end;gap:.5rem .75rem}
+.attendance-history-form label{margin:0 0 .15rem}
+.attendance-history-form [role=status]{width:100%;min-height:0;margin:0}
+.attendance-history-form [role=status]:empty{display:none}
