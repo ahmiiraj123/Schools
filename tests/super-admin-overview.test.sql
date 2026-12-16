@@ -4,6 +4,7 @@ create role authenticated;
 create role service_role;
 create schema auth;
 create schema schools_private;
+grant usage on schema schools_private to authenticated;
 create function auth.uid() returns uuid language sql stable
 as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 create function auth.jwt() returns jsonb language sql stable
@@ -51,6 +52,14 @@ update schools_private.audit_log set action='platform.membership.parent.activate
 \ir ../supabase/migrations/20261216004000_super_admin_overview.sql
 
 begin;
+do $begin
+ if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.proname in ('schools_super_admin_overview','schools_super_admin_activity') and not p.prosecdef)
+ is distinct from 2 then raise exception 'Public wrapper not SECURITY INVOKER'; end if;
+ if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='schools_private' and p.proname in ('super_admin_overview','super_admin_activity') and p.prosecdef)
+ is distinct from 2 then raise exception 'Private implementation not SECURITY DEFINER'; end if;
+end $;
 set local role anon;
 do $$begin
  begin perform public.schools_super_admin_overview();
@@ -66,6 +75,10 @@ begin
  perform set_config('request.jwt.claim.aal','aal2',true);
  begin perform public.schools_super_admin_overview();
  raise exception 'Ordinary school owner can cross tenants'; exception when insufficient_privilege then null; end;
+ begin perform schools_private.super_admin_overview();
+ raise exception 'Private direct invocation bypassed the platform role'; exception when insufficient_privilege then null; end;
+ begin perform schools_private.super_admin_activity(selected,1,0);
+ raise exception 'Private direct invocation bypassed the activity role'; exception when insufficient_privilege then null; end;
  begin perform public.schools_super_admin_activity(selected);
  raise exception 'Ordinary school owner can read activity'; exception when insufficient_privilege then null; end;
  perform set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
