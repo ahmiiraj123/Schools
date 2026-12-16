@@ -487,11 +487,11 @@ const read={
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Academic settings':()=>true,'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','Leave','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','Leave','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
 function renderNav(){
@@ -791,7 +791,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }
  return;
  }
- if(['Inventory','Visitors','Payroll','Academic reports','Family services','Calendar & progression','Canteen','Hostel','Nurse follow-ups'].includes(name)){
+ if(['Inventory','Visitors','Payroll','Family services','Calendar & progression','Canteen','Hostel','Nurse follow-ups'].includes(name)){
  const token=state.token, schoolId=state.school?.id;
  const ownRoles=state.members.filter(m=>m.school_id===schoolId).map(m=>m.role);
  const getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
@@ -820,9 +820,6 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }else if(name==='Payroll'){
   const mod=await import('./school-payroll.mjs');if(!still(run))return;
   await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:ownRoles.some(r=>['owner','administrator','accountant','hr_manager'].includes(r)),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
- }else if(name==='Academic reports'){
-  await import('./academic-reports.js');if(!still(run))return;
-  reportCleanup=window.mountSchoolsAcademicReports(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else await mountFamily(pane,{api:routeApi,rpc:routeRpc,schoolId,roles:ownRoles,userId:state.account?.id});
  return;
  }
@@ -834,7 +831,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Student requests'){
   const school=state.school.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&manageStudentProfiles();
-  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=2'),import('./school-student-login-requests.mjs?v=1')]);
+  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=student-records-1'),import('./school-student-login-requests.mjs?v=1')]);
   if(!current())return;
   const call=(method,values)=>{if(!current())throw new ApiError(403);return rpc(method,{...values,p_school_id:school,p_branch_id:branch});};
   screen.innerHTML=title(name,'Review profile changes and access requests in one place.')+
@@ -852,14 +849,14 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }
  if(['Student details','My profile'].includes(name)){
   const school=state.school.id,selected=name==='Student details'?state.studentDetail:null;
-  const {mountStudentProfile}=await import('./school-student-profile.mjs?v=2');
+  const {mountStudentProfile}=await import('./school-student-profile.mjs?v=student-records-1');
   if(!still(run))return;
   const current=()=>still(run)&&state.school?.id===school&&state.screen===name&&(name==='My profile'?role('student'):manageStudentProfiles())&&(!selected||state.studentDetail===selected);
   const call=(method,params={})=>{if(!current())throw new ApiError(403);return rpc(method,{p_school_id:school,...params});};
   screen.innerHTML=title(name,name==='My profile'?'View your official details and ask the school to approve corrections.':name==='Student details'?'View and update approved details. Enrolment identifiers remain read-only.':'Review changes requested by students in this school.')+
    (name==='Student details'?'<div class="row tenant-actions"><button type="button" class="quiet" data-target="Students">Back to students</button></div>':'')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
-  const pane=document.createElement('section');pane.className='card student-profile';screen.append(pane);
+  const pane=document.createElement('section');pane.className='student-profile';screen.append(pane);
   await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',
    sendGuardian:name==='Student details'&&role('owner')&&cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin
     ?payload=>{if(!current()||payload.student_id!==selected||!role('owner'))throw new ApiError(403,'not_authorized');
@@ -961,7 +958,6 @@ const intros={
  'Calendar & progression':'View school events and, with permission, record progression and alumni status.',
  'Staff time':'Record your work start and finish. Uses the server clock; does not request location or calculate payroll.',
  'Timetable draft':'Generate possible lessons, review the proposed slots, then save an approved batch. Enter the planning window in school time. Review shows the corresponding UTC times.',
- 'Academic reports':'Prepare school report cards and certificates, or view documents shared with you.',
  'Inventory':'School stock and stock adjustments.',
  'Visitors':'Manage your school visitor register.',
  'Payroll':'Prepare payroll records or view your own approved payslips. No money is transferred.',
@@ -1021,7 +1017,7 @@ async function classDirectoryPage(run,notice,classId,offset){
  const zone=settings===null?null:periodZone(settings[0]?.timezone??'UTC'), teacherNames=canManage?new Map(teachers.map((r,i)=>[r.user_id,teacherLabel(r,i)])):null;
  const classSubjects=Array.isArray(subjects)?subjects.map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>r.name):[];
  state.cache.classSubjects={rows:classSubjects,edges:subjectEdges,teachers};
- const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'" aria-haspopup="dialog">Assign subjects</button>':'')+
+ const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'" aria-haspopup="dialog">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'" aria-haspopup="dialog">Assign subjects</button>':'')+
   (canManage?'<button type="button" class="quiet" data-class-attendance>View attendance</button> ':'')+
   (canEnrol?'<button type="button" class="action" data-class-add-student>Add student</button> <button type="button" class="quiet" data-promote-batch>Promote batch</button>':'');
  const total=counts.get(classId);
@@ -1042,7 +1038,7 @@ async function classDirectoryPage(run,notice,classId,offset){
   '<div><dt>Branch</dt><dd>'+text(lookup(branches,row.branch_id))+'</dd></div><div><dt>Room</dt><dd>'+text(row.room_number||'—')+'</dd></div>'+
   '<div><dt>Academic year</dt><dd>'+text(row.academic_year||'—')+'</dd></div></dl>'+
   (acts?'<div class="class-actions">'+acts+'</div>':'')+'</section>'+
-  '<section id="class-edit" class="card class-work-pane" hidden></section><dialog id="class-subject-editor" class="class-subject-assign-dialog" aria-labelledby="class-subject-assign-title"></dialog>'+
+  '<dialog id="class-edit" aria-label="Edit class"></dialog><dialog id="class-subject-editor" class="class-subject-assign-dialog" aria-labelledby="class-subject-assign-title"></dialog>'+
   '<dialog id="record-links" class="class-subject-link-dialog" aria-labelledby="class-subject-link-title"></dialog><section id="class-add-student" class="card class-work-pane" hidden></section>'+
   '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
   '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):classSubjectSummary(classSubjects,subjectEdges,teachers,canManage))+'</div></section>'+
@@ -1081,7 +1077,7 @@ function classSubjectSummary(subjects,edges,teachers,manage){
  }).join('')+'</ul>';
 }
 function showClassPane(id){
- for(const name of ['class-add-student','class-edit']){
+ for(const name of ['class-add-student']){
   const pane=$(name);if(pane&&name!==id){pane.hidden=true;pane.innerHTML='';if(pane._links)pane._links=null;}
  }
  const pane=$(id);if(pane)pane.hidden=false;return pane;
@@ -1143,9 +1139,13 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
      '<p class="student-card-number">Student number: '+text(r.student_number)+'</p></details>';
    return '<li class="student-directory-card">'+card+'</li>';
   });
-  return (manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
-   (manage?'<div class="row tenant-actions">'+button('Student requests','Student requests')+'</div>':'')+
-   (cards.length?'<ul class="student-directory-grid" aria-label="Student directory">'+cards.join('')+'</ul>':empty('No accessible students yet.'));
+  const maySeeRecords=role(...managers,'teacher','student','parent');
+  const tools='<div class="row tenant-actions student-directory-actions">'+
+   (maySeeRecords?'<button type="button" class="quiet" aria-haspopup="dialog" data-student-records>Student records</button>':'')+
+   (manage?button('Student requests','Student requests'):'')+'</div>';
+  return tools+(manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
+   (cards.length?'<ul class="student-directory-grid" aria-label="Student directory">'+cards.join('')+'</ul>':empty('No accessible students yet.'))+
+   (maySeeRecords?'<dialog id="student-records-dialog" class="platform-dialog student-records-dialog" aria-labelledby="student-records-title"><header class="class-subject-link-header"><h2 id="student-records-title">Student records</h2><button type="button" class="quiet" data-close-student-records autofocus>Close</button></header><div data-student-records-body></div></dialog>':'');
  }
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
  (rows.length?table(['Student','Class','Recorded status',...(editable?['Update']:[])],rows.map(r=>[text(r.display_name),text(lookup(classes,r.class_id)),current.has(r.id)?status(current.get(r.id)):'Not recorded',...(editable?['<form class="row" data-form="attendance"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('Status','status',['present','late','absent','excused'].map(v=>option(v,short(v)).replace(' value="'+v+'"', ' value="'+v+'"'+(current.get(r.id)===v?' selected':''))).join(''))+'<button type="submit" class="quiet">Save</button><div role="status"></div></form>']:[])])):empty('No accessible students for the attendance register.'));}
@@ -1476,6 +1476,8 @@ document.addEventListener('click',e=>{
  if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){setPlatformSchool(tenant,false);void openPlatformMembership(tenant)}return}
  if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){setPlatformSchool(null);return}
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
+ if(b.hasAttribute('data-student-records')){void openStudentRecords();return;}
+ if(b.hasAttribute('data-close-student-records')){$('student-records-dialog')?.close();return;}
  if(b.dataset.studentDetails&&state.screen==='Students'&&manageStudentProfiles()){
   const id=b.dataset.studentDetails;
   if(uuid(id)&&state.cache.list?.some(row=>row.id===id)){state.studentDetail=id;void openPage('Student details');}
@@ -1525,10 +1527,14 @@ document.addEventListener('click',e=>{
  if(b.dataset.classSubjects&&state.classDetail===b.dataset.classSubjects){void editClassSubjects(b.dataset.classSubjects);return}
  if(b.dataset.editClass&&state.screen==='Classes'&&can.Classes()){
   if(state.classDetail!==b.dataset.editClass)return;
-  const row=state.cache.list.find(r=>r.id===b.dataset.editClass),pane=showClassPane('class-edit');
-  if(row&&pane){pane.hidden=false;pane.innerHTML=classForm(state.cache.branches,row);pane.scrollIntoView({block:'nearest'});}
+  const row=state.cache.list.find(r=>r.id===b.dataset.editClass),pane=$('class-edit');
+  if(row&&pane&&!pane.open){
+   pane.innerHTML='<div class="class-dialog-top"><button type="button" class="quiet" data-close-edit-class aria-label="Close edit class form">Cancel</button></div>'+classForm(state.cache.branches,row);
+   pane.showModal();
+  }
   return;
  }
+ if(b.hasAttribute('data-close-edit-class')){const pane=$('class-edit');if(pane?.open)pane.close();return;}
  if(b.dataset.classSubjectLink&&state.screen==='Classes'&&can.Classes()){void recordLinks('teacher',state.classDetail,b.dataset.classSubjectLink);return;}
  if(b.hasAttribute('data-close-class-subject-link')){const panel=$('record-links');if(panel?.open)panel.close();return;}
  if(b.dataset.results)void details('results',b.dataset.results);
@@ -1650,6 +1656,29 @@ async function openSubjectProfile(id){
    onChange:changed=>{if(changed&&still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Subjects')void openPage('Subjects');}
   });
  }catch(error){if(current()&&dialog.open){dialog.querySelector('[data-subject-profile-body]').textContent=nameError(error);dialog.querySelector('[data-close-subject-profile]').addEventListener('click',()=>dialog.close(),{once:true});}}
+}
+async function openStudentRecords(){
+ const dialog=$('student-records-dialog'), school=state.school?.id, branch=state.branch?.id??null, run=controller();
+ const allowed=()=>still(run)&&state.screen==='Students'&&state.school?.id===school&&(state.branch?.id??null)===branch&&role(...managers,'teacher','student','parent');
+ if(!dialog||dialog.open||!allowed())return;
+ releaseReports();
+ const body=dialog.querySelector('[data-student-records-body]'),marker=Symbol();
+ dialog._studentRecords=marker;body.textContent='Loading student records…';
+ const current=()=>allowed()&&dialog.open&&dialog._studentRecords===marker;
+ let cleanup=null;
+ dialog.addEventListener('close',()=>{
+  if(dialog._studentRecords!==marker)return;
+  dialog._studentRecords=null;
+  if(cleanup&&reportCleanup===cleanup)releaseReports();
+  body.replaceChildren();
+ },{once:true});
+ dialog.showModal();
+ try{
+  await import('./academic-reports.js?v=student-records-1');if(!current())return;
+  const roles=state.members.filter(m=>m.school_id===school&&m.active!==false).map(m=>m.role);
+  cleanup=window.mountSchoolsAcademicReports(body,{url:host,key,token:state.token,getToken:tokenForSchoolPage(current),schoolId:school,roles,branchId:branch,recordsPopup:true});
+  reportCleanup=cleanup;
+ }catch(error){if(current())body.textContent=nameError(error);}
 }
 let subjectEditorSequence=0;
 async function editClassSubjects(classId){
