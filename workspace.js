@@ -1043,7 +1043,7 @@ async function classDirectoryPage(run,notice,classId,offset){
   '<div><dt>Academic year</dt><dd>'+text(row.academic_year||'—')+'</dd></div></dl>'+
   (acts?'<div class="class-actions">'+acts+'</div>':'')+'</section>'+
   '<section id="class-edit" class="card class-work-pane" hidden></section><section id="class-subject-editor" class="card class-work-pane" hidden></section>'+
-  '<section id="record-links" class="card class-work-pane" hidden></section><section id="class-add-student" class="card class-work-pane" hidden></section>'+
+  '<dialog id="record-links" class="class-subject-link-dialog" aria-labelledby="class-subject-link-title"></dialog><section id="class-add-student" class="card class-work-pane" hidden></section>'+
   '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
   '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):classSubjectSummary(classSubjects,subjectEdges,teachers,canManage))+'</div></section>'+
   '<section class="card"><h2>Subject timings</h2><p class="muted">From the timetable'+(zone?' · '+text(zone):'')+'</p>'+
@@ -1077,11 +1077,11 @@ function classSubjectSummary(subjects,edges,teachers,manage){
   const links=Array.isArray(edges)?[...new Set(edges.filter(edge=>edge.subject_id===subject.id).map(edge=>edge.teacher_user_id))]:null;
   const teacher=links?.length?links.map(id=>byId.get(id)||'Teacher name unavailable').join(', '):links?'Not assigned':'Teacher assignment unavailable';
   const content='<strong>'+escapeText(subject.name)+'</strong>'+(manage?'<small>'+escapeText(teacher)+'</small>':'');
-  return '<li>'+(manage&&uuid(subject.id)?'<button type="button" class="quiet class-subject-card" data-class-subject-link="'+escapeText(subject.id)+'">'+content+'</button>':content)+'</li>';
+  return '<li>'+(manage&&uuid(subject.id)?'<button type="button" class="quiet class-subject-card" data-class-subject-link="'+escapeText(subject.id)+'" aria-haspopup="dialog">'+content+'</button>':content)+'</li>';
  }).join('')+'</ul>';
 }
 function showClassPane(id){
- for(const name of ['class-add-student','class-edit','class-subject-editor','record-links']){
+ for(const name of ['class-add-student','class-edit','class-subject-editor']){
   const pane=$(name);if(pane&&name!==id){pane.hidden=true;pane.innerHTML='';if(pane._links)pane._links=null;}
  }
  const pane=$(id);if(pane)pane.hidden=false;return pane;
@@ -1254,12 +1254,14 @@ async function submitRecord(formEl){
  await rpc('schools_upsert_membership',{...schoolKey,p_user_id:a.user,p_role:a.role,p_active:a.active==='true'});break;
  case 'teacherSubject':{
   const ctx=state.cache.teacherLink, link=a.active==='true';
-  if(state.screen!=='Classes'||state.classDetail!==a.target||ctx?.id!==a.target||!uuid(a.user)||!uuid(a.subject)||!['true','false'].includes(a.active)
+  if(state.screen!=='Classes'||!$('record-links')?.open||state.classDetail!==a.target||ctx?.id!==a.target||!uuid(a.user)||!uuid(a.subject)||!['true','false'].includes(a.active)
     ||!ctx.subjects?.some(r=>r.id===a.subject)||!ctx.teachers.some(r=>r.user_id===a.user&&(link?r.membership_active:r.assigned))
     ||(!link&&!ctx.edges.some(r=>r.teacher_user_id===a.user&&r.subject_id===a.subject)))throw new ApiError(400);
   const saved=await rpc('schools_set_class_teacher_subject',{...schoolKey,p_class_id:a.target,p_user_id:a.user,p_subject_id:a.subject,p_active:link});
   if(saved!==true)throw new ApiError(502);
-  linkTarget=['teacher',a.target,a.subject];break;
+  const popup=$('record-links');
+  if(popup?.open&&state.cache.teacherLink===ctx){linkTarget=['teacher',a.target,a.subject];popup.close();}
+  break;
  }
 
  case 'subject':{
@@ -1527,8 +1529,8 @@ document.addEventListener('click',e=>{
   if(row&&pane){pane.hidden=false;pane.innerHTML=classForm(state.cache.branches,row);pane.scrollIntoView({block:'nearest'});}
   return;
  }
- if(b.dataset.classSubjectLink&&state.screen==='Classes'&&can.Classes()){showClassPane('record-links');void recordLinks('teacher',state.classDetail,b.dataset.classSubjectLink);return;}
- if(b.hasAttribute('data-close-class-subject-link')){const panel=$('record-links');if(panel){panel._links=null;clear(panel);}state.cache.teacherLink=null;return;}
+ if(b.dataset.classSubjectLink&&state.screen==='Classes'&&can.Classes()){void recordLinks('teacher',state.classDetail,b.dataset.classSubjectLink);return;}
+ if(b.hasAttribute('data-close-class-subject-link')){const panel=$('record-links');if(panel?.open)panel.close();return;}
  if(b.dataset.results)void details('results',b.dataset.results);
  if(b.dataset.receipts)void details('receipts',b.dataset.receipts);
  if(b.dataset.bankOptions)void openBankOptions(b.dataset.bankOptions);
@@ -1712,10 +1714,21 @@ async function editClassSubjects(classId){
 }
 async function recordLinks(kind,id,subjectId){
  const ver=controller(),panel=$('record-links'),school=state.school?.id;
- if(!panel||kind!=='teacher'||!can.Classes()||state.classDetail!==id||!uuid(subjectId))return;
+ if(!panel||panel.open||kind!=='teacher'||!can.Classes()||state.classDetail!==id||!uuid(subjectId))return;
  const row=state.cache.list.find(r=>r.id===id);if(!row)return;
- const latest=Symbol();panel._links=latest;panel.hidden=false;panel.textContent='Loading teacher assignment…';state.cache.teacherLink=null;
- const current=()=>still(ver)&&state.screen==='Classes'&&state.school?.id===school&&state.classDetail===id&&panel._links===latest;
+ const latest=Symbol();panel._links=latest;state.cache.teacherLink=null;
+ const header=label=>'<div class="class-subject-link-header"><h2 id="class-subject-link-title">'+escapeText(label)+'</h2><button type="button" class="quiet" data-close-class-subject-link autofocus>Close</button></div>';
+ const render=(label,content)=>{panel.innerHTML=header(label)+content;panel.querySelector('[data-close-class-subject-link]')?.focus();};
+ panel.addEventListener('close',()=>{
+  if(panel._links!==latest)return;
+  panel._links=null;
+  if(still(ver)&&state.screen==='Classes'&&state.classDetail===id){
+   state.cache.teacherLink=null;screen.querySelector('[data-class-subject-link="'+subjectId+'"]')?.focus();
+  }
+ },{once:true});
+ render('Teacher assignment','<p role="status">Loading teacher assignment…</p>');
+ panel.showModal();
+ const current=()=>panel.open&&still(ver)&&state.screen==='Classes'&&state.school?.id===school&&state.classDetail===id&&panel._links===latest;
  try{
   const [teachers,subjectRows,edges]=await Promise.all([
    rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:id}),
@@ -1724,12 +1737,12 @@ async function recordLinks(kind,id,subjectId){
   ]);
   if(!current())return;
   const subject=subjectRows.find(r=>r.subject_id===subjectId),name=subject?.school_subjects?.name;
-  if(!name){panel.textContent='This subject is no longer linked to this class.';return;}
+  if(!name){render('Teacher assignment',empty('This subject is no longer linked to this class.'));return;}
   const choices=teachers.filter(t=>uuid(t.user_id)&&(t.membership_active||t.assigned));
   state.cache.teacherLink={id,teachers:choices,subjects:[{id:subjectId,name}],edges};
   const fixed=hiddenField('target',id)+hiddenField('subject',subjectId);
   const label=t=>String(t?.display_name??'').trim()||'Teacher name unavailable';
-  let content='<div class="row"><h2>'+escapeText(name)+' · '+escapeText(row.name)+'</h2><button type="button" class="quiet" data-close-class-subject-link>Close</button></div>';
+  let content='';
   if(edges.length){
    content+='<ul>'+edges.map(edge=>{
     const teacher=choices.find(t=>t.user_id===edge.teacher_user_id);
@@ -1740,8 +1753,8 @@ async function recordLinks(kind,id,subjectId){
    content+=eligible.length?form('teacherSubject','Assign teacher',fixed+hiddenField('active','true')+
     select('Teacher','user',option('','Choose a teacher')+eligible.map(t=>option(t.user_id,teacherLabel(t))).join('')),'Assign teacher'):empty('No eligible teachers were found.');
   }
-  panel.innerHTML=content;panel.scrollIntoView({block:'nearest'});
- }catch(error){if(current())panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(error))+'</div>';}
+  render(name+' · '+row.name,content);
+ }catch(error){if(current())render('Teacher assignment','<div class="note warn" role="alert">'+escapeText(nameError(error))+'</div>');}
 }
 
 let setupFactor=null, setupRun=0;
