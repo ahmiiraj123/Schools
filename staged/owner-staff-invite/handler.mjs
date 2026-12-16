@@ -63,7 +63,7 @@ export function createStaffInviteHandler({enabled=false,authBootstrapReady=false
        acceptanceUrl:url.href,inviteId:invite.invite_id,expiresAt:invite.expires_at});
      if(accepted!==true)throw Error('Delivery not accepted');
    }catch{
-     try{await revokeInvite(bearer.slice(7),schoolId,invite.invite_id);}
+     try{if(await revokeInvite(bearer.slice(7),schoolId,invite.invite_id)!==true)throw Error('Cancellation unconfirmed');}
      catch{return respond(502,{error:'Could not confirm delivery or cancellation. Review pending invitations before retrying.'});}
      return respond(502,{error:'Could not submit the invitation for delivery.'});
    }
