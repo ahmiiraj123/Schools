@@ -481,6 +481,7 @@ const can={
  Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
 const read={
+ 'Leave':()=>role('student','owner','administrator'),
  'My profile':()=>role('student'),'Student requests':manageStudentProfiles,
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
@@ -490,7 +491,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','Leave','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
 function renderNav(){
@@ -653,6 +654,19 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   }});
   return;
  }
+ if(name==='Leave'){
+  const school=state.school?.id,branch=state.branch?.id??null;
+  const current=()=>still(run)&&state.screen==='Leave'&&state.school?.id===school&&(state.branch?.id??null)===branch&&read.Leave();
+  const mod=await import('./school-student-leave.mjs?v=1');if(!current())return;
+  screen.innerHTML=title(name,'Request student leave or review requests for your school.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const allowed=new Set(['schools_student_leave_workspace','schools_request_student_leave','schools_review_student_leave']);
+  await mod.mountStudentLeave(pane,{branchId:branch,requestAllowed:role('student'),reviewAllowed:role('owner','administrator'),current,errorText:nameError,
+   rpc:(method,body)=>{if(!current()||!allowed.has(method)||method==='schools_request_student_leave'&&!role('student')||method==='schools_review_student_leave'&&!role('owner','administrator'))throw new ApiError(403);
+    return rpc(method,{...body,p_school_id:school});}
+  });
+  return;
+ }
  if(name==='Attendance'){
   const schoolId=state.school.id,token=state.token,branch=state.branch?.id??null;
   const active=()=>still(run)&&state.school?.id===schoolId&&state.screen===name&&(state.branch?.id??null)===branch;
@@ -664,7 +678,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    if(branch)branchTools.branchQuery(table,params,branch);
    return request('/rest/v1/'+table+'?'+params);
   };
-  const mod=await import('./school-attendance.mjs?v=attendance-subject-dashboard-2');if(!active())return;
+  const mod=await import('./school-attendance.mjs?v=student-leave-1');if(!active())return;
   screen.innerHTML=title(name,'Attendance by class, subject and scheduled period.')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
   const pane=document.createElement('section');pane.className='card';screen.append(pane);
   await mod.mountSchoolsAttendance(pane,{school:schoolId,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),rpc:backend,records:read,live:active,branchId:branch,initialClass:classId});return;
