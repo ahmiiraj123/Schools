@@ -15,6 +15,7 @@ let features={library:true,transport:true,inventory:true,visitors:true,canteen:t
 const selectorA={id:'9b94e29b-a0e5-4c57-98af-d9ac2c845651',name:'Alpha School',slug:'alpha',status:'active'};
 const selectorB={id:'8eeb671a-bece-46a7-a655-09aa2ee4c8cb',name:'Beta School',slug:'beta',status:'pending'};
 let releasePickerA,holdPickerA=false,adminMount;
+let studentMount,reviewMount;
 let gateState='active', gateMount, badgeResult={total:2,membership:2},badgeStatus=200;
 let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, otherOpen=true, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
@@ -46,6 +47,8 @@ const fetch=async (url,options)=>{
     if(options.method==='POST')hasFeedback=true;
     return jsonResponse(200,hasFeedback?[{student_id:'00000000-0000-4000-8000-000000000001',feedback:'<Private teacher note>'}]:[]);
   }
+  if(path.includes('school_admissions?'))return jsonResponse(200,[{id:'admission-fixture',applicant_name:'Approved applicant',branch_id:'first',stage:'approved'}]);
+  if(path.endsWith('schools_enrol_student'))return jsonResponse(200,{id:'00000000-0000-4000-8000-000000000004',student_number:'ST-000004'});
   if(path.includes('school_students'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000001',user_id:'account',display_name:'Fictional student',student_number:'ST-1',class_id:'one'},{id:'00000000-0000-4000-8000-000000000003',display_name:'Second fictional student',student_number:'ST-2',class_id:'one'}]);
   if(path.includes('schools_directory_choices'))return jsonResponse(200,emptyDirectory?[]:[{id:'student',display_name:'Fictional student'}]);
   if(path.includes('schools_list_documents'))return jsonResponse(200,[{id:'policy-example',title:'Sample policy',kind:'policy',extension:'pdf',state:'draft_metadata',created_at:'2026-01-01T00:00:00Z'}]);
@@ -98,9 +101,10 @@ const reportsMock=async()=>{window.mountSchoolsAcademicReports=(_el,options)=>{r
 
 const mountPlanMock=async()=>({mountMembershipGate:(_el,options)=>{gateMount=options},mountMembershipPlans:async (el,options)=>{membershipMount=options}});
 const platformMock=async()=>({mountPlatformAdmin:async (_el,options)=>{adminMount=options},schoolFeatureChecklist:()=>''});
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock',
-  app.replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
-)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock);
+const studentMock=async()=>({mountStudentProfile:async (_el,opts)=>{studentMount=opts},mountStudentProfileRequests:async (_el,opts)=>{reviewMount=opts}});
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock',
+  app.replaceAll("import('./school-student-profile.mjs?v=1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
+)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
 await ctx.openPage('Attendance');
@@ -307,3 +311,29 @@ assert.match($('school-picker-rows').innerHTML,/Authorised school/);
 assert.doesNotMatch($('school-picker-rows').innerHTML,/Alpha School|clear selection/);
 assert.equal(requests.slice(before).some(v=>v.path.endsWith('schools_platform_school_picker')),false);
 assert.deepEqual(JSON.parse(requests.find(v=>v.path.endsWith('schools_platform_school_picker')).body),{p_query:'',p_limit:26,p_offset:0});
+
+ctx.resetSession();role='owner';await signin();
+await ctx.openPage('Students');assert.match($('screen').innerHTML,/data-form="enrolStudent"/);assert.doesNotMatch($('screen').innerHTML,/name="number"/);
+const enrol=el();enrol.dataset={form:'enrolStudent'};enrol.data={name:'New fictional student',class:'class-one',number:'must-not-send',user:'must-not-send'};
+enrol.data.class=ctx.state.cache.classes[0].id;
+await ctx.submitRecord(enrol);
+assert.deepEqual(JSON.parse(requests.find(r=>r.path.endsWith('schools_enrol_student')).body),{p_school_id:'tenant-a',p_class_id:enrol.data.class,p_display_name:'New fictional student'});
+assert.equal(ctx.state.screen,'Student details');assert.equal(studentMount.studentId,'00000000-0000-4000-8000-000000000004');assert.equal(studentMount.own,false);
+await ctx.openPage('Student profile requests');assert.ok(reviewMount.current());assert.equal(studentMount.current(),false);
+ctx.resetSession();role='student';await signin();await ctx.openPage('My profile');
+assert.equal(studentMount.studentId,null);assert.equal(studentMount.own,true);
+assert.doesNotMatch($('nav').innerHTML,/Student profile requests/);
+await ctx.openPage('Students');assert.doesNotMatch($('screen').innerHTML,/enrolStudent|data-student-details/);
+const beforeEnrol=requests.length;await ctx.submitRecord(enrol);
+assert.equal(requests.length,beforeEnrol);
+ctx.resetSession();role='principal';await signin();await ctx.openPage('Students');
+assert.doesNotMatch($('screen').innerHTML,/enrolStudent|data-student-details/);
+assert.doesNotMatch($('nav').innerHTML,/Student profile requests|My profile/);
+
+await ctx.openPage('Admissions');
+assert.match($('screen').innerHTML,/Enrol approved applicant/);assert.doesNotMatch($('screen').innerHTML,/name="number"/);
+const applicant=el();applicant.dataset={form:'enrol'};
+applicant.data={admission:'admission-fixture',class:ctx.state.cache.classes.find(c=>c.branch_id==='first').id,number:'ignore'};
+await ctx.submitRecord(applicant);
+assert.deepEqual(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_enrol_student')).body),{p_school_id:'tenant-a',p_class_id:applicant.data.class,p_display_name:'Approved applicant',p_admission_id:'admission-fixture'});
+assert.match($('screen').innerHTML,/Applicant enrolled/);

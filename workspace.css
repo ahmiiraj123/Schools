@@ -23,3 +23,9 @@
 .school-picker-pager>*{min-height:44px}
 .school-picker-trigger[hidden],.school-picker-pager>[hidden]{display:none}
 @media(max-width:640px){.top{flex-wrap:wrap}.school-picker-trigger{min-height:44px}}
+
+.student-profile{min-width:0}
+.student-profile-identifiers{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.student-profile-identifiers input{min-height:44px;width:100%;min-width:0;margin:0}
+.student-profile-row{display:grid;gap:.5rem;margin-block:.65rem;overflow-wrap:anywhere}
+.student-profile .quiet{min-height:44px}
