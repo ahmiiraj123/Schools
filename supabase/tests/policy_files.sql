@@ -25,6 +25,10 @@ select public.schools_register_document(:'tid','Synthetic doc','other','pdf') as
 select set_config('test.tid',:'tid',true),set_config('test.did',:'did',true),set_config('test.other',:'other_tid',true),set_config('test.unsupported',:'unsupported',true);
 do $$ declare t uuid:=current_setting('test.tid')::uuid; d uuid:=current_setting('test.did')::uuid; begin
  if not public.schools_policy_file_availability(t) then raise exception 'Availability disabled'; end if;
+ if (select stored from public.schools_policy_file_statuses(t,array[d])) is distinct from false then raise exception 'Draft PDF status incorrect'; end if;
+ if exists(select from public.schools_policy_file_statuses(t,array[current_setting('test.unsupported')::uuid])) then raise exception 'Unsupported status exposed'; end if;
+ if exists(select from public.schools_policy_file_statuses(current_setting('test.other')::uuid,array[d])) then raise exception 'Cross-school document status exposed'; end if;
+ begin perform public.schools_policy_file_statuses(t,array_fill(d,array[51])); raise exception 'Oversized batch allowed'; exception when invalid_parameter_value then null; end;
  if (select object_key from public.schools_policy_file_access(t,d,'upload')) <> t::text||'/'||d::text||'.pdf' then raise exception 'Bad key'; end if;
  begin perform public.schools_policy_file_access(current_setting('test.other')::uuid,d,'upload');
  raise exception 'Cross-school ID allowed' using errcode='23514'; exception when raise_exception then
@@ -42,6 +46,7 @@ set local role service_role;
 select public.schools_finalize_policy_file(:'tid',:'did','00000000-0000-0000-0000-000000000052',20,repeat('a',64));
 set local role authenticated;
 do $$ declare t uuid:=current_setting('test.tid')::uuid; d uuid:=current_setting('test.did')::uuid; begin
+ if (select stored from public.schools_policy_file_statuses(t,array[d])) is distinct from true then raise exception 'Stored PDF status incorrect'; end if;
  if (select file_bytes from public.schools_policy_file_access(t,d,'download')) <> 20 then raise exception 'Download missing'; end if;
  begin perform public.schools_policy_file_access(t,d,'upload');
  raise exception 'Replacement allowed' using errcode='23514'; exception when raise_exception then
@@ -53,6 +58,8 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053'
 do $$ begin
  begin perform public.schools_policy_file_access(current_setting('test.tid')::uuid,current_setting('test.did')::uuid,'download');
  raise exception 'Student download allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.schools_policy_file_statuses(current_setting('test.tid')::uuid,array[current_setting('test.did')::uuid]);
+ raise exception 'Student status read allowed'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 update storage.buckets set public=true where id='schools-private-documents';
@@ -60,6 +67,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
 do $$ begin
  if public.schools_policy_file_availability(current_setting('test.tid')::uuid) then raise exception 'Unsafe bucket enabled'; end if;
+ if exists(select from public.schools_policy_file_statuses(current_setting('test.tid')::uuid,array[current_setting('test.did')::uuid])) then raise exception 'Unsafe bucket returned statuses'; end if;
 end $$;
 reset role;
 do $$ begin
