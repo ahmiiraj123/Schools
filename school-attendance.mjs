@@ -1,7 +1,7 @@
 const marks=['present','late','absent','excused'];
 const uuid=value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(value));
 const name=value=>String(value??'');
-const label=value=>value?name(value).replace(/^./,x=>x.toUpperCase()):'Not recorded';
+const label=value=>value?name(value).replace(/^./,x=>x.toUpperCase()):'Unmarked';
 export function attendanceMode(roles){
  const admin=roles.some(r=>['owner','administrator','principal','vice_principal'].includes(r));
  return {daily:admin||!roles.includes('teacher'), markDaily:admin, lesson:admin||roles.includes('teacher')};
@@ -16,119 +16,180 @@ export function lessonMark(scope,lessonId,studentId,mark){
 const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function time(date){const d=new Date(date);return Number.isFinite(d.getTime())?fmt.format(d):'—'}
 function lessonLabel(row){return [time(row.begins_at)+'–'+time(row.ends_at)+' UTC',row.class_name,row.subject_name].filter(Boolean).join(' · ');}
-export async function mountSchoolsAttendance(root,{school,roles,rpc,records,live=()=>true,branchId=null}){
+const units=[['total','Total students'],['present','Present'],['absent','Absent'],['late','Late'],['unmarked','Unmarked'],['excused','Excused']];
+const markKey=value=>marks.includes(value)?value:'unmarked';
+const order=(a,b)=>name(a.name).localeCompare(name(b.name),undefined,{numeric:true,sensitivity:'base'});
+
+export async function mountSchoolsAttendance(root,{school,roles,rpc,records,live=()=>true,branchId=null,initialClass=null}){
  const doc=root.ownerDocument;
  const el=(tag,txt,cls)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
  const caps=attendanceMode(roles);
- let day=new Date().toISOString().slice(0,10), mode=caps.lesson&&!caps.daily?'lesson':'daily', classId='',subjectId='',lessonId='',offset=0,lessons=[],generation=0;
- const heading=el('div',undefined,'row'), settings=el('div',undefined,'row'), filter=el('div',undefined,'row'), output=el('div',undefined,'stack');
- const p=el('p',undefined,'muted');root.replaceChildren(heading,p,settings,filter,output);
- function option(value,text){const o=el('option',text);o.value=value;return o}
- function field(labelText,key,control){const id='attendance-'+key;control.id=id;const l=el('label',labelText);l.htmlFor=id;const w=el('div');w.append(l,control);return w;}
- function picker(which,title,rows,value,empty,onChange){
-  const n=el('select');n.append(option('',empty),...rows.map(r=>option(r.id,r.name)));n.value=value;n.addEventListener('change',()=>onChange(n.value));return field(title,which,n);
+ const pageSize=50;
+ let day=new Date().toISOString().slice(0,10),mode=caps.lesson&&!caps.daily?'lesson':'daily',
+  classId=uuid(initialClass)?initialClass:'',subjectId='',lessonId='',statusFilter='',offset=0,lessons=[],lessonDate='',generation=0;
+ const settings=el('div',undefined,'row attendance-settings'), output=el('div',undefined,'stack');
+ const p=el('p',undefined,'muted');root.replaceChildren(settings,p,output);
+ const active=serial=>live()&&serial===generation;
+ const scope=()=>({p_school_id:school});
+ const option=(value,text)=>{const o=el('option',text);o.value=value;return o;};
+ function field(labelText,key,control){
+  const id='attendance-'+key;control.id=id;const l=el('label',labelText);l.htmlFor=id;const w=el('div');w.append(l,control);return w;
  }
- function button(txt,onClick){const b=el('button',txt,'quiet');b.type='button';b.addEventListener('click',onClick);return b}
- const current=token=>live()&&token===generation;
- function error(error){return error?.code==='PGRST202'||error?.status===404?'Lesson attendance is not available on the connected backend.':'Could not load this register. Refresh and try again.'}
- function scope(){return {p_school_id:school}}
+ function picker(key,title,values,value,empty,onChange){
+  const n=el('select');n.append(option('',empty),...values.map(r=>option(r.id,r.name)));n.value=value;n.addEventListener('change',()=>onChange(n.value));return field(title,key,n);
+ }
+ function button(txt,onClick,cls='quiet'){
+  const b=el('button',txt,cls);b.type='button';b.addEventListener('click',onClick);return b;
+ }
+ function message(txt,cls='muted'){const n=el('p',txt,cls);n.setAttribute('role',cls==='note warn'?'alert':'status');return n;}
+ function clearSelection(){classId='';subjectId='';lessonId='';statusFilter='';offset=0;}
+ function resetFilter(){statusFilter='';offset=0;}
+ function goList(){clearSelection();void load();}
  function renderSettings(){
-  const date=el('input');date.type='date';date.value=day;date.addEventListener('change',()=>{if(!date.value)return;day=date.value;clearFilters();void load()});
+  const date=el('input');date.type='date';date.value=day;
+  date.addEventListener('change',()=>{if(!date.value)return;day=date.value;clearSelection();void load();});
   settings.replaceChildren(field('Register date (UTC)','date',date));
   if(caps.daily&&caps.lesson){
-    const choice=el('select');choice.append(option('daily','Daily attendance'),option('lesson','Lesson attendance'));choice.value=mode;
-    choice.addEventListener('change',()=>{mode=choice.value;clearFilters();renderSettings();void load()});
-    settings.prepend(field('Register type','type',choice));
+   const choice=el('select');choice.append(option('daily','Daily attendance'),option('lesson','Lesson attendance'));choice.value=mode;
+   choice.addEventListener('change',()=>{mode=choice.value;clearSelection();renderSettings();void load();});
+   settings.prepend(field('Register type','type',choice));
   }
-  p.textContent=mode==='lesson'?'Mark the selected timetable lesson. This does not change daily attendance.':'Daily attendance is one record per student per day. It does not change individual lesson registers.';
-  heading.replaceChildren(el('h2',mode==='lesson'?'Lesson attendance':'Daily attendance'),button('Refresh register',()=>void load()));
+  settings.append(button('Refresh attendance',()=>{lessonDate='';void load();}));
+  p.textContent=mode==='lesson'?'Lesson attendance is recorded separately for each scheduled lesson.':'Daily attendance uses one mark per student for the selected date.';
  }
- function clearFilters(){classId='';subjectId='';lessonId='';offset=0;lessons=[];filter.replaceChildren();}
- const allowedIds=(rows,key,labelKey)=>[...new Map(rows.filter(r=>uuid(r[key])).map(r=>[r[key],{id:r[key],name:name(r[labelKey])}])).values()];
- function renderFilters(){
-  if(mode!=='lesson'){filter.replaceChildren();return;}
-  const subjects=allowedIds(matchingLessons(lessons,classId),'subject_id','subject_name');
-  if(subjectId&&!subjects.some(s=>s.id===subjectId))subjectId='';
-  const eligible=matchingLessons(lessons,classId,subjectId);
-  if(!eligible.some(r=>r.id===lessonId))lessonId='';
-  filter.replaceChildren(
-   picker('class','Class',allowedIds(lessons,'class_id','class_name'),classId,'All assigned classes',v=>{classId=v;subjectId='';lessonId='';offset=0;renderFilters();void loadRoster()}),
-   picker('subject','Subject',subjects,subjectId,'All subjects',v=>{subjectId=v;lessonId='';offset=0;renderFilters();void loadRoster()}),
-   picker('lesson','Lesson',eligible.map(r=>({id:r.id,name:lessonLabel(r)})),lessonId,'Select a scheduled lesson',v=>{lessonId=v;offset=0;void loadRoster()})
-  );
+ function summary(title,stats){
+  const area=el('section',undefined,'card attendance-summary'), grid=el('div',undefined,'attendance-summary-grid');
+  if(!stats||!Number.isInteger(stats.total))return area;
+  area.append(el('h2',title),grid);
+  for(const [key,title] of units){
+   const item=el('div',undefined,'attendance-metric attendance-'+key);
+   item.append(el('strong',Number.isInteger(stats[key])?String(stats[key]):'0'),el('span',title));grid.append(item);
+  }
+  return area;
  }
- async function load(){
-  const token=++generation;output.replaceChildren(el('p','Loading attendance…','muted'));
-  try{
-   if(mode==='lesson'){
-    const list=await rpc('schools_attendance_lessons',{...scope(),p_day:day,p_class_id:null,p_subject_id:null,...(branchId?{p_branch_id:branchId}:{})});
-    if(!current(token))return;
-    if(!Array.isArray(list))throw Error('Unexpected lesson response');
-    lessons=list.filter(r=>uuid(r.id)&&uuid(r.class_id)&&uuid(r.subject_id));renderFilters();
+ function classCards(classes){
+  const panel=el('section',undefined,'card');panel.append(el('h2','Classes'));
+  if(!classes.length){panel.append(message('No classes in this attendance view.'));return panel;}
+  const grid=el('div',undefined,'attendance-class-grid');
+  for(const row of [...classes].sort(order)){
+   if(!uuid(row.id))continue;
+   const card=button(row.name||'Class',()=>{classId=row.id;subjectId='';lessonId='';resetFilter();void load();},'attendance-class-card');
+   if(row.branch_name)card.append(el('small',row.branch_name));
+   if(row.summary)card.append(el('small',String(row.summary.total)+' students · '+String(row.summary.unmarked)+' unmarked'));
+   if(Number.isInteger(row.lessons))card.append(el('small',row.lessons+' scheduled lesson'+(row.lessons===1?'':'s')));
+   grid.append(card);
+  }
+  panel.append(grid);return panel;
+ }
+ function lessonClasses(){
+  const map=new Map();
+  for(const row of lessons){
+   if(!map.has(row.class_id))map.set(row.class_id,{id:row.class_id,name:row.class_name,lessons:0});
+   map.get(row.class_id).lessons++;
+  }
+  return [...map.values()];
+ }
+ function renderStudents({rows,has_more,title,editable,serial,kind='daily',lesson=null,allowFilter=true}){
+  const panel=el('section',undefined,'card attendance-students'), head=el('div',undefined,'row between'), grid=el('div',undefined,'attendance-student-grid');
+  const report=message('');
+  head.append(el('h2',title));
+  if(allowFilter){
+   const criteria=units.filter(([key])=>key!=='total').map(([id,name])=>({id,name}));
+   head.append(picker('status','Attendance status',criteria,statusFilter,'All statuses',value=>{statusFilter=value;offset=0;void load();}));
+  }
+  panel.append(head,report,grid);
+  for(const row of rows){
+   if(!uuid(row.student_id))continue;
+   const state=markKey(row.status);
+   const profile=el('article',undefined,'attendance-student attendance-'+state);
+   const title=el('div',undefined,'attendance-student-title');
+   title.append(el('strong',name(row.display_name)),el('small',name(row.student_number)),el('span',label(state),'attendance-chip'));profile.append(title);
+   if(editable){
+    const form=el('form',undefined,'attendance-mark-form'), pick=el('select'), save=el('button','Save','quiet'), feedback=message('');
+    pick.append(option('','Select status'),...marks.map(value=>option(value,label(value))));pick.value=state==='unmarked'?'':state;
+    save.type='submit';form.append(field('Status for '+name(row.display_name),'mark-'+row.student_id,pick),save,feedback);
+    form.addEventListener('submit',async e=>{
+     e.preventDefault();if(!active(serial)||save.disabled||!marks.includes(pick.value))return;
+     const next=pick.value;save.disabled=true;feedback.textContent='Saving…';
+     try{
+      if(kind==='lesson'){
+       const args=lessonMark(school,lesson,row.student_id,next);if(!args)return;
+       await rpc('schools_mark_lesson_attendance',args);
+      }else await rpc('schools_set_attendance',{...scope(),p_student_id:row.student_id,p_day:day,p_status:next});
+      if(active(serial))await load('Attendance saved.');
+     }catch{if(active(serial))feedback.textContent='Not saved. Check your access and try again.';}
+     finally{if(active(serial))save.disabled=false;}
+    });
+    profile.append(form);
    }
-   if(current(token))await loadRoster();
-  }catch(e){if(current(token)){clearFilters();const note=el('p',error(e),'note warn');note.setAttribute('role','alert');output.replaceChildren(note)}}
+   grid.append(profile);
+  }
+  if(!rows.length)panel.append(message('No students match this view.'));
+  const pages=el('div',undefined,'row');
+  if(offset>0)pages.append(button('Previous students',()=>{offset=Math.max(0,offset-pageSize);void load();}));
+  if(has_more)pages.append(button('Next students',()=>{offset+=pageSize;void load();}));
+  panel.append(pages);return panel;
  }
- async function loadRoster(){
-  const token=++generation, selected=lessonId, page=offset, stamp=day, register=mode;
-  output.replaceChildren(el('p','Loading register…','muted'));
+ async function load(confirmation=''){
+  const serial=++generation;output.replaceChildren(message('Loading attendance…'));
+  const chosenClass=classId, chosenLesson=lessonId, chosenDate=day, chosenSubject=subjectId;
   try{
-   let rows, more;
-   if(register==='lesson'){
-    const lesson=matchingLessons(lessons,classId,subjectId).find(r=>r.id===selected);
-    if(!lesson){output.replaceChildren(el('p',lessons.length?'Select a scheduled lesson to view its roster.':'No accessible lessons on this date.','muted'));return;}
-    rows=await rpc('schools_lesson_attendance',{...scope(),p_lesson_id:selected,p_limit:50,p_offset:page});
-    if(!Array.isArray(rows))throw Error('Unexpected roster response');
-    more=rows.length===50;
-    if(current(token))renderRows(rows,more,lessonLabel(lesson),true);
+   let panels=[];
+   if(mode==='daily'&&caps.markDaily){
+    const data=await rpc('schools_attendance_daily_workspace',{...scope(),p_day:chosenDate,p_branch_id:branchId,p_class_id:chosenClass||null,p_status:statusFilter||null,p_limit:pageSize,p_offset:offset});
+    if(!active(serial))return;
+    if(!Array.isArray(data?.classes)||!Array.isArray(data?.roster))throw Error();
+    const c=data.classes.find(r=>r.id===chosenClass);
+    if(chosenClass&&!c){goList();return;}
+    if(c){
+     panels=[button('Back to classes',goList),summary(name(c.name)+' attendance summary',c.summary),
+      renderStudents({rows:data.roster,has_more:data.has_more,title:'Students in '+name(c.name),editable:true,serial})];
+    }else{
+     panels=[summary('Overall daily attendance',data.summary),classCards(data.classes)];
+    }
+   }else if(mode==='lesson'){
+    if(lessonDate!==chosenDate){
+     const data=await rpc('schools_attendance_lessons',{...scope(),p_day:chosenDate,p_class_id:null,p_subject_id:null,...(branchId?{p_branch_id:branchId}:{})});
+     if(!active(serial))return;
+     if(!Array.isArray(data))throw Error();
+     lessons=data.filter(r=>uuid(r.id)&&uuid(r.class_id)&&uuid(r.subject_id));lessonDate=chosenDate;
+    }
+    const c=lessonClasses().find(r=>r.id===chosenClass);
+    if(chosenClass&&!c){goList();return;}
+    if(!c)panels=[classCards(lessonClasses())];
+    else{
+     const subjects=[...new Map(matchingLessons(lessons,chosenClass).map(r=>[r.subject_id,{id:r.subject_id,name:r.subject_name}])).values()].sort(order);
+     const eligible=matchingLessons(lessons,chosenClass,chosenSubject);
+     const lesson=eligible.find(r=>r.id===chosenLesson);
+     const options=el('section',undefined,'card attendance-lesson-options');options.append(el('h2',name(c.name)),el('p','Choose a lesson to see its attendance summary.','muted'),
+     picker('subject','Subject',subjects,chosenSubject,'All subjects',v=>{subjectId=v;lessonId='';resetFilter();void load();}),
+     picker('lesson','Lesson',eligible.map(r=>({id:r.id,name:lessonLabel(r)})),chosenLesson,'Select a scheduled lesson',v=>{lessonId=v;resetFilter();void load();}));
+     panels=[button('Back to classes',goList),options];
+     if(lesson){
+      const outcome=await rpc('schools_attendance_lesson_workspace',{...scope(),p_lesson_id:lesson.id,p_status:statusFilter||null,p_limit:pageSize,p_offset:offset});
+      if(!active(serial))return;
+      if(!Array.isArray(outcome?.roster))throw Error();
+      panels.push(summary(name(c.name)+' lesson summary',outcome.summary),
+       renderStudents({rows:outcome.roster,has_more:outcome.has_more,title:'Students · '+name(lesson.subject_name),editable:true,serial,kind:'lesson',lesson:lesson.id}));
+     }
+    }
    }else{
-    const people=await records('school_students','id,display_name,student_number',{limit:51,offset:page,order:'student_number.asc,id.asc'});
-    if(!current(token))return;
-    if(!Array.isArray(people))throw Error('Unexpected student response');
-    rows=people.slice(0,50).filter(r=>uuid(r.id));more=people.length>50;
+    // Existing row security determines which children a parent or pupil can see.
+    const people=await records('school_students','id,display_name,student_number',{limit:51,offset,order:'student_number.asc,id.asc'});
+    if(!active(serial))return;
+    if(!Array.isArray(people))throw Error();
+    let rows=people.slice(0,50).filter(r=>uuid(r.id)).map(r=>({...r,student_id:r.id,status:'unmarked'}));
     if(rows.length){
-     const daily=await records('school_attendance','student_id,status',{limit:50,filters:{day:'eq.'+stamp,student_id:'in.('+rows.map(r=>r.id).join(',')+')'}});
-     if(!current(token))return;
-     const status=new Map(daily.map(x=>[x.student_id,x.status]));
-     rows=rows.map(r=>({...r,student_id:r.id,status:status.get(r.id)}));
+     const daily=await records('school_attendance','student_id,status',{limit:50,filters:{day:'eq.'+chosenDate,student_id:'in.('+rows.map(r=>r.id).join(',')+')'}});
+     if(!active(serial))return;
+     if(!Array.isArray(daily))throw Error();
+     const map=new Map(daily.map(x=>[x.student_id,x.status]));
+     rows=rows.map(r=>({...r,status:map.get(r.id)||'unmarked'}));
     }
-    if(current(token))renderRows(rows,more,'Daily register · '+stamp,caps.markDaily);
+    panels=[renderStudents({rows,has_more:people.length>50,title:'Daily attendance',editable:false,serial,allowFilter:false})];
    }
-  }catch(e){if(current(token)){const note=el('p',error(e),'note warn');note.setAttribute('role','alert');output.replaceChildren(note)}}
-  function renderRows(rows,more,title,editable){
-   const h=el('h3',title), list=el('div',undefined,'stack'), pager=el('div',undefined,'row');
-   for(const row of rows){
-    if(!uuid(row.student_id))continue;
-    const item=el('div',undefined,'card'), detail=el('p',label(row.status),'muted');
-    item.append(el('strong',name(row.display_name)),el('p',name(row.student_number),'muted'),detail);
-    if(editable){
-     const form=el('form',undefined,'row'), pick=el('select'), save=el('button','Save attendance','quiet'), feedback=el('span');
-     const id='attendance-mark-'+row.student_id;pick.id=id;pick.append(option('','Select status'),...marks.map(m=>option(m,label(m))));pick.value=marks.includes(row.status)?row.status:'';
-     save.type='submit';feedback.setAttribute('role','status');
-     form.append(field('Status for '+name(row.display_name),'mark-'+row.student_id,pick),save,feedback);
-     form.addEventListener('submit',async event=>{
-      event.preventDefault();
-      if(!current(token)||save.disabled||!marks.includes(pick.value))return;
-      const next=pick.value;
-      save.disabled=true;feedback.textContent='Saving…';
-      try{
-       if(register==='lesson'){
-        const args=lessonMark(school,selected,row.student_id,next);if(!args)return;
-        await rpc('schools_mark_lesson_attendance',args);
-       }else await rpc('schools_set_attendance',{...scope(),p_student_id:row.student_id,p_day:stamp,p_status:next});
-       if(current(token)){detail.textContent=label(next);feedback.textContent='Saved.';}
-      }catch{if(current(token))feedback.textContent='Not saved. Check access and try again.';}
-      finally{if(current(token))save.disabled=false;}
-     });
-     item.append(form);
-    }
-    list.append(item);
-   }
-   if(!rows.length)list.append(el('p','No accessible students on this page.','muted'));
-   if(page>0)pager.append(button('Previous page',()=>{offset=Math.max(0,offset-50);void loadRoster()}));
-   if(more)pager.append(button('Next page',()=>{offset+=50;void loadRoster()}));
-   output.replaceChildren(h,list,pager);
-  }
+   if(active(serial))output.replaceChildren(...(confirmation?[message(confirmation)]:[]),...panels);
+  }catch(e){if(active(serial))output.replaceChildren(message(e?.code==='PGRST202'?'Attendance is not available on the connected backend.':'Could not load attendance. Refresh and try again.','note warn'));}
  }
  renderSettings();await load();
 }
