@@ -51,14 +51,19 @@ assert.ok(by(root,e=>e.type==='checkbox').disabled);
 console.log('Teacher profile cards, trusted avatar, navigation, conflict lock, review, unlink and inactive access passed.');
 
 assert.equal(byText(root,'Edit access'),undefined);
-const directory=new Element('div'),accessCalls=[];
+const directory=new Element('div'),accessCalls=[],payRules=[];
 await mountSchoolTeachers(directory,{active:()=>true,call:async q=>q.p_teacher_id?{active:q.p_teacher_id==='t1',classes:[]}:{teachers},
- errorText:()=> 'Unavailable',panelAccess:{
+ errorText:()=> 'Unavailable',mountPayRules:async(_pane,id,current)=>payRules.push({id,current}),panelAccess:{
   read:async id=>{accessCalls.push(['read',id]);return {panels:['attendance','classes'],can_mark_attendance:true};},
   save:async (id,panels,mark)=>{accessCalls.push(['save',id,panels,mark]);return {panels,can_mark_attendance:mark};}
  }});
 byText(directory,'Ayesha').parent.fire('click');await tick();
 assert.equal(byText(directory,'Edit access')['aria-haspopup'],'dialog');
+assert.equal(byText(directory,'Pay rules')['aria-haspopup'],'dialog');
+byText(directory,'Pay rules').fire('click');await tick();
+const payDialog=by(directory,e=>e.tag==='dialog');
+assert.ok(payDialog.open);assert.equal(payRules[0]?.id,'t1');assert.equal(payRules[0].current(),true);
+byText(payDialog,'Close').fire('click');assert.equal(payRules[0].current(),false);
 byText(directory,'Edit access').fire('click');await tick();
 const dialog=by(directory,e=>e.tag==='dialog');assert.equal(dialog.open,true);
 assert.ok(byText(dialog,'Edit access · Ayesha'));
@@ -74,4 +79,5 @@ assert.ok(byText(dialog,'Teacher access saved.'));
 byText(dialog,'Close').fire('click');assert.equal(by(directory,e=>e.tag==='dialog'),undefined);
 byText(directory,'Back to teachers').fire('click');byText(directory,'Bilal').parent.fire('click');await tick();
 assert.equal(byText(directory,'Edit access'),undefined);
-console.log('Teacher access native popup and attendance capability save passed.');
+assert.equal(byText(directory,'Pay rules'),undefined);
+console.log('Teacher access and scoped pay rules popups passed.');

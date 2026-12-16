@@ -1,8 +1,26 @@
-export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canApprove=false}) {
+export function payrollRuleGross(rateMinor,completedUnits,max=1000000000000) {
+ const raw=String(completedUnits??'').trim();
+ if(!/^\d{1,8}$/.test(raw)||!Number.isSafeInteger(Number(rateMinor))||Number(rateMinor)<=0)return null;
+ const total=Number(rateMinor)*Number(raw);
+ return Number.isSafeInteger(total)&&total<=max?total:null;
+}
+export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canApprove=false,mountPayRules=null}) {
  const el=(tag,text)=>{const v=document.createElement(tag);if(text!==undefined)v.textContent=text;return v};
  const heading=el('h2',canPrepare?'Payroll preparation':'My payslips'),state=el('p','Loading payroll…'),view=el('section');
  state.setAttribute('role','status');
  root.replaceChildren(heading,el('p','Internal records only. Approving a payroll does not pay staff or calculate taxes.'),state,view);
+ if(canPrepare&&typeof mountPayRules==='function'){
+  const rules=el('details'),pane=el('div');rules.className='card';
+  rules.append(el('summary','Pay rules'),pane);root.insertBefore(rules,view);
+  let generation=0;
+  rules.addEventListener('toggle',async()=>{
+   const n=++generation;const current=()=>rules.open&&rules.isConnected&&generation===n;
+   if(!current()){pane.replaceChildren();return;}
+   pane.textContent='Loading teacher pay rules…';
+   try{await mountPayRules(pane,current);}catch{if(current())pane.textContent='Could not load pay rules. Close and reopen this section to retry.';}
+  });
+ }
+
  const encode=encodeURIComponent, base='/rest/v1/', scope='school_id=eq.'+encode(schoolId);
  const money=(x,c)=>{const f=new Intl.NumberFormat(undefined,{style:'currency',currency:c});return f.format(Number(x)/10**f.resolvedOptions().maximumFractionDigits)};
  const renderWait=async fn=>{state.textContent='Saving…';try{await fn();await refresh();state.textContent='Saved.';}catch{state.textContent='Could not save. Check the entries and your permissions.'}};
@@ -16,6 +34,37 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
   const b=el('button',caption);b.type='submit';f.append(b);
   f.addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));b.disabled=true;void renderWait(()=>fn(v)).finally(()=>b.disabled=false);});
   return f;
+ }
+ function payRuleCalculator(editor,run){
+  const employee=editor.querySelector('[name=employee]'),gross=editor.querySelector('[name=gross]');
+  if(!employee||!gross)return;
+  const region=el('section'),note=el('p'),controls=el('div');note.setAttribute('role','status');
+  region.append(note,controls);editor.insertBefore(region,editor.querySelector('[type=submit]'));
+  let generation=0,currentRule=null;
+  async function check(){
+   const id=employee.value,n=++generation;currentRule=null;controls.replaceChildren();note.textContent='';
+   if(!id)return;
+   try{
+    const rule=await rpc('schools_teacher_pay_rule',{p_school_id:schoolId,p_teacher_id:id});
+    if(!editor.isConnected||n!==generation)return;
+    if(rule?.configured!==true||!['per_day','per_period'].includes(rule.basis))return;
+    if(rule.currency!==run.currency){note.textContent='This teacher’s rate uses '+rule.currency+'. Open payroll in that currency to use it.';return;}
+    currentRule=rule;
+    const unit=rule.basis==='per_day'?'day':'period',digits=Number(rule.minor_digits);
+    const amount=new Intl.NumberFormat(undefined,{style:'currency',currency:rule.currency,
+     minimumFractionDigits:digits,maximumFractionDigits:digits}).format(Number(rule.rate_minor)/10**digits);
+    note.textContent='Configured rate: '+amount+' per '+unit+'. Enter the approved number of payable '+unit+'s.';
+    const label=el('label','Payable '+unit+'s'),units=el('input'),use=el('button','Use calculated gross');
+    units.type='number';units.min='0';units.step='1';units.inputMode='numeric';use.type='button';use.className='quiet';label.append(units);controls.append(label,use);
+    use.addEventListener('click',()=>{
+     if(!editor.isConnected||n!==generation||currentRule!==rule||employee.value!==id)return;
+     const computed=payrollRuleGross(rule.rate_minor,units.value);
+     if(computed===null){note.textContent='Enter a valid whole number of payable '+unit+'s.';return;}
+     gross.value=String(computed);note.textContent='Gross amount filled in. Review the payroll line before saving.';
+    });
+   }catch{if(editor.isConnected&&n===generation)note.textContent='No accessible teacher pay rule. You can enter gross pay manually.';}
+  }
+  employee.addEventListener('change',()=>{gross.value='';void check();});void check();
  }
  async function refresh(){
   const runs=await api(base+'school_payroll_runs?'+scope+'&order=starts_on.desc&limit=30');
@@ -36,8 +85,12 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
      for(const row of rows)detail.append(el('p',row.employee_name+' · Gross '+money(row.gross_minor,r.currency)+' · Deductions '+money(row.deductions_minor,r.currency)+' · Net '+money(row.net_minor,r.currency)));
      if(r.status==='draft'&&canPrepare){
       const options=await rpc('schools_payroll_staff_options',{p_school_id:schoolId,p_query:''});
-      if(options.length)detail.append(form([['employee','Employee',null,options.map(x=>[x.user_id,x.display_name])],['gross','Gross in minor units','number'],['deductions','Deductions in minor units','number']],
-      'Save payroll line',v=>rpc('schools_save_payroll_line',{p_school_id:schoolId,p_run_id:r.id,p_employee_id:v.employee,p_gross_minor:Number(v.gross),p_deductions_minor:Number(v.deductions)})));
+      if(options.length){
+       const editor=form([['employee','Employee',null,options.map(x=>[x.user_id,x.display_name])],['gross','Gross in minor units','number'],['deductions','Deductions in minor units','number']],
+        'Save payroll line',v=>rpc('schools_save_payroll_line',{p_school_id:schoolId,p_run_id:r.id,p_employee_id:v.employee,p_gross_minor:Number(v.gross),p_deductions_minor:Number(v.deductions)}));
+       detail.append(editor);
+       if(mountPayRules)payRuleCalculator(editor,r);
+      }
       else detail.append(el('p','Add staff to the HR directory before preparing payroll.'));
      }
      if(r.status==='draft'&&canApprove&&rows.length){
