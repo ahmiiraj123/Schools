@@ -45,9 +45,47 @@ export function timetableMarkup(rows,{zone='UTC',pattern=false,editable=false}={
     (editable?'<td><button class="quiet" type="button" data-edit-period="'+p.index+'">Edit</button></td>':'')+'</tr>').join('')+'</tbody></table></div></section>').join('')+'</section>').join('')+'</div>';
 }
 const cell=v=>'"'+String(v??'').replace(/^[\t\r\n ]*[=+\-@]/,m=>"'"+m).replaceAll('"','""')+'"';
+const shortDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+function mondayOf(day){
+ const value=new Date(day+'T00:00:00Z');
+ if(!Number.isFinite(+value))return '';
+ value.setUTCDate(value.getUTCDate()-(value.getUTCDay()+6)%7);
+ return value.toISOString().slice(0,10);
+}
+export function timetableExportWeeks(rows,zone='UTC',pattern=false){
+ const weeks=new Map();
+ for(const g of groupTimetable(rows,zone,pattern)){
+  const label=[g.name,g.branch].filter(Boolean).join(' · ');
+  for(const d of g.days){
+   const week=pattern?'pattern':mondayOf(d.id),index=pattern?Number(d.id)-1:(new Date(d.id+'T00:00:00Z').getUTCDay()+6)%7;
+   if(!week||index<0||index>6||!Number.isInteger(index))continue;
+   if(!weeks.has(week))weeks.set(week,{key:week,grades:[],weekend:new Set()});
+   const block=weeks.get(week);if(index>=5)block.weekend.add(index);
+   let row=block.grades.find(r=>r.label===label&&r.key===g);
+   if(!row){row={key:g,label,days:Array.from({length:7},()=>[])};block.grades.push(row);}
+   row.days[index].push(...d.periods.map(p=>({time:p.starts+'–'+p.ends,subject:p.row.subject_name||'—',teacher:p.row.teacher_name||''})));
+  }
+ }
+ return [...weeks.values()].sort((a,b)=>a.key.localeCompare(b.key));
+}
+function exportDayIndexes(week){return [0,1,2,3,4,...[5,6].filter(i=>week.weekend.has(i))];}
+export function timetablePrintGrid(rows,zone='UTC',pattern=false){
+ return timetableExportWeeks(rows,zone,pattern).map(week=>{
+  const indexes=exportDayIndexes(week);
+  return '<section class="ttable-grid-page"><h2>'+esc(week.key==='pattern'?'Repeating weekly pattern':'Week starting '+week.key)+'</h2>'+
+   '<table class="ttable-grid"><colgroup><col class="ttable-grid-grade">'+indexes.map(()=>'<col>').join('')+'</colgroup>'+
+   '<thead><tr><th scope="col">Grade</th>'+indexes.map(i=>'<th scope="col">'+shortDays[i]+'</th>').join('')+'</tr></thead>'+
+   '<tbody>'+week.grades.map(g=>'<tr><th scope="row">'+esc(g.label)+'</th>'+indexes.map(i=>'<td>'+
+   (g.days[i].length?g.days[i].map(p=>'<div class="ttable-grid-period"><small>'+esc(p.time)+'</small><strong>'+esc(p.subject)+'</strong>'+(p.teacher?'<span>'+esc(p.teacher)+'</span>':'')+'</div>').join(''):'—')+
+   '</td>').join('')+'</tr>').join('')+'</tbody></table></section>';
+ }).join('');
+}
 export function timetableCsv(rows,zone='UTC',pattern=false){
- const data=[['Class','Branch','Day','Starts','Ends','Subject','Teacher','Room']];
- for(const g of groupTimetable(rows,zone,pattern))for(const d of g.days)for(const p of d.periods)data.push([g.name,g.branch,pattern?d.label:d.id,p.starts,p.ends,p.row.subject_name,p.row.teacher_name,p.row.room]);
+ const weeks=timetableExportWeeks(rows,zone,pattern);
+ const indexes=[0,1,2,3,4,...[5,6].filter(i=>weeks.some(w=>w.weekend.has(i)))];
+ const includeWeek=!pattern&&weeks.length>1;
+ const data=[['Grade',...indexes.map(i=>shortDays[i]),...(includeWeek?['Week starting']:[])]];
+ for(const w of weeks)for(const g of w.grades)data.push([g.label,...indexes.map(i=>g.days[i].map(p=>p.time+' '+p.subject+(p.teacher?' · '+p.teacher:'')).join('\n')),...(includeWeek?[w.key]:[])]);
  return data.map(r=>r.map(cell).join(',')).join('\r\n');
 }
 function exportSchedule(type,rows,zone,pattern,label){
@@ -56,17 +94,63 @@ function exportSchedule(type,rows,zone,pattern,label){
   const url=URL.createObjectURL(new Blob(['\ufeff',timetableCsv(rows,zone,pattern)],{type:'text/csv;charset=utf-8;'}));
   const a=document.createElement('a');a.href=url;a.download=label+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
  }
+ document.querySelector('.ttable-print')?.remove();
  const root=document.createElement('div');root.className='ttable-print';
- root.innerHTML='<h1>'+esc(label.replaceAll('-',' '))+'</h1><p>'+esc(zone)+'</p>'+timetableMarkup(rows,{zone,pattern});
+ root.innerHTML='<h1>'+esc(label.replaceAll('-',' '))+'</h1><p>'+esc(zone)+'</p>'+timetablePrintGrid(rows,zone,pattern);
  document.body.append(root);document.body.classList.add('ttable-printing');
- const clean=()=>{root.remove();document.body.classList.remove('ttable-printing');};
+ const clean=()=>{root.remove();if(!document.querySelector('.ttable-print'))document.body.classList.remove('ttable-printing');};
  window.addEventListener('afterprint',clean,{once:true});try{window.print()}catch(error){clean();throw error;}
 }
 const buttons=()=>'<div class="ttable-actions"><button type="button" class="quiet" data-tt-export="pdf">Print / Save PDF</button> <button type="button" class="quiet" data-tt-export="csv">Download CSV</button></div>';
 function bindExports(root,rows,zone,pattern,label){for(const b of root.querySelectorAll('[data-tt-export]'))b.addEventListener('click',()=>exportSchedule(b.dataset.ttExport,rows,zone,pattern,label));}
-export function mountPublishedTimetable(root,{call,active,label,errorText}){
+export function removalRange(from,mode){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(from??''))return null;
+ if(mode!=='month')return {from,days:7};
+ const parts=from.split('-').map(Number),d=new Date(Date.UTC(parts[0],parts[1],0));
+ return {from:from.slice(0,7)+'-01',days:d.getUTCDate()};
+}
+function openDeleteTimetable(anchor,{week,branch,call,active,onDeleted,errorText}){
+ if(!active()||!week||!branch||anchor.querySelector('dialog'))return;
+ const dialog=document.createElement('dialog');
+ dialog.className='ttable-delete-dialog';dialog.setAttribute('aria-label','Delete timetable');
+ dialog.innerHTML='<h2>Delete timetable</h2><p>'+esc(branch)+' only. Started periods and attendance are kept.</p>'+
+  '<form data-delete-periods><label>Date range<select name="scope"><option value="week">Displayed week</option><option value="month">Calendar month of displayed week</option></select></label>'+
+  '<p role="status" data-delete-result></p><div class="ttable-actions"><button class="quiet" type="button" data-delete-cancel>Cancel</button>'+
+  '<button class="action ttable-delete-confirm" type="submit" disabled>Delete future periods</button></div></form>';
+ anchor.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+ const form=dialog.querySelector('form'), scope=form.elements.scope,status=form.querySelector('[data-delete-result]'),confirm=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-delete-cancel]');
+ let seq=0,busy=false,preview=null;
+ const live=()=>active()&&dialog.open;
+ cancel.addEventListener('click',()=>{if(!busy)dialog.close()});
+ dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault()});
+ async function refresh(){
+  const current=++seq,range=removalRange(week,scope.value);
+  confirm.disabled=true;preview=null;status.textContent='Checking which periods can be deleted…';
+  try{
+   const check=await call({...range,fingerprint:null});if(!live()||seq!==current)return;
+   if(!check||!Number.isInteger(check.eligible)||typeof check.fingerprint!=='string')throw new Error('Invalid preview');
+   preview={...range,fingerprint:check.fingerprint};confirm.disabled=!check.eligible;
+   status.textContent='Dates: '+check.from+' to '+check.through+'. '+check.eligible+' future periods will be permanently deleted. '+check.kept+' started or attendance-linked periods will be kept.'+
+    (check.rolling?' Rolling monthly is still on. Stop it separately if you also want to prevent future months.':'');
+  }catch(error){if(live()&&seq===current)status.textContent=errorText(error);}
+ }
+ scope.addEventListener('change',()=>void refresh());
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(!live()||busy||!preview||confirm.disabled)return;
+  const reviewed=preview;busy=true;scope.disabled=true;cancel.disabled=true;confirm.disabled=true;status.textContent='Deleting reviewed future periods…';
+  try{
+   const result=await call(reviewed);if(!live())return;
+   if(!Number.isInteger(result?.removed))throw Error('Deletion not verified');
+   dialog.close();onDeleted(result.removed);
+  }catch(error){
+   if(live()){preview=null;status.textContent=errorText(error)+' Close and reopen to review the current timetable.';}
+  }finally{busy=false;scope.disabled=false;cancel.disabled=false;}
+ });
+ void refresh();
+}
+export function mountPublishedTimetable(root,{call,remove=null,chooseBranch=null,branch=null,active,label,errorText}){
  let seq=0;
- root.innerHTML='<section class="card"><div class="ttable-actions"><h2>Weekly timetable</h2><label>Week starting <input type="date" data-view-week></label></div><p class="muted" data-view-zone></p><div data-view-export></div></section><div data-view-periods></div>';
+ root.innerHTML='<section class="card"><div class="ttable-actions"><h2>Weekly timetable</h2><label>Week starting <input type="date" data-view-week></label></div><p class="muted" data-view-zone></p><div data-view-export></div><p role="status" data-view-status></p></section><div data-view-periods></div>';
  const date=root.querySelector('[data-view-week]'), box=root.querySelector('[data-view-periods]'), exp=root.querySelector('[data-view-export]'), footer=root.querySelector('[data-view-zone]');
  const load=async()=>{
   const seqNo=++seq;exp.replaceChildren();box.innerHTML='<p role="status">Loading the week…</p>';
@@ -76,6 +160,15 @@ export function mountPublishedTimetable(root,{call,active,label,errorText}){
    date.value=v.from;footer.textContent=v.from+' to '+v.through+' · '+zone;
    box.innerHTML=timetableMarkup(rows,{zone})+(rows.length===1601?'<p>Too many periods for one view. Choose a branch to narrow the timetable.</p>':'');
    if(rows.length){exp.innerHTML=buttons();bindExports(exp,rows,zone,false,label+'-'+v.from);}
+   if(remove&&branch){
+    const button=document.createElement('button');button.type='button';button.className='quiet ttable-delete';button.textContent='Delete timetable';
+    exp.append(button);button.addEventListener('click',()=>openDeleteTimetable(root,{week:v.from,branch,call:remove,active,errorText,onDeleted:n=>{
+     root.querySelector('[data-view-status]').textContent=n+' future periods deleted.';void load();
+    }}));
+   }else if(chooseBranch&&rows.length){
+    const button=document.createElement('button');button.type='button';button.className='quiet ttable-delete';button.textContent='Delete timetable…';
+    exp.append(button);button.addEventListener('click',()=>{if(active())chooseBranch()});
+   }
   }catch(err){if(active()&&seqNo===seq)box.innerHTML='<p role="alert">'+esc(errorText(err))+'</p>';}
  };
  date.addEventListener('change',()=>void load());void load();return ()=>{seq++};
