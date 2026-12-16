@@ -66,7 +66,7 @@ function mountStyle(doc){
  css.dataset.schoolsMemberships='';doc.head.append(css);
 }
 
-export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId=null,schoolName='',schoolStatus=null}){
+export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId=null,schoolName='',schoolStatus=null,assignmentOnly=false}){
  const doc=root.ownerDocument??document;
  mountStyle(doc);
  const el=(tag,text,classes)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;if(classes)n.className=classes;return n;};
@@ -133,7 +133,7 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
    const status=note('');
    handleForm(form,btn(p?'Save draft changes':'Create draft','primary'),status,async()=>{
      const code=currency.value.trim().toUpperCase(), title=name.value.trim();
-     if(!title||title.length>120||!/^\p{ASCII}{3}$/u.test(code)||!/^[A-Z]{3}$/.test(code))throw invalid('Enter a plan name and a three-letter currency code.');
+     if(!title||title.length>120||!/^[A-Z]{3}$/.test(code))throw invalid('Enter a plan name and a three-letter currency code.');
      let minor, fs;
      try{minor=majorToMinor(amount.value,code);fs=cleanFeatures([...checks].filter(([,c])=>c.checked).map(([f])=>f).concat(custom.value.split(/\r?\n/)));}catch(e){throw invalid(e.message);}
      await rpc('schools_save_plan',{p_name:title,p_billing_interval:interval.value,p_price_minor:minor,p_currency:code,p_features:fs,p_plan_id:p?.id??null});
@@ -217,7 +217,7 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      },'Could not save the assignment. Your selections are still here. Check the dates and refresh if another operator changed the school or plan.');
      selected.append(f);
    }
-   selected.append(history(data.items,today));return selected;
+   if(!assignmentOnly)selected.append(history(data.items,today));return selected;
  }
  async function refresh(message=''){
    const today=ukToday();
@@ -235,7 +235,8 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      if(message)next.push(note(message,'success'));
      if(platform){
        if(schoolId)next.push(assignmentPanel(today));
-       next.push(...catalogue());
+       if(!assignmentOnly)next.push(...catalogue());
+       else if(!schoolId)next.push(note('Select a school before assigning a membership.'));
      }else{
        const own=panel('Current membership','Read-only. Contact your platform administrator to request a change.');
        if(data.current.length){const list=el('ul',undefined,'membership-list');for(const a of data.current)list.append(formatItem(a,today));own.append(list);}
