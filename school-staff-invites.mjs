@@ -35,7 +35,7 @@ export function mountPendingStaffInvites(root,{items,active,accept,refresh}){
  root.append(node('p','Accept an invitation to add that school to your workspace.'));
  for(const i of items){
   if(!i?.invite_id||!i.school_id)continue;
-  const row=node('div'), text=node('span',String(i.school_name??'School')+' · '+label(i.role)), action=button('Accept invitation');
+  const row=node('div'), text=node('span',String(i.school_name??'School')+' · '+(i.kind==='guardian'?'Guardian':label(i.role))), action=button('Accept invitation');
   row.className='row between';row.append(text,action);root.append(row);
   let busy=false, accepted=false;
   action.addEventListener('click',async()=>{

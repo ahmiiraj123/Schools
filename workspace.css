@@ -123,3 +123,17 @@
 .student-card-control:hover{background:#f7f9f8}.student-card-control:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.student-card-identity{display:grid;gap:.2rem;overflow-wrap:anywhere}.student-card-identity small,.student-card-number{color:#53625d}.student-card-open{font-size:1.35rem;line-height:1}.student-card-readonly[open] .student-card-open{transform:rotate(90deg)}
 .student-card-control .student-card-number{grid-column:2 / -1;margin-top:-.3rem;font-size:.8rem;overflow-wrap:anywhere}.student-card-readonly>.student-card-number{padding:0 .8rem .75rem 4.1rem;margin:0;font-size:.875rem;overflow-wrap:anywhere}.student-card-readonly>summary::-webkit-details-marker{display:none}
 .student-card-links{margin:0 .8rem .75rem;max-width:calc(100% - 1.6rem);white-space:normal;text-align:left}
+
+.student-access-panel{margin-top:16px;background:#f8fafd}
+.student-access-panel details>summary{margin:.4rem 0}
+.student-guardian-invite{display:grid;gap:.3rem;max-width:34rem}
+.student-access-check{display:flex;align-items:flex-start;gap:.55rem}
+.student-access-check input[type=checkbox]{width:1.1rem;min-height:1.1rem;height:1.1rem;flex:none;margin:.15rem 0 0}
+.student-guardian-invite button{justify-self:start}
+.subject-catalogue-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:.75rem}
+.subject-catalogue-head label{flex:1 1 14rem;max-width:28rem}
+.subject-catalogue-head button{margin-left:auto}
+.subject-create-classes{max-height:45vh;overflow:auto;padding:.2rem}
+.subject-create-classes fieldset{border:1px solid var(--line);border-radius:10px;margin:.65rem 0;padding:.45rem .75rem}
+.subject-create-classes .subject-class-choice{display:flex;align-items:center;gap:.6rem;min-height:44px}
+.subject-class-choice input[type=checkbox]{width:1.15rem;height:1.15rem;min-height:0;margin:0;accent-color:var(--blue)}

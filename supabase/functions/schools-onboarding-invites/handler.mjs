@@ -3,7 +3,7 @@ const RETURN=ORIGIN+'/account';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const staff=new Set(['principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse']);
-const errors={invalid_request:400,not_authorized:403,mail_not_configured:503,invite_in_progress:409,invite_needs_review:409,temporarily_unavailable:503};
+const errors={invalid_request:400,not_authorized:403,mail_not_configured:503,guardian_already_linked:409,invite_in_progress:409,invite_needs_review:409,temporarily_unavailable:503};
 const fixed={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','vary':'Origin'};
 const cors={...fixed,'access-control-allow-origin':ORIGIN,'access-control-allow-headers':'authorization, apikey, content-type','access-control-allow-methods':'POST, OPTIONS'};
 
@@ -35,13 +35,14 @@ export function createOnboardingInviteHandler({supabaseUrl,anonKey,serviceKey,se
    try{p=await read(req);}catch{return response('invalid_request');}
    if(!p||typeof p!=='object'||Array.isArray(p))return response('invalid_request');
    const email=typeof p.email==='string'?p.email.trim().toLowerCase():'';
-   const kind=p.kind, school=p.school_id, student=kind==='student'?p.student_id:null;
-   const role=kind==='student'?'student':p.role;
+   const kind=p.kind, school=p.school_id, student=kind==='student'||kind==='guardian'?p.student_id:null;
+   const role=kind==='student'?'student':kind==='guardian'?'parent':p.role;
    const keys=Object.keys(p).sort().join(',');
    if(!UUID.test(school??'')||!EMAIL.test(email)||email.length>254||/[\x00-\x1f\x7f]/.test(email)||
       (kind==='student'&&(!UUID.test(student??'')||keys!=='email,kind,school_id,student_id'))||
+      (kind==='guardian'&&(!UUID.test(student??'')||p.verified!==true||keys!=='email,kind,school_id,student_id,verified'))||
       (kind==='staff'&&(!staff.has(role)||keys!=='email,kind,role,school_id'))||
-      (kind!=='staff'&&kind!=='student'))return response('invalid_request');
+      (kind!=='staff'&&kind!=='student'&&kind!=='guardian'))return response('invalid_request');
    let actor;
    try{
      const who=await backend('/rest/v1/rpc/schools_onboarding_invite_actor',
