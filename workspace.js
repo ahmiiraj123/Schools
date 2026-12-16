@@ -973,14 +973,15 @@ async function classDirectoryPage(run,notice,classId,offset){
  const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Classes'&&state.classDetail===classId;
  const note=notice?'<p class="note" role="status">'+text(notice)+'</p>':'';
  const canManage=can.Classes(), canEnrol=manageStudentProfiles();
+ const teacherScoped=role('teacher')&&!canManage&&!role('receptionist','exam_officer');
  const [branches,result,year]=await Promise.all([
   records('school_branches',core.school_branches,{school,limit:250,order:'name.asc,id.asc'}),
   records('school_classes',core.school_classes,{school,limit:classId?1:51,offset:classId?0:offset,filters:classId?{id:classId}:{},order:'name.asc,academic_year.desc,id.asc'}),
   !classId&&canManage?rpc('schools_current_class_year',{p_school_id:school}).catch(()=>null):null
  ]);
  if(!current())return;
- if(classId&&!result.some(r=>r.id===classId)){void openPage('Classes','That class is not available in the selected branch.');return;}
  const list=Array.isArray(result)?result:[];
+ if(classId&&!list.some(r=>r.id===classId)){void openPage('Classes',teacherScoped?'That class is not linked to your account in this view.':'That class is not available in the selected branch.');return;}
  state.cache={branches,list,classes:list,classYear:year};
  const mayCount=canManage||role('teacher');
  const classIds=list.slice(0,50).map(c=>c.id).filter(uuid);
@@ -991,7 +992,7 @@ async function classDirectoryPage(run,notice,classId,offset){
  if(!classId){
   const counts=await countRequest;if(!current())return;
   const canAdd=canManage&&branches.length>0;
-  screen.innerHTML='<div class="class-directory-heading">'+title('Classes',branch?'Classes in '+lookup(branches,branch):'Choose a class to see its students, subjects and schedule.')+
+  screen.innerHTML='<div class="class-directory-heading">'+title('Classes',teacherScoped?(branch?'Your linked classes in '+lookup(branches,branch)+'.':'Only classes linked to your account are shown.'):branch?'Classes in '+lookup(branches,branch):'Choose a class to see its students, subjects and schedule.')+
    (canAdd?'<button type="button" class="action" data-class-add>Add class</button>':'')+'</div>'+note+
    (list.length?'<ul class="class-directory class-directory-grid">'+list.slice(0,50).map(r=>{
     const total=counts.get(r.id);
@@ -999,7 +1000,7 @@ async function classDirectoryPage(run,notice,classId,offset){
      '<span class="class-directory-card-top"><small>'+text(lookup(branches,r.branch_id,'Branch'))+'</small>'+chevron+'</span>'+
      '<strong>'+text(r.name)+'</strong><span class="class-directory-card-meta"><span>'+text(r.room_number?'Room '+r.room_number:'Room not assigned')+'</span><span>'+text(r.academic_year||'')+'</span></span>'+
      (Number.isInteger(total)?'<span class="class-directory-count">'+labelCount(total)+'</span>':'')+'</button></li>';
-   }).join('')+'</ul>':empty('No classes found.'))+
+   }).join('')+'</ul>':empty(teacherScoped?(branch?'No classes are linked to your account in this branch.':'No classes are linked to your account yet.'):'No classes found.'))+
    showPagePager(list.length,offset)+
    (canAdd?'<dialog id="class-create-dialog" aria-label="Add class"><div class="class-dialog-top"><button type="button" class="quiet" data-close-add-class aria-label="Close add class form">Cancel</button></div>'+classForm(branches,null,year)+'</dialog>':'');
   return;

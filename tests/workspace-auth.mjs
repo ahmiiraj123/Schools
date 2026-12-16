@@ -12,7 +12,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={events:{},addEventListener(n,f){
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let classCountMode=false,scienceLinked=false;const countedClass='00000000-0000-4000-8000-000000000125';
+let classCountMode=false,scienceLinked=false,teacherClassMode=false,teacherClassAssigned=true;const countedClass='00000000-0000-4000-8000-000000000125';
 let features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};
 const selectorA={id:'9b94e29b-a0e5-4c57-98af-d9ac2c845651',name:'Alpha School',slug:'alpha',status:'active'};
 const selectorB={id:'8eeb671a-bece-46a7-a655-09aa2ee4c8cb',name:'Beta School',slug:'beta',status:'pending'};
@@ -163,6 +163,10 @@ const fetch=async (url,options)=>{
   if(path.includes('school_classes')&&path.includes('order=name.asc%2Cacademic_year.desc%2Cid.asc')&&path.includes('limit=250'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000088',name:'Year 8 A',branch_id:'first',academic_year:'2026'}]);
   if(path.endsWith('schools_create_subject_with_classes'))return jsonResponse(200,'00000000-0000-4000-8000-000000000099');
   if(path.endsWith('schools_class_roster_counts'))return jsonResponse(200,[{class_id:countedClass,student_count:125}]);
+  if(teacherClassMode&&role==='teacher'&&path.startsWith('/rest/v1/school_classes?')){
+   const idFilter=new URLSearchParams(path.split('?')[1]).get('id');
+   return jsonResponse(200,teacherClassAssigned&&(!idFilter||idFilter==='eq.'+countedClass)?[{id:countedClass,name:'Linked Grade 8A',branch_id:'first',room_number:'B-12',academic_year:'2026–27'}]:[]);
+  }
   if(classCountMode&&path.includes('school_classes'))return jsonResponse(200,[{id:countedClass,name:'Grade 8 A',branch_id:'first',room_number:'B-12',academic_year:'2026–27'}]);
   if(path.includes('school_classes'))return jsonResponse(200,[{id:'one',name:'Year 8',branch_id:'first',academic_year:'2026'}]);
   if(path.includes('school_branches'))return jsonResponse(200,[{id:'first',name:'Main branch'}]);
@@ -572,6 +576,20 @@ assert.equal(JSON.parse(requests.findLast(x=>x.path==='/rest/v1/school_lessons'&
 ctx.resetSession();role='teacher';await signin();const teacherReadStart=requests.length;
 await ctx.openPage('Timetable');assert.doesNotMatch($('screen').innerHTML,/Alex Teacher|name="teacher"/);
 assert.equal(requests.slice(teacherReadStart).some(x=>x.path.endsWith('schools_timetable_teachers')),false);
+teacherClassMode=true;
+await ctx.openPage('Classes');
+assert.match($('screen').innerHTML,/Only classes linked to your account are shown/);
+assert.match($('screen').innerHTML,/Linked Grade 8A/);
+assert.doesNotMatch($('screen').innerHTML,/data-class-add/);
+await ctx.openPage('Classes','',null,'00000000-0000-4000-8000-000000000777');
+await new Promise(resolve=>setImmediate(resolve));
+assert.match($('screen').innerHTML,/That class is not linked to your account/);
+assert.equal(ctx.state.classDetail,null);
+teacherClassAssigned=false;
+await ctx.openPage('Classes');
+assert.match($('screen').innerHTML,/No classes are linked to your account yet/);
+teacherClassMode=false;
+
 
 ctx.resetSession();role='owner';await signin();await ctx.openPage('Admissions');
 const enrolledTarget='00000000-0000-4000-8000-000000000004';
