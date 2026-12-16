@@ -1,7 +1,7 @@
 name: Schools feature flags SQL
 on:
   push:
-    branches: [schools-feature-flags-db]
+    branches: [schools-feature-flags-db, schools-optional-module-flags-db]
   pull_request:
     paths:
       - 'supabase/migrations/*scoped_feature_flags.sql'
@@ -29,4 +29,4 @@ jobs:
       - name: Run disposable SQL fixture
         env:
           PGPASSWORD: fixture-only
-        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/schools_feature_test_bootstrap.sql -f supabase/migrations/20261216100500_schools_scoped_feature_flags.sql -f supabase/tests/schools_scoped_feature_flags.sql
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/schools_feature_test_bootstrap.sql -f supabase/migrations/20261216100500_schools_scoped_feature_flags.sql -f supabase/tests/schools_scoped_feature_flags.sql -f supabase/tests/schools_optional_module_feature_bootstrap.sql -f supabase/migrations/20261216102000_schools_optional_module_scoped_feature_flags.sql -f supabase/tests/schools_optional_module_features.sql
