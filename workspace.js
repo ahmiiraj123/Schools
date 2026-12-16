@@ -262,6 +262,7 @@ const employees=['owner','principal','vice_principal','administrator','reception
 const manageStudentProfiles=()=>role('owner','administrator');
 const transporters=['owner','administrator','principal','transport_manager'];
 const role=(...names)=>state.members.some(m=>m.school_id===state.school?.id&&names.includes(m.role));
+const studentOnly=()=>role('student')&&!state.members.some(m=>m.school_id===state.school?.id&&m.active!==false&&m.role!=='student');
 const can={
  Classes:()=>role(...managers), Admissions:()=>role(...managers,'receptionist'),Students:()=>role(...managers),Attendance:()=>role(...managers,'teacher'),
  'Fees & finance':()=>role(...finance),'School settings':()=>role('owner','administrator'),'Staff access':()=>role('owner'),
@@ -440,6 +441,31 @@ async function openPage(name,notice='',admissionStudent=null){
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
  state.cache=records;screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawStaffTime(records,offset)+refreshButtons()+'</div>';return;
+ }
+ if(name==='Timetable'&&studentOnly()){
+  const school=state.school.id;
+  const data=await rpc('schools_my_timetable',{p_school_id:school});
+  if(!still(run)||state.school?.id!==school||state.screen!==name)return;
+  screen.innerHTML=title('My timetable','See your current and upcoming lessons.')+
+   '<section class="card"><h2>Current class</h2><div id="student-current-lesson"></div></section>'+
+   '<section class="card"><h2>Upcoming classes</h2><div id="student-upcoming-lessons"></div></section>'+refreshButtons();
+  const update=()=>{
+   if(!still(run)||state.school?.id!==school||state.screen!==name)return;
+   const elapsed=performance.now()-opened, now=serverTime+elapsed;
+   const {current,upcoming}=studentLessonGroups(data?.lessons,now);
+   const drawRows=rows=>table(['Subject','Class','Starts','Ends','Room'],rows.map(row=>[
+    escapeText(row.subject),escapeText(row.class_name),escapeText(lessonDate(row.begins_at,data?.time_zone)),
+    escapeText(lessonDate(row.ends_at,data?.time_zone)),escapeText(row.room||'Room not assigned')
+   ]));
+   const hall=$('student-current-lesson'), next=$('student-upcoming-lessons');
+   if(hall)hall.innerHTML=current.length?drawRows(current):empty('No class is in progress right now.');
+   if(next)next.innerHTML=upcoming.length?drawRows(upcoming.slice(0,50)):empty('No upcoming classes.');
+  };
+  const opened=performance.now(), parsed=Date.parse(data?.server_now), serverTime=Number.isFinite(parsed)?parsed:Date.now();
+  update();const timer=setInterval(update,10000);
+  document.addEventListener('visibilitychange',update);
+  reportCleanup=()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update);};
+  return;
  }
  if(name==='Timetable draft'){
  const [classes,subjects]=await Promise.all([
@@ -678,6 +704,21 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  })):empty('No accessible school memberships.'))+'</section>';
  case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Bank payment details</h2><p>Loading payment settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
+}
+function studentLessonGroups(lessons,now){
+ const current=[],upcoming=[];
+ for(const row of Array.isArray(lessons)?lessons:[]){
+  const starts=Date.parse(row?.begins_at), ends=Date.parse(row?.ends_at);
+  if(!Number.isFinite(starts)||!Number.isFinite(ends)||ends<=starts||ends<=now)continue;
+  (starts<=now?current:upcoming).push(row);
+ }
+ const ascending=(a,b)=>Date.parse(a.begins_at)-Date.parse(b.begins_at);
+ return {current:current.sort(ascending),upcoming:upcoming.sort(ascending)};
+}
+function lessonDate(value,zone){
+ const options={weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZoneName:'short',timeZone:zone||'UTC'};
+ try{return new Intl.DateTimeFormat(undefined,options).format(new Date(value));}
+ catch{return new Intl.DateTimeFormat(undefined,{...options,timeZone:'UTC'}).format(new Date(value));}
 }
 function displayDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(+d)?'—':d.toLocaleString()}
 function money(n,c){try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).format(Number(n)/100)}catch{return '—'}}
