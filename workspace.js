@@ -50,6 +50,7 @@ function nameError(error){
  if(error.code==='40001')return error.serverMessage||'The saved timetable changed. Reload and review it again.';
  if(error.code==='P0006')return error.serverMessage||'Check the month and any active rolling timetable.';
  if(error.code==='P0003')return 'That break overlaps a scheduled period, or the chosen period overlaps a branch break. Choose a different time.';
+ if(error.code==='P0013')return 'This subject is linked to a class, timetable, assignment or exam. No records were deleted.';
  if(error.code==='23P01')return 'A timetable conflict appeared after this draft. Refresh the timetable and generate a new draft.';
  if(error.status===409||error.code==='23505')return 'That record already exists or changed while you were working.';
  if(error.status===429)return 'Too many attempts. Please wait before trying again.';
@@ -806,10 +807,20 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  '<details class="platform-setup"><summary>Create a school</summary>'+form('createSchool','School details',field('School name','text','name','required maxlength="100"')+field('School slug','text','slug','required maxlength="63" pattern="[a-z0-9][a-z0-9-]+"')+field('First branch','text','branch','required maxlength="100"')+state.cache.schoolSetup,'Create school and continue')+'</details>'+
  '<section class="card platform-directory"><div class="platform-subhead"><h2>School directory</h2><button type="button" class="quiet" data-target="Membership plans">Manage plan catalogue</button></div>'+
  (rows.length?table(['School','Status','Management','Change status'],rows.slice(0,50).map(r=>['<div class="platform-school-cell"><strong>'+text(r.name)+'</strong><small>'+text(r.slug)+'</small></div>',status(r.status),'<div class="platform-actions"><button type="button" class="quiet" data-manage-school="'+text(r.id)+'">School access</button><button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button></div>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',['pending','active','suspended'].map(v=>'<option value="'+v+'"'+(v===r.status?' selected':'')+'>'+short(v)+'</option>').join(''))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'))+'</section>';
- case 'Subjects':return (state.branch?'<p class="note">This subject list is shared across all branches. Assign subjects to a particular class from Classes.</p>':'')+
-  form('subject','Add subject',field('Subject name','text','name','required maxlength="100"'),'Add subject')+
-  (rows.length?table(['Subject'],rows.map(r=>[text(r.name)])):empty('No subjects yet.'))+
-  button('Go to classes','Classes');
+ case 'Subjects':{
+  const manage=can.Timetable(),remove=role(...managers);
+  const controls=r=>{
+   const identity='<input type="hidden" name="id" value="'+text(r.id)+'"><input type="hidden" name="expected" value="'+text(r.name)+'">';
+   return '<div class="stack"><details><summary>Edit</summary>'+form('subjectRename','Edit subject',identity+
+    field('Subject name','text','name','required maxlength="100" value="'+text(r.name)+'"'),'Save name')+'</details>'+
+    (remove?'<details><summary>Delete</summary>'+form('subjectDelete','Delete subject',identity+
+     '<p class="span">Permanently delete '+text(r.name)+'? Subjects linked to classes, timetables, assignments or exams are protected.</p>','Delete unused subject')+'</details>':'')+'</div>';
+  };
+  return (state.branch?'<p class="note">This subject list is shared across all branches. Assign subjects to a particular class from Classes.</p>':'')+
+   (manage?form('subject','Add subject',field('Subject name','text','name','required maxlength="100"'),'Add subject'):'')+
+   (rows.length?table(manage?['Subject','Actions']:['Subject'],rows.map(r=>manage?[text(r.name),controls(r)]:[text(r.name)])):empty('No subjects yet.'))+
+   button('Go to classes','Classes');
+ }
  case 'Admissions':return (editable&&branches.length?form('admission','New application',branchesPicker()+field('Applicant name','text','name','required maxlength="100"')+select('Stage','stage',option('enquiry','Enquiry')+option('applied','Applied')),'Create application'):'')+
  (rows.length?table(['Applicant','Branch','Stage','Actions'],rows.map(r=>{
  const next={enquiry:['applied','rejected'],applied:['interview','approved','rejected'],interview:['approved','rejected'],approved:['rejected']}[r.stage]??[];
@@ -884,7 +895,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,teacherSubject:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,teacherSubject:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -937,6 +948,13 @@ async function submitRecord(formEl){
  }
  case 'teacherLink':case 'guardianLink':case 'studentLink':{if(!uuid(a.user)||!uuid(a.target))throw new ApiError(400);if(key==='teacherLink'&&(state.screen!=='Classes'||state.cache.teacherLink?.id!==a.target||!state.cache.teacherLink?.teachers.some(row=>row.user_id===a.user&&(a.active==='true'?row.membership_active:row.assigned))))throw new ApiError(400);if(key==='guardianLink'&&a.active==='true'&&a.verified!=='yes')throw new ApiError(400);const fn={teacherLink:'schools_set_teacher_assignment',guardianLink:'schools_set_guardian_link',studentLink:'schools_set_student_account'}[key];await rpc(fn,{...schoolKey,[key==='teacherLink'?'p_class_id':'p_student_id']:a.target,p_user_id:a.user,p_active:a.active==='true'});linkTarget=[key==='teacherLink'?'teacher':'guardian',a.target];break;}
  case 'subject':await payload('school_subjects',{...scope,name:a.name.trim()});break;
+ case 'subjectRename':case 'subjectDelete':{
+  const remove=key==='subjectDelete',name=String(a.name??'').trim();
+  if(state.screen!=='Subjects'||!uuid(a.id)||!state.cache.list?.some(r=>r.id===a.id&&r.name===a.expected)||(!remove&&(!name||name.length>100)))throw new ApiError(400);
+  const done=await rpc('schools_manage_subject',{...schoolKey,p_subject_id:a.id,p_expected_name:a.expected,p_action:remove?'delete':'rename',p_name:remove?null:name});
+  if(done!==true)throw new ApiError(502);
+  if(still(ver))await openPage('Subjects',remove?'Subject deleted.':'Subject name updated.');
+  return;}
  case 'lesson':if(state.screen!=='Timetable'||!state.cache.teachers?.some(row=>row.user_id===a.teacher&&row.membership_active===true)||!state.cache.classes.some(row=>row.id===a.class)||!state.cache.subjects.some(row=>row.id===a.subject)||!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
  await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:datetime(a.start),ends_at:datetime(a.end),room:a.room.trim().toLowerCase()});break;
  case 'assignment':if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
