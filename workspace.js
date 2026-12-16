@@ -478,7 +478,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school?.id,branch=state.branch?.id??null,token=state.token;
   const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name;
   const [mod,branches]=await Promise.all([
-   import('./school-admissions.mjs?v=visible-stages-1'),
+   import('./school-admissions.mjs?v=simpler-result-details-1'),
    records('school_branches',core.school_branches,{school,limit:250,order:'name.asc'})
   ]);
   if(!current())return;
