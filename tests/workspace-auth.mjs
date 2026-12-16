@@ -731,11 +731,13 @@ $('class-subject-editor').querySelector('[data-close-subject-editor]').events.cl
 assert.equal($('class-subject-editor').open,false);
 assert.match($('screen').innerHTML,/<dialog id="class-edit"/);
 assert.doesNotMatch($('screen').innerHTML,/<section id="class-edit"/);
+assert.doesNotMatch($('screen').innerHTML,/id="class-monthly-fee"/,'monthly fee must not render outside the closed Edit class dialog');
 document.events.click({target:{closest:selector=>selector==='button'?{dataset:{editClass:countedClass},hasAttribute:()=>false}:null}});
 assert.equal($('class-edit').open,true);
 assert.match($('class-edit').innerHTML,/Edit class/);
 assert.match($('class-edit').innerHTML,/Grade 8 A/);
 assert.match($('class-edit').innerHTML,/Save class/);
+assert.match($('class-edit').innerHTML,/<\/form><section id="class-monthly-fee"/,'fee form mounts after the class form, never nested inside it');
 assert.doesNotMatch($('class-edit').innerHTML,/name="room"|Room number/);
 document.events.click({target:{closest:selector=>selector==='button'?{dataset:{},hasAttribute:n=>n==='data-close-edit-class'}:null}});
 assert.equal($('class-edit').open,false);
