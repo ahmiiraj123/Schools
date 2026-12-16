@@ -248,3 +248,11 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .attendance-history-form label{margin:0 0 .15rem}
 .attendance-history-form [role=status]{width:100%;min-height:0;margin:0}
 .attendance-history-form [role=status]:empty{display:none}
+
+.timetable-today-heading h2,.timetable-today-heading p{margin:0}
+.timetable-today-heading{margin-bottom:.75rem}
+.timetable-today-periods{list-style:none;padding:0;margin:0}
+.timetable-today-period{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:.65rem 1rem;align-items:center;padding:.65rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.timetable-today-period small{display:block}
+.timetable-today-period>div:last-child{display:flex;gap:.35rem .65rem;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+@media(max-width:440px){.timetable-today-period{grid-template-columns:1fr}.timetable-today-period>div:last-child{justify-content:flex-start}}
