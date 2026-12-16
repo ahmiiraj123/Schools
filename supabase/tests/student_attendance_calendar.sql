@@ -36,7 +36,7 @@ do $$
 declare t uuid:='00000000-0000-0000-0000-000000000001'; old_class uuid:='00000000-0000-0000-0000-000000000003'; current_class uuid:='00000000-0000-0000-0000-000000000009';
  subject uuid:='00000000-0000-0000-0000-000000000005'; teacher uuid:='00000000-0000-0000-0000-000000000021';
  pupil uuid:='00000000-0000-0000-0000-000000000022'; peer uuid:='00000000-0000-0000-0000-000000000023';
- present_l uuid:=gen_random_uuid(); late_l uuid:=gen_random_uuid(); absent_l uuid:=gen_random_uuid(); leave_l uuid:=gen_random_uuid(); draft_l uuid:=gen_random_uuid(); peer_l uuid:=gen_random_uuid();
+ present_l uuid:=gen_random_uuid(); late_l uuid:=gen_random_uuid(); absent_l uuid:=gen_random_uuid(); leave_l uuid:=gen_random_uuid(); draft_l uuid:=gen_random_uuid(); pending_l uuid:=gen_random_uuid(); peer_l uuid:=gen_random_uuid();
  tomorrow date:=(statement_timestamp() at time zone 'Asia/Karachi')::date+1; v jsonb;
 begin
  insert into public.school_lessons(school_id,id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room) values
@@ -44,11 +44,12 @@ begin
   (t,late_l,old_class,subject,teacher,'2024-02-02 04:00+00','2024-02-02 05:00+00','fixture'),
   (t,absent_l,old_class,subject,teacher,'2024-02-03 04:00+00','2024-02-03 05:00+00','fixture'),
   (t,leave_l,old_class,subject,teacher,'2024-02-04 04:00+00','2024-02-04 05:00+00','fixture'),
+  (t,pending_l,old_class,subject,teacher,'2024-02-04 07:00+00','2024-02-04 08:00+00','fixture'),
   (t,draft_l,old_class,subject,teacher,'2024-02-05 04:00+00','2024-02-05 05:00+00','fixture'),
   (t,peer_l,old_class,subject,teacher,'2024-02-07 04:00+00','2024-02-07 05:00+00','fixture');
  insert into schools_private.lesson_attendance(school_id,lesson_id,student_id,status,marked_by,teacher_draft) values
   (t,present_l,pupil,'present',teacher,false),(t,late_l,pupil,'late',teacher,false),
-  (t,absent_l,pupil,'absent',teacher,true),(t,draft_l,pupil,'present',teacher,true),(t,peer_l,peer,'absent',teacher,false);
+  (t,absent_l,pupil,'absent',teacher,true),(t,pending_l,pupil,'absent',teacher,true),(t,draft_l,pupil,'present',teacher,true),(t,peer_l,peer,'absent',teacher,false);
  insert into schools_private.lesson_attendance_publications(school_id,lesson_id,pupil_ids,published_at) values
   (t,present_l,array[pupil],'2024-02-01 20:00+00'),(t,absent_l,array[pupil],'2024-02-03 20:00+00'),
   (t,leave_l,array[pupil],'2024-02-04 20:00+00'),(t,peer_l,array[peer],'2024-02-07 20:00+00');
@@ -64,7 +65,7 @@ begin
   or (v->>'excused')::numeric<>1 or v->'days'->0->>'status'<>'present' or v->'days'->1->>'status'<>'late'
   or v->'days'->2->>'status'<>'absent' or v->'days'->3->>'status'<>'excused' or v->'days'->4->>'status'<>'unmarked'
   or v->'days'->5->>'status'<>'present' or v->'days'->6->>'status'<>'unmarked' then
-  raise exception 'Wrong localized month or incorrect retained student history: %',v;end if;
+  raise exception 'Wrong localized month or incorrect attendance visibility (approved leave plus hidden draft): %',v;end if;
  v:=public.schools_my_attendance_summary(t,'week','2024-02-01');
  if v->>'start_date'<>'2024-01-29' or v->>'end_date'<>'2024-02-04' or (v->>'attendance_percent')::numeric<>66.67
   then raise exception 'Wrong Monday to Sunday rollup: %',v;end if;
