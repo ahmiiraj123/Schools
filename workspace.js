@@ -802,7 +802,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id;
   const data=await rpc('schools_my_timetable',{p_school_id:school});
   if(!still(run)||state.school?.id!==school||state.screen!==name)return;
-  screen.innerHTML=title('My timetable','See your current and upcoming lessons.')+
+  screen.innerHTML=title('My timetable','See today’s periods and your upcoming lessons.')+
+   '<section id="timetable-today" class="card"></section>'+
    (data?.rolling_active===true?'<section class="card"><h2>Current class</h2><div id="student-current-lesson"></div></section>':'')+
    '<div id="published-timetable"></div>'+refreshButtons();
   const update=()=>{
@@ -1218,7 +1219,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  form('lesson','Schedule lesson','<p class="span muted">Add a one-off extra or makeup class without changing the rolling timetable.</p>'+classPicker()+subjectPicker()+select('Teacher','teacher',option('','Choose class and subject first'))+
  field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"')+'<p class="span muted" data-lesson-teacher-hint></p>','Schedule lesson'):
  empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):'')+
- '<div id="published-timetable"></div>';}
+ (teacherWorkspace()?'<section id="timetable-today" class="card"></section>':'')+'<div id="published-timetable"></div>';}
  case 'Learning':return (editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'')+
  (rows.length?table(['Assignment','Class','Due','Status','Responses'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft'),'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>'+(editable&&!r.published?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'')])):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
@@ -1660,14 +1661,18 @@ openWorkspace();
 
 
 async function setupPublishedSchedule(run,label){
- const work=await import('./school-timetable-review.mjs?v=4');
+ const personal=studentOnly()||teacherWorkspace();
+ const [work,todayUi]=await Promise.all([import('./school-timetable-review.mjs?v=4'),personal?import('./school-timetable-today.mjs?v=1'):null]);
  if(!still(run)||state.screen!=='Timetable')return;
  const root=$('published-timetable'),school=state.school.id,branch=state.branch?.id??null,token=state.token;
  if(!root)return;
  const active=()=>still(run)&&state.screen==='Timetable'&&state.school?.id===school&&(state.branch?.id??null)===branch&&root.isConnected;
  const clean=work.mountPublishedTimetable(root,{active,label,errorText:nameError,
   call:()=>{if(!active())throw new ApiError(403);return api('/rest/v1/rpc/schools_timetable_active_view',{method:'POST',body:{p_school_id:school,p_branch_id:branch},token});}});
- const earlier=reportCleanup;reportCleanup=()=>{if(typeof earlier==='function')earlier();clean();};
+ const todayRoot=personal?$('timetable-today'):null;
+ const cleanToday=todayRoot?todayUi.mountTodayTimetable(todayRoot,{active,viewer:studentOnly()?'student':'teacher',errorText:nameError,
+  call:()=>{if(!active()||(!studentOnly()&&!teacherWorkspace()))throw new ApiError(403);return rpc('schools_timetable_today',{p_school_id:school,p_branch_id:branch});}}):null;
+ const earlier=reportCleanup;reportCleanup=()=>{if(typeof earlier==='function')earlier();clean();cleanToday?.();};
 }
 function setupLessonRoom(){
  const f=screen.querySelector('form[data-form=lesson]');if(!f)return;
