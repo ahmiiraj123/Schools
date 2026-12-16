@@ -18,20 +18,25 @@ export function slipData(raw,invoiceId){
     !/^\d{6}$/.test(raw.sort_code)||!/^\d{8}$/.test(raw.account_number)||
     typeof raw.sort_code!=='string'||typeof raw.account_number!=='string')return null;
  const recipient=safe(raw.recipient_name), reference=safe(raw.reference);
- if(!recipient||recipient.length>140||!previewable(recipient)||!reference||reference.length>64||!previewable(reference))return null;
+ if(!recipient||recipient.length>120||!previewable(recipient)||!reference||reference.length>64||!previewable(reference))return null;
  const d=/^\d{4}-\d{2}-\d{2}$/.test(raw.due_date??'')?new Date(raw.due_date+'T00:00:00Z'):null;
  const due=d&&!Number.isNaN(+d)?new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'}).format(d):'Not specified';
  return {school:limit(raw.school_name,120), label:limit(raw.invoice_label,120), reference, amount:money(Number(raw.outstanding_minor)), due,
  invoiceReference:limit(raw.invoice_reference,64),
- recipient, sort:raw.sort_code.match(/../g).join('-'), account:raw.account_number,instructions:limit(raw.instructions,360)};
+ recipient, sort:raw.sort_code.match(/../g).join('-'), account:raw.account_number,instructions:limit(raw.instructions,500)};
 }
+// Conservative horizontal measure in em units for Helvetica, including wide capitals.
+const em=c=>/[MW@%ÆŒæœ]/.test(c)?1:/[A-Z0-9£€]/.test(c)?.78:/[mwx]/.test(c)?.85:/[ilI1.,:;!' ]/.test(c)?.42:.71;
 function lines(v,width){
- const result=[];let line='';
+ const result=[];let line='', weight=0;
+ const limit=Math.min(width*.66,38);
  for(const word of safe(v).split(' ')){
-  const chunks=word.match(new RegExp('.{1,'+width+'}','gu'))??[];
-  for(const c of chunks){
-   if(line.length+c.length+1>width){if(line)result.push(line);line=c}
-   else line+=(line?' ':'')+c;
+  const chars=[...word], weighted=chars.reduce((sum,c)=>sum+em(c),0);
+  if(line&&weight+em(' ')+weighted>limit){result.push(line);line='';weight=0}
+  if(line){line+=' ';weight+=em(' ')}
+  for(const c of chars){
+   if(weight+em(c)>limit){result.push(line);line='';weight=0}
+   line+=c;weight+=em(c);
   }
  }
  if(line)result.push(line);
@@ -59,14 +64,14 @@ export function makeSlipPdf(raw,invoiceId,now=new Date()){
   ['SORT CODE / ACCOUNT NUMBER',data.sort+'    /    '+data.account,63],
   ['DUE DATE',data.due,63]
  ];
- if(data.instructions)fields.push(['SCHOOL INSTRUCTIONS',data.instructions,74]);
+ if(data.instructions)fields.push(['SCHOOL INSTRUCTIONS',data.instructions,72]);
  const annotated=fields.map(([name,value,width])=>[name,lines(value,width)]);
  const lineCount=annotated.reduce((sum,[,rows])=>sum+rows.length,0);
- const step=lineCount>17?13:16,gap=lineCount>17?10:15;
+ const gap=10, step=Math.min(16,Math.floor((579-120-fields.length*(18+gap))/Math.max(1,lineCount)));
  let y=579;
  for(const [name,rows] of annotated){
   tx(name,48,y,9,true,'0.08 0.28 0.32');y-=18;
-  for(const row of rows){tx(row,48,y,step===13?11:13,name==='PAYMENT REFERENCE');y-=step}
+  for(const row of rows){tx(row,48,y,Math.min(13,step-1),name==='PAYMENT REFERENCE');y-=step}
   y-=gap;
  }
  rect(48,109,499,1,'0.78 0.84 0.86');
@@ -140,10 +145,10 @@ export async function mountBankSettings(panel,{call,current}){
    if(pattern){node.inputMode='numeric';node.pattern=pattern}
    node.value=settings?.[key]??'';return node;
   }
-  const recipient=input('School bank account name',140,'recipient_name');
+  const recipient=input('School bank account name',120,'recipient_name');
   const sort=input('Sort code (6 digits)',8,'sort_code','[0-9]{6}|([0-9]{2}-){2}[0-9]{2}');
   const account=input('Account number (8 digits)',8,'account_number','[0-9]{8}');
-  const note=add(add(f,'label','Optional instructions'),'textarea');note.maxLength=360;note.value=settings?.instructions??'';
+  const note=add(add(f,'label','Optional instructions'),'textarea');note.maxLength=500;note.value=settings?.instructions??'';
   const save=add(f,'button','Save bank details');save.type='submit';
   const disable=add(f,'button','Disable bank payment slips');disable.type='button';disable.className='quiet';disable.disabled=!configured;
   async function persist(disabling){
