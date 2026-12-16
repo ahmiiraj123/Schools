@@ -735,13 +735,19 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
   const active=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&can.Classes();
-  const mod=await import('./school-teachers.mjs?v=teacher-access-1');if(!active())return;
+  const mod=await import('./school-teachers.mjs?v=teacher-pay-rules-1');if(!active())return;
   screen.innerHTML=title(name,intros[name])+'<div id="teachers-panel" class="stack"></div>'+refreshButtons();
   const accessCall=(method,teacherId,patch={})=>{
    if(!active()||!role('owner')||!uuid(teacherId))throw new ApiError(403);
    return rpc(method,{p_school_id:school,p_teacher_id:teacherId,...patch});
   };
-  await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:nameError,panelAccess:role('owner')?{
+  const canEditPayRules=()=>role('owner','administrator','accountant','hr_manager');
+  const mountPayRules=canEditPayRules()?async(pane,teacherId,visible)=>{
+   const current=()=>visible()&&active()&&canEditPayRules()&&uuid(teacherId);
+   const {mountTeacherPayRules}=await import('./school-teacher-pay-rules.mjs?v=1');if(!current())return;
+   await mountTeacherPayRules(pane,{schoolId:school,teacherId,url:host,key,getToken:tokenForSchoolPage(current)});
+  }:null;
+  await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:nameError,mountPayRules,panelAccess:role('owner')?{
    read:id=>accessCall('schools_teacher_panel_access',id),
    save:(id,panels,canMarkAttendance)=>accessCall('schools_set_teacher_panel_access',id,{p_panels:panels,p_can_mark_attendance:canMarkAttendance})
   }:null,call:values=>{
@@ -963,8 +969,14 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const mod=await import('./school-welfare.mjs');if(!still(run))return;
   await mod.mountSchoolWelfare(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else if(name==='Payroll'){
-  const mod=await import('./school-payroll.mjs');if(!still(run))return;
-  await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:ownRoles.some(r=>['owner','administrator','accountant','hr_manager'].includes(r)),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
+  const mod=await import('./school-payroll.mjs?v=teacher-pay-rules-1');if(!still(run))return;
+  const payManager=()=>role('owner','administrator','accountant','hr_manager');
+  const mountPayRules=payManager()?async(target,visible)=>{
+   const current=()=>visible()&&still(run)&&state.screen==='Payroll'&&state.school?.id===schoolId&&payManager();
+   const {mountTeacherPayRules}=await import('./school-teacher-pay-rules.mjs?v=1');if(!current())return;
+   await mountTeacherPayRules(target,{schoolId,url:host,key,getToken:tokenForSchoolPage(current)});
+  }:null;
+  await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,mountPayRules,canPrepare:payManager(),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
  }else await mountFamily(pane,{api:routeApi,rpc:routeRpc,schoolId,roles:ownRoles,userId:state.account?.id});
  return;
  }

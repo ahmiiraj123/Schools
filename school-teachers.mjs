@@ -28,7 +28,7 @@ export const teacherPanelChoices=[
  ['staff_time','Staff time'],['library','Library'],['calendar_progression','Calendar & progression'],
  ['canteen','Canteen'],['transport','Transport'],['payroll','Payroll'],['family_services','Family services'],['staff_leave','Staff & leave']
 ];
-export async function mountSchoolTeachers(root,{call,active,errorText,branchName,panelAccess}){
+export async function mountSchoolTeachers(root,{call,active,errorText,branchName,panelAccess,mountPayRules}){
  let seq=0,busy=false,teachers=[],teacher=null,classes=[],profileActive=false,focusReturn=null;
  const directory=make(root,'section');directory.className='card';
  make(directory,'h2','Teacher directory');
@@ -50,11 +50,12 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
  search.addEventListener('input',drawDirectory);
  try{const result=await call({});if(!active())return;teachers=result.teachers;if(!Array.isArray(teachers))throw Error();drawDirectory();}
  catch(e){if(active())report.textContent=errorText(e);return;}
- const title=(label,back,action,edit=null)=>{
+ const title=(label,back,action,edit=null,pay=null)=>{
   main.replaceChildren();main.hidden=false;
   const actions=make(main,'div');actions.className='row between';
   button(actions,back,action);
   if(edit)button(actions,'Edit access',edit).setAttribute('aria-haspopup','dialog');
+  if(pay)button(actions,'Pay rules',pay).setAttribute('aria-haspopup','dialog');
   const head=make(main,'h2',label);head.tabIndex=-1;head.focus?.();
  };
  async function openTeacher(t){
@@ -69,7 +70,8 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
  }
  function drawClasses(restoreId=null){
   if(!active()||busy)return;seq++;
-  title(teacher.name,'Back to teachers',backDirectory,profileActive&&typeof panelAccess?.read==='function'&&typeof panelAccess?.save==='function'?()=>void editPanelAccess(teacher):null);
+  title(teacher.name,'Back to teachers',backDirectory,profileActive&&typeof panelAccess?.read==='function'&&typeof panelAccess?.save==='function'?()=>void editPanelAccess(teacher):null,
+   profileActive&&typeof mountPayRules==='function'?()=>void editPayRules(teacher):null);
   make(main,'p',profileActive?'Choose a class to review or update its subjects.':'This teacher is inactive. Existing links can be viewed.');
   if(!classes.length){make(main,'p','No classes are available in this view.');return;}
   const cards=make(main,'div');cards.className='teachers-class-grid';
@@ -82,6 +84,19 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
    badge.className=c.linked?'teacher-class-badge is-linked':'teacher-class-badge';
    if(restoreId===c.id)tile.focus?.();
   }
+ }
+ async function editPayRules(t){
+  if(!active()||busy||!profileActive||teacher?.id!==t.id)return;
+  const run=seq,dialog=make(main,'dialog');dialog.className='platform-dialog teacher-panel-access-dialog';
+  dialog.setAttribute('aria-label','Pay rules for '+t.name);
+  const header=make(dialog,'header');header.className='row between';
+  make(header,'h2','Pay rules · '+t.name);
+  button(header,'Close',()=>dialog.close());
+  const pane=make(dialog,'div');pane.textContent='Loading pay rules…';
+  const current=()=>dialog.open&&live(run)&&teacher?.id===t.id;
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.showModal();
+  try{await mountPayRules(pane,t.id,current);}catch(e){if(current())pane.textContent=errorText(e);}
  }
  async function editPanelAccess(t){
   if(!active()||busy||!profileActive||teacher?.id!==t.id)return;
