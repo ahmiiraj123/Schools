@@ -5,6 +5,7 @@ const escapeText=value=>String(value??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<
 const cfg=window.SCHOOLS_PILOT??{};
 let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
+const tabSession=typeof schoolsTabSession==='function'?schoolsTabSession(window,cfg.sessionOrigin,host):{save(){},restore(){return null},clear(){}};
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
 const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null,documentArchived:false};
 let requestEpoch=0;let reportCleanup=null;
@@ -16,6 +17,7 @@ function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
+ tabSession.clear();
  releaseReports();requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';$('gate').hidden=false;clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
@@ -99,6 +101,7 @@ async function startSession(session,attempt){
  if(attempt!==requestEpoch)return;
  state.schools=Array.isArray(schools)?schools:[];state.members=Array.isArray(members)?members:[];
  state.platform=Array.isArray(platform);
+ tabSession.save(session);
  const allowed=new Set(state.members.map(m=>m.school_id));
  state.schools=state.schools.filter(x=>allowed.has(x.id));
  $('gate').hidden=true;screen.hidden=false;$('signout').hidden=false;
@@ -572,6 +575,14 @@ screen.addEventListener('submit',e=>{
  const formEl=e.target.closest('form[data-form]');if(formEl){e.preventDefault();void submitRecord(formEl)}
 });
 if(!host){$('login').querySelector('button[type=submit]').disabled=true;authMessage('The secure workspace is not configured. You can still use the fictional design preview.')}
+else{
+ const restored=tabSession.restore();
+ if(restored){
+  const attempt=++requestEpoch,submit=$('login').querySelector('button[type=submit]');
+  state.pending=true;submit.disabled=true;authMessage('Checking your existing session…');
+  void startSession(restored,attempt).finally(()=>{submit.disabled=false;if(attempt===requestEpoch)state.pending=false});
+ }
+}
 
 async function recordLinks(kind,id){
  const ver=controller(),panel=$('record-links');
