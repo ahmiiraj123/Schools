@@ -1,3 +1,4 @@
+import {mountStudentManagement} from './school-student-management.mjs?v=1';
 import {mountStudentAccess} from './school-student-access.mjs?v=1';
 const fields=[
  ['display_name','Student name','text',100],
@@ -63,7 +64,7 @@ function compare(el,changes,bases){
  }
  return group;
 }
-export async function mountStudentProfile(root,{call,current,studentId=null,own=false,sendGuardian=null,errorText=()=>'Unable to load the student profile.'}){
+export async function mountStudentProfile(root,{call,current,studentId=null,own=false,sendGuardian=null,onDeleted=null,errorText=()=>'Unable to load the student profile.'}){
  const {el,button,nodeStatus}=ui(root);
  const args=own?{}:{p_student_id:studentId};
  let generation=0;
@@ -139,6 +140,7 @@ export async function mountStudentProfile(root,{call,current,studentId=null,own=
   }
   const gender=own?null:el('section','','card student-profile-gender');
   if(gender)info.append(gender);
+  if(!own&&onDeleted)mountStudentManagement(info,{profile,current:active,call,onDeleted,errorText,onMoved:name=>load('Student moved to '+name+'.')});
   root.replaceChildren(info);
   if(gender&&active())void mountGender(gender,{call,active,studentId:profile.id,errorText});
   if(!own&&active())mountStudentAccess(info,{studentId:profile.id,call,current:active,sendGuardian,errorText});

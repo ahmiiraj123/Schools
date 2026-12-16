@@ -901,7 +901,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Student requests'){
   const school=state.school.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&manageStudentProfiles();
-  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=student-records-1'),import('./school-student-login-requests.mjs?v=1')]);
+  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=student-class-tools-1'),import('./school-student-login-requests.mjs?v=1')]);
   if(!current())return;
   const call=(method,values)=>{if(!current())throw new ApiError(403);return rpc(method,{...values,p_school_id:school,p_branch_id:branch});};
   screen.innerHTML=title(name,'Review profile changes and access requests in one place.')+
@@ -918,16 +918,17 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   return;
  }
  if(['Student details','My profile'].includes(name)){
-  const school=state.school.id,selected=name==='Student details'?state.studentDetail:null;
-  const {mountStudentProfile}=await import('./school-student-profile.mjs?v=student-records-1');
+  const school=state.school.id,branch=state.branch?.id??null,selected=name==='Student details'?state.studentDetail:null;
+  const {mountStudentProfile}=await import('./school-student-profile.mjs?v=student-class-tools-1');
   if(!still(run))return;
-  const current=()=>still(run)&&state.school?.id===school&&state.screen===name&&(name==='My profile'?role('student'):manageStudentProfiles())&&(!selected||state.studentDetail===selected);
-  const call=(method,params={})=>{if(!current())throw new ApiError(403);return rpc(method,{p_school_id:school,...params});};
+  const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name&&(name==='My profile'?role('student'):manageStudentProfiles())&&(!selected||state.studentDetail===selected);
+  const call=(method,params={})=>{if(!current())throw new ApiError(403);return rpc(method,{...params,p_school_id:school});};
   screen.innerHTML=title(name,name==='My profile'?'View your official details and ask the school to approve corrections.':name==='Student details'?'View and update approved details. Enrolment identifiers remain read-only.':'Review changes requested by students in this school.')+
    (name==='Student details'?'<div class="row tenant-actions"><button type="button" class="quiet" data-target="Students">Back to students</button></div>':'')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='student-profile';screen.append(pane);
   await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',
+   onDeleted:name==='Student details'?()=>{if(current()){state.studentDetail=null;void openPage('Students','Student deleted.');}}:null,
    sendGuardian:name==='Student details'&&role('owner')&&cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin
     ?payload=>{if(!current()||payload.student_id!==selected||!role('owner'))throw new ApiError(403,'not_authorized');
      return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{...payload,school_id:school},timeoutMs:45000});
