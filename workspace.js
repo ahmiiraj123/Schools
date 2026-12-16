@@ -314,6 +314,32 @@ async function openPage(name,notice=''){
   await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:routeCurrent,errorText:nameError,
     rpc:(route,body)=>{if(!routeCurrent())throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body,token});},inviteBlockedLabel:typeof cfg.sessionOrigin==='string'&&cfg.sessionOrigin===window.location?.origin?'New owner invitations need a verified school email sender. Until it is configured, link an existing confirmed Owner below.':'Use the dedicated Schools site to set up an invitation.',provisionOwner:cfg.firstOwnerInvitesReady===true&&cfg.sessionOrigin===window.location?.origin?body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token,timeoutMs:45000}):null});return;
  }
+ if(name==='Admissions'){
+  const school=state.school?.id,branch=state.branch?.id??null,token=state.token;
+  const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name;
+  const [mod,branches]=await Promise.all([
+   import('./school-admissions.mjs'),
+   records('school_branches',core.school_branches,{school,limit:250,order:'name.asc'})
+  ]);
+  if(!current())return;
+  screen.innerHTML=title(name,'Collect private applications, review decisions and enrol into the selected branch.');
+  const pane=document.createElement('div');screen.append(pane);
+  const scopedRpc=(route,body)=>{
+   if(!current())throw new ApiError(403);
+   return api('/rest/v1/rpc/'+route,{method:'POST',body:{...body,p_school_id:school},token});
+  };
+  reportCleanup=mod.mountAdmissions(pane,{
+   rpc:scopedRpc,branches,branchId:branch,manager:role(...managers),owner:role('owner'),active:current,errorText:nameError,
+   readClasses:selected=>{if(!current()||(branch&&branch!==selected))throw new ApiError(403);
+    return records('school_classes',core.school_classes,{school,limit:250,order:'name.asc,academic_year.desc',filters:{branch_id:selected}});
+   },
+   requestInvite:cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin&&role('owner')
+    ?body=>{if(!current())throw new ApiError(403);
+      return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{...body,school_id:school},token,timeoutMs:45000});}
+    :null
+  });
+  return;
+ }
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
  state.cache=records;screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawStaffTime(records,offset)+refreshButtons()+'</div>';return;

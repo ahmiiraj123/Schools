@@ -15,7 +15,7 @@ let features={library:true,transport:true,inventory:true,visitors:true,canteen:t
 const selectorA={id:'9b94e29b-a0e5-4c57-98af-d9ac2c845651',name:'Alpha School',slug:'alpha',status:'active'};
 const selectorB={id:'8eeb671a-bece-46a7-a655-09aa2ee4c8cb',name:'Beta School',slug:'beta',status:'pending'};
 let releasePickerA,holdPickerA=false,adminMount;
-let studentMount,reviewMount;
+let studentMount,reviewMount,admissionsMount;
 let gateState='active', gateMount, badgeResult={total:2,membership:2},badgeStatus=200;
 let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, otherOpen=true, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
@@ -102,9 +102,10 @@ const reportsMock=async()=>{window.mountSchoolsAcademicReports=(_el,options)=>{r
 const mountPlanMock=async()=>({mountMembershipGate:(_el,options)=>{gateMount=options},mountMembershipPlans:async (el,options)=>{membershipMount=options}});
 const platformMock=async()=>({mountPlatformAdmin:async (_el,options)=>{adminMount=options},schoolFeatureChecklist:()=>''});
 const studentMock=async()=>({mountStudentProfile:async (_el,opts)=>{studentMount=opts},mountStudentProfileRequests:async (_el,opts)=>{reviewMount=opts}});
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock',
-  app.replaceAll("import('./school-student-profile.mjs?v=1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
-)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock);
+const admissionsMock=async()=>({mountAdmissions:(_el,opts)=>{admissionsMount=opts;return ()=>reportCleanup++}});
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock',
+  app.replaceAll("import('./school-admissions.mjs')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
+)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
 await ctx.openPage('Attendance');
@@ -330,10 +331,26 @@ ctx.resetSession();role='principal';await signin();await ctx.openPage('Students'
 assert.doesNotMatch($('screen').innerHTML,/enrolStudent|data-student-details/);
 assert.doesNotMatch($('nav').innerHTML,/Student profile requests|My profile/);
 
+ctx.state.branch={id:'first',name:'Main branch'};
 await ctx.openPage('Admissions');
-assert.match($('screen').innerHTML,/Enrol approved applicant/);assert.doesNotMatch($('screen').innerHTML,/name="number"/);
-const applicant=el();applicant.dataset={form:'enrol'};
-applicant.data={admission:'admission-fixture',class:ctx.state.cache.classes.find(c=>c.branch_id==='first').id,number:'ignore'};
-await ctx.submitRecord(applicant);
-assert.deepEqual(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_enrol_student')).body),{p_school_id:'tenant-a',p_class_id:applicant.data.class,p_display_name:'Approved applicant',p_admission_id:'admission-fixture'});
-assert.match($('screen').innerHTML,/Applicant enrolled/);
+assert.match($('screen').innerHTML,/Collect private applications/);
+assert.ok(admissionsMount.active());
+assert.equal(admissionsMount.schoolId,undefined);
+assert.equal(admissionsMount.branchId,'first');
+assert.equal(admissionsMount.manager,true);
+assert.equal(admissionsMount.owner,false);
+assert.equal(admissionsMount.requestInvite,null);
+await admissionsMount.rpc('schools_admissions_list',{p_school_id:'other-school',p_limit:26,p_branch_id:'first'});
+assert.deepEqual(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_admissions_list')).body),{p_school_id:'tenant-a',p_limit:26,p_branch_id:'first'});
+await admissionsMount.readClasses('first');
+assert.match(requests.findLast(r=>r.path.includes('school_classes')).path,/branch_id=eq.first/);
+assert.throws(()=>admissionsMount.readClasses('other'));
+ctx.state.branch={id:'different'};
+assert.equal(admissionsMount.active(),false);
+assert.throws(()=>admissionsMount.rpc('schools_admissions_list',{}));
+await ctx.openPage('Overview');
+ctx.resetSession();role='teacher';await signin();
+const beforeAdmissions=requests.length;
+await ctx.openPage('Admissions');
+assert.notEqual(ctx.state.screen,'Admissions');
+assert.equal(requests.length,beforeAdmissions);
