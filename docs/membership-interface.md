@@ -1,0 +1,9 @@
+# Membership interface
+
+- **Platform:** `mountMembershipPlans(root, {api, rpc, platform: true})` renders the catalogue and a draft editor. Essential, Growth and Complete are suggestions only. Selecting one fills a local name and feature checkboxes; it neither saves nor sets a price. Enter a manual price in the chosen currency's usual units. Activate a draft before assigning it. Archive stops new assignments without changing existing records.
+- **Platform school row:** `mountMembershipPlans(root, {api, rpc, platform: true, schoolId, schoolName, schoolStatus, assignmentOnly: true})` opens the scoped assignment experience without editing catalogue data. Only active plans appear in the dropdown. Pending or suspended schools cannot use the form. If no active plan exists, the page explains that it must be activated first. Selecting a plan proposes a period; the dates can be adjusted. The end date is exclusive. A conflict does not erase selections or replace an existing school assignment.
+- **School owner:** `mountMembershipPlans(root, {api, rpc, schoolId})` reads the current plan and up to 100 history items. No catalogue or mutation controls are present.
+
+Existing server RPCs remain authoritative, including current membership dates, overlap rules, active school and plan state, and MFA platform-operator authorization. Clients must pass route-scoped authenticated API functions; closing a host modal should revoke its bound client's permission to send future requests. The editable feature descriptions are plan metadata, not separate access-control switches. There are no recurring payments, payment attempts, live permission changes, or automated initial plan assignments in this module.
+
+Run the isolated fixture with `node --test tests/school-memberships.test.mjs`. It exercises scoped UI interactions and synthetic RPCs; it does not write to Supabase.
