@@ -24,3 +24,7 @@ Payroll, automated subscriptions/online card charging, outbound notifications, l
 - The separate disposable Supabase Auth and Mailpit integration proved the invite/reset redirect and password replacement without sending any real mail. Hosted email delivery still needs an authorized production SMTP sender.
 - Install support never caches signed-in data. Refunds record money already returned elsewhere. Nurse scheduling remains disabled for every school; it does not collect diagnoses, notes or attachments.
 - Generic policy PDF transfer code is shipped with its switch off. It additionally needs a dedicated first-party origin and storage/broker setup; keep it off on the shared GitHub Pages origin. No files have been uploaded.
+
+### Resume the current tab after browser reload
+
+Keep browser restarts signed out by default. Enable same-tab reload only after Schools is served on a dedicated HTTPS origin that runs no other projects. Configure `sessionOrigin` to that exact origin in `school-config.js` and validate the live sign-in and logout flows. The shared GitHub Pages preview remains memory-only. Never reuse the authenticated Schools origin for unrelated content. Only the current short-lived access token is kept in tab session storage; no refresh token, password, or MFA code is stored, and role and MFA authorization are checked again on reload.
