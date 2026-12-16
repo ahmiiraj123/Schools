@@ -2,7 +2,7 @@ const text=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt
 const COUNT=v=>Number.isSafeInteger(v)&&v>=0?v:0;
 const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const dayText=d=>/^\d{4}-\d\d-\d\d$/.test(d??'')?days[new Date(d+'T00:00:00Z').getUTCDay()]:'';
-export const scopedPages=new Set(['Overview','Timetable settings','Create timetable','Timetable draft','Classes','Teachers','Admissions','Students','Student details','Attendance','Timetable','Learning','Exams']);
+export const scopedPages=new Set(['Overview','Timetable settings','Create timetable','Timetable draft','Classes','Teachers','Admissions','Students','Student details','Student login requests','Attendance','Timetable','Learning','Exams']);
 const direct=new Set(['school_classes','school_admissions','school_branch_preferences','school_canteen_items','school_hostel_rooms','school_inventory_items','school_visits']);
 const classOwned=new Set(['school_students','school_lessons','school_assignments','school_exams','school_assignment_feedback','school_assignment_submissions','school_exam_results']);
 export function branchQuery(table,query,id) {
