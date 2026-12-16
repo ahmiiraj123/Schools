@@ -1,6 +1,6 @@
 begin;
 
-create function public.schools_super_admin_overview()
+create function schools_private.super_admin_overview()
 returns jsonb language plpgsql stable security definer
 set search_path='' as $body$
 declare result jsonb;
@@ -35,8 +35,8 @@ begin
 end
 $body$;
 
-create function public.schools_super_admin_activity(p_school_id uuid default null,
-  p_limit integer default 25,p_offset integer default 0)
+create function schools_private.super_admin_activity(p_school_id uuid,
+  p_limit integer,p_offset integer)
 returns table(id bigint,school_id uuid,school_name text,action text,occurred_at timestamptz)
 language plpgsql stable security definer set search_path='' as $body$
 declare staff_activate text[] := array[
@@ -69,6 +69,23 @@ begin
   offset least(100000,greatest(0,coalesce(p_offset,0)));
 end
 $body$;
+
+create function public.schools_super_admin_overview()
+returns jsonb language sql stable security invoker set search_path='' as $wrapper$
+  select schools_private.super_admin_overview();
+$wrapper$;
+
+create function public.schools_super_admin_activity(p_school_id uuid default null,
+  p_limit integer default 25,p_offset integer default 0)
+returns table(id bigint,school_id uuid,school_name text,action text,occurred_at timestamptz)
+language sql stable security invoker set search_path='' as $wrapper$
+  select * from schools_private.super_admin_activity(p_school_id,p_limit,p_offset);
+$wrapper$;
+
+revoke all on function schools_private.super_admin_overview() from public,anon,authenticated,service_role;
+revoke all on function schools_private.super_admin_activity(uuid,integer,integer) from public,anon,authenticated,service_role;
+grant execute on function schools_private.super_admin_overview() to authenticated;
+grant execute on function schools_private.super_admin_activity(uuid,integer,integer) to authenticated;
 
 revoke all on function public.schools_super_admin_overview() from public,anon,authenticated,service_role;
 revoke all on function public.schools_super_admin_activity(uuid,integer,integer) from public,anon,authenticated,service_role;
