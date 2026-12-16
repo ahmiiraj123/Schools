@@ -494,7 +494,7 @@ const can={
 };
 const read={
  'Leave':()=>role('student','owner','administrator'),
- 'My profile':()=>role('student'),'My performance':()=>role('student'),'Student requests':manageStudentProfiles,
+ 'My profile':()=>role('student'),'My performance':()=>role('student'),
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -503,7 +503,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -959,25 +959,6 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  state.cache=data;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawAcademicSettings(data)+refreshButtons()+'</div>';return;
  }
- if(name==='Student requests'){
-  const school=state.school.id,branch=state.branch?.id??null;
-  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&manageStudentProfiles();
-  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=student-class-tools-1'),import('./school-student-login-requests.mjs?v=1')]);
-  if(!current())return;
-  const call=(method,values)=>{if(!current())throw new ApiError(403);return rpc(method,{...values,p_school_id:school,p_branch_id:branch});};
-  screen.innerHTML=title(name,'Review profile changes and access requests in one place.')+
-   '<div class="row tenant-actions">'+button('Back to students','Students')+'</div>';
-  const profile=document.createElement('section');profile.className='card student-requests-group';profile.setAttribute('aria-label','Profile changes');
-  const access=document.createElement('section');access.className='card student-requests-group';access.setAttribute('aria-label','Login access');
-  const accessTitle=document.createElement('h2');accessTitle.textContent='Login access requests';access.append(accessTitle);
-  const accessItems=document.createElement('div');accessItems.className='stack';access.append(accessItems);
-  const groups=document.createElement('div');groups.className='stack student-requests-groups';groups.append(profile,access);screen.append(groups);
-  await Promise.all([
-   profileModule.mountStudentProfileRequests(profile,{current,errorText:nameError,call:(method,values)=>call(method+'_scoped',values)}),
-   loginModule.mountStudentLoginReview(accessItems,{current,errorText:nameError,call:values=>call('schools_review_student_access_requests',values)})
-  ]);
-  return;
- }
  if(['Student details','My profile'].includes(name)){
   const school=state.school.id,branch=state.branch?.id??null,selected=name==='Student details'?state.studentDetail:null;
   const {mountStudentProfile}=await import('./school-student-profile.mjs?v=student-class-tools-1');
@@ -1354,9 +1335,10 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
   const maySeeRecords=role(...managers,'teacher','student','parent')&&teacherPanelAllowed('Student records');
   const tools='<div class="row tenant-actions student-directory-actions">'+
    (maySeeRecords?'<button type="button" class="quiet" aria-haspopup="dialog" data-student-records>Student records</button>':'')+
-   (manage?button('Student requests','Student requests'):'')+'</div>';
+   (manage?'<button type="button" class="quiet" aria-haspopup="dialog" data-open-student-requests>Student requests</button>':'')+'</div>';
   return tools+(manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
    (cards.length?'<ul class="student-directory-grid" aria-label="Student directory">'+cards.join('')+'</ul>':empty('No accessible students yet.'))+
+   (manage?'<dialog id="student-requests-dialog" class="platform-dialog student-records-dialog" aria-labelledby="student-requests-title"><header class="class-subject-link-header"><h2 id="student-requests-title">Student requests</h2><button type="button" class="quiet" data-close-student-requests autofocus>Close</button></header><div data-student-requests-body></div></dialog>':'')+
    (maySeeRecords?'<dialog id="student-records-dialog" class="platform-dialog student-records-dialog" aria-labelledby="student-records-title"><header class="class-subject-link-header"><h2 id="student-records-title">Student records</h2><button type="button" class="quiet" data-close-student-records autofocus>Close</button></header><div data-student-records-body></div></dialog>':'')+(seeStudentPerformance()?studentPerformanceDialog():'');
  }
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
@@ -1911,6 +1893,8 @@ document.addEventListener('click',e=>{
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
  if(b.hasAttribute('data-student-performance')){void openStudentPerformance(b.dataset.studentPerformance,b);return;}
  if(b.hasAttribute('data-close-student-performance')){if($('student-performance-dialog')?.open)$('student-performance-dialog').close();return;}
+ if(b.hasAttribute('data-open-student-requests')){void openStudentRequests();return;}
+ if(b.hasAttribute('data-close-student-requests')){$('student-requests-dialog')?.close();return;}
  if(b.hasAttribute('data-student-records')){void openStudentRecords();return;}
  if(b.hasAttribute('data-close-student-records')){$('student-records-dialog')?.close();return;}
  if(b.dataset.studentDetails&&state.screen==='Students'&&manageStudentProfiles()){
@@ -2129,6 +2113,34 @@ async function openStudentPerformance(value,trigger){
     call:(method,params)=>{if(!current()||method!=='schools_assessment_performance')throw new ApiError(403);
      return rpc(method,{...params,p_school_id:school,p_student_id:own?null:value,p_branch_id:own?null:branch});}
   });
+ }catch(error){if(current())body.textContent=nameError(error);}
+}
+async function openStudentRequests(){
+ const dialog=$('student-requests-dialog'), school=state.school?.id, branch=state.branch?.id??null, run=controller();
+ const allowed=()=>still(run)&&state.screen==='Students'&&state.school?.id===school&&(state.branch?.id??null)===branch&&manageStudentProfiles();
+ if(!dialog||dialog.open||!allowed())return;
+ const body=dialog.querySelector('[data-student-requests-body]'), marker=Symbol();
+ dialog._studentRequests=marker;
+ body.textContent='Loading student requests…';
+ const current=()=>allowed()&&dialog.isConnected&&dialog.open&&dialog._studentRequests===marker;
+ dialog.addEventListener('close',()=>{
+  if(dialog.open||dialog._studentRequests!==marker)return;
+  dialog._studentRequests=null;body.replaceChildren();
+ },{once:true});
+ dialog.showModal();
+ try{
+  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=student-class-tools-1'),import('./school-student-login-requests.mjs?v=1')]);
+  if(!current())return;
+  const call=(method,values)=>{if(!current())throw new ApiError(403);return rpc(method,{...values,p_school_id:school,p_branch_id:branch});};
+  const profile=document.createElement('section');profile.className='card student-requests-group';profile.setAttribute('aria-label','Profile changes');
+  const access=document.createElement('section');access.className='card student-requests-group';access.setAttribute('aria-label','Login access');
+  const heading=document.createElement('h3');heading.textContent='Login access requests';access.append(heading);
+  const accessItems=document.createElement('div');accessItems.className='stack';access.append(accessItems);
+  const groups=document.createElement('div');groups.className='stack student-requests-groups';groups.append(profile,access);body.replaceChildren(groups);
+  await Promise.all([
+   profileModule.mountStudentProfileRequests(profile,{current,errorText:nameError,call:(method,values)=>call(method+'_scoped',values)}),
+   loginModule.mountStudentLoginReview(accessItems,{current,errorText:nameError,call:values=>call('schools_review_student_access_requests',values)})
+  ]);
  }catch(error){if(current())body.textContent=nameError(error);}
 }
 async function openStudentRecords(){
