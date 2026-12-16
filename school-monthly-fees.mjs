@@ -1,5 +1,7 @@
+import {chargeUnits,currencyDigits,formatBillingMoney} from './school-billing-money.mjs?v=1';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt=(v,c)=>new Intl.NumberFormat(undefined,{style:'currency',currency:c||'GBP'}).format(Number(v)/100);
+const fmt=(v,c,d)=>formatBillingMoney(v,c,d);
+const stepFor=c=>String(10**-currencyDigits(c));
 const method=m=>({cash:'Cash',bank_transfer:'Bank transfer',card_external:'Card paid elsewhere',card:'Card'}[m]||m);
 const state=s=>({paid:'Paid','part-paid':'Part-paid',unpaid:'Unpaid'}[s]||s);
 const each=a=>Array.isArray(a)?a:[];
@@ -8,18 +10,17 @@ function localMonth(zone){
  return d.year+'-'+d.month;
 }
 function nextMonth(month){const d=new Date(month+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString().slice(0,7);}
-export function moneyMinor(input,allowZero=false){
- const v=String(input??'').trim();if(!/^\d{1,8}(\.\d{1,2})?$/.test(v))return null;
- const [whole,frac='']=v.split('.');const n=Number(whole)*100+Number(frac.padEnd(2,'0'));
- return n>1000000000||(!allowZero&&n===0)?null:n;
+export function moneyMinor(input,allowZero=false,currency='GBP'){
+ const n=chargeUnits(input,currency,allowZero);
+ return n===null||n>1000000000?null:n;
 }
 export function classRateMarkup({amountMinor,currency='GBP',notice=''}) {
  const configured=Number.isInteger(amountMinor)&&amountMinor>0;
  return '<div class="class-fee-title"><h2>Monthly class fee</h2><span class="class-fee-state">'+
   (configured?esc(fmt(amountMinor,currency))+' per student / month':'Not set')+'</span></div>'+
   '<form data-rate-form class="class-fee-form"><label for="class-rate-amount">Amount ('+esc(currency)+')</label>'+
-  '<div class="class-fee-control"><input id="class-rate-amount" name="amount" type="number" inputmode="decimal" min="0" max="10000000" step="0.01" required placeholder="0.00"'+
-  (Number.isInteger(amountMinor)?' value="'+esc((amountMinor/100).toFixed(2))+'"':'')+'>'+
+  '<div class="class-fee-control"><input id="class-rate-amount" name="amount" type="number" inputmode="decimal" min="0" max="10000000" step="'+stepFor(currency)+'" required placeholder="0"'+
+  (Number.isInteger(amountMinor)?' value="'+esc((amountMinor/10**currencyDigits(currency)).toFixed(currencyDigits(currency)))+'"':'')+'>'+
   '<button class="action" type="submit">Save fee</button></div>'+
   '<p class="muted">Applies to new bills from this month. Existing bills stay unchanged. Enter 0 to stop new bills.</p></form>'+
   '<p role="status" data-rate-status'+(notice?'':' hidden')+'>'+esc(notice)+'</p>';
@@ -34,7 +35,7 @@ export async function mountClassMonthlyFee(root,{active,load,save,errorText}){
   const f=root.querySelector('form'),status=root.querySelector('[data-rate-status]'),b=f.querySelector('button');
   f.addEventListener('submit',async e=>{
    e.preventDefault();if(busy||!active())return;
-   const amount=moneyMinor(f.elements.amount.value,true);
+   const amount=moneyMinor(f.elements.amount.value,true,currency);
    status.hidden=false;
    if(amount===null){status.textContent='Enter a valid amount.';return;}
    busy=true;b.disabled=true;status.textContent='Saving fee…';
@@ -47,10 +48,10 @@ export async function mountClassMonthlyFee(root,{active,load,save,errorText}){
 }
 export function monthlyFeeRows(rows){
  return rows.map(r=>'<tr><td>'+esc(r.billing_month?.slice(0,7))+'</td><td>'+esc(r.student_name||'Student')+(r.class_name?'<br><small>'+esc(r.class_name)+'</small>':'')+
-  '</td><td>'+esc(fmt(r.amount_minor,r.currency))+(each(r.additions).length?'<details><summary>Fee breakdown</summary><div>Tuition: '+esc(fmt(r.tuition_minor,r.currency))+'</div>'+
-  each(r.additions).map(x=>'<div>'+esc(x.label)+' ('+esc(x.kind)+'): '+esc(fmt(x.amount_minor,r.currency))+'</div>').join('')+'</details>':'')+
-  '</td><td>'+esc(state(r.state))+'<br><small>'+esc(fmt(r.outstanding_minor,r.currency))+' due</small></td>'+
-  '<td>'+(each(r.payments).length?each(r.payments).map(p=>'<div>'+esc(method(p.method))+' · '+esc(fmt(p.amount_minor,r.currency))+'<br><small>'+esc(p.date?.slice(0,10))+'</small></div>').join(''):'—')+
+  '</td><td>'+esc(fmt(r.amount_minor,r.currency,r.minor_digits))+(each(r.additions).length?'<details><summary>Fee breakdown</summary><div>Tuition: '+esc(fmt(r.tuition_minor,r.currency,r.minor_digits))+'</div>'+
+  each(r.additions).map(x=>'<div>'+esc(x.label)+' ('+esc(x.kind)+'): '+esc(fmt(x.amount_minor,r.currency,r.minor_digits))+'</div>').join('')+'</details>':'')+
+  '</td><td>'+esc(state(r.state))+'<br><small>'+esc(fmt(r.outstanding_minor,r.currency,r.minor_digits))+' due</small></td>'+
+  '<td>'+(each(r.payments).length?each(r.payments).map(p=>'<div>'+esc(method(p.method))+' · '+esc(fmt(p.amount_minor,r.currency,r.minor_digits))+'<br><small>'+esc(p.date?.slice(0,10))+'</small></div>').join(''):'—')+
   '</td><td><button type="button" class="quiet" data-monthly-invoice="'+esc(r.id)+'">Receipts / payment</button></td></tr>').join('');
 }
 export async function mountMonthlyFeeReport(root,{active,staff,students,zone,currency,remember,read,add,openInvoice,errorText}){
@@ -63,7 +64,7 @@ export async function mountMonthlyFeeReport(root,{active,staff,students,zone,cur
   (staff&&students.length?'<details><summary>Add a fine or expense to the next bill</summary><form data-add-to-fee>'+
    '<label>Student<select name="student" required><option value="">Choose a student</option>'+students.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.display_name)+'</option>').join('')+'</select></label>'+
    '<label>Type<select name="kind"><option value="fine">Fine</option><option value="expense">Other expense</option></select></label>'+
-   '<label>Description<input name="label" maxlength="120" required></label><label>Amount ('+esc(currency||'GBP')+')<input name="amount" type="number" min="0.01" step="0.01" max="10000000" required></label>'+
+   '<label>Description<input name="label" maxlength="120" required></label><label>Amount ('+esc(currency||'GBP')+')<input name="amount" type="number" min="'+stepFor(currency)+'" step="'+stepFor(currency)+'" max="10000000" required></label>'+
    '<p class="muted">This is added to the next unissued monthly bill at or after '+esc(nextMonth(currentMonth))+'. It does not change an existing invoice.</p>'+
    '<label><input type="checkbox" required> Apply this extra charge to the next bill</label><button class="action" type="submit">Queue charge</button><p role="status" data-extra-status></p></form></details>':'');
  const f=root.querySelector('[data-fee-filters]'),box=root.querySelector('[data-fee-results]'),status=root.querySelector('[data-monthly-status]');
@@ -91,7 +92,7 @@ export async function mountMonthlyFeeReport(root,{active,staff,students,zone,cur
  const extra=root.querySelector('[data-add-to-fee]');
  extra?.addEventListener('submit',async e=>{
   e.preventDefault();if(!active()||busy)return;
-  const fields=Object.fromEntries(new FormData(extra)),n=moneyMinor(fields.amount),submit=extra.querySelector('button'),msg=extra.querySelector('[data-extra-status]');
+  const fields=Object.fromEntries(new FormData(extra)),n=moneyMinor(fields.amount,false,currency),submit=extra.querySelector('button'),msg=extra.querySelector('[data-extra-status]');
   if(!n){msg.textContent='Enter a positive amount.';return;}
   const data={p_student_id:fields.student,p_kind:fields.kind,p_label:fields.label,p_amount_minor:n},key=JSON.stringify(data);
   if(request?.key!==key)request={key,id:crypto.randomUUID()};
