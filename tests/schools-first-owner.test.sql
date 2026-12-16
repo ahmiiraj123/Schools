@@ -6,6 +6,9 @@ insert into public.schools(id,name,slug,status) values
  ('01000000-0000-4000-8000-000000000001','First owner fixture','first-owner-fixture','pending'),
  ('01000000-0000-4000-8000-000000000002','Wrong scope fixture','wrong-scope-fixture','active'),
  ('01000000-0000-4000-8000-000000000003','Ambiguity fixture','ambiguity-fixture','active');
+insert into public.schools(id,name,slug,status)
+ select ('01000000-0000-4000-8000-0000000001'||lpad(n::text,2,'0'))::uuid,'Limiter fixture '||n,'limiter-fixture-'||n,'pending'
+ from generate_series(1,9) n;
 insert into public.school_memberships values
  ('01000000-0000-4000-8000-000000000002','01000000-0000-4000-8000-000000000011','owner',true);
 set local role authenticated;
@@ -45,9 +48,16 @@ begin
  if public.schools_first_owner_invite_reserve(first_school,'new@example.invalid',actor)->>'code'<>'invite_requested' then raise exception 'Request retry not idempotent'; end if;
  if public.schools_first_owner_invite_finish(current_setting('test.owner_wrong_id')::uuid,other_school,'01000000-0000-4000-8000-000000000013')->>'code'<>'invite_needs_review' then raise exception 'Non-invite account obtained role'; end if;
  if public.schools_first_owner_invite_reserve(other_school,'unknown@example.invalid',actor)->>'code'<>'invite_needs_review' then raise exception 'Ambiguous request may send again'; end if;
-end $$;
+end $;
+do $ declare n int; c text; actor uuid:='01000000-0000-4000-8000-000000000010'; begin
+ for n in 1..9 loop
+  c:=public.schools_first_owner_invite_reserve(('01000000-0000-4000-8000-0000000001'||lpad(n::text,2,'0'))::uuid,
+    'limiter-'||n||'@example.invalid',actor)->>'code';
+  if (n<=8 and c<>'reserved') or (n=9 and c<>'temporarily_unavailable') then raise exception 'Actor throttle mismatch at %: %',n,c; end if;
+ end loop;
+end $;
 reset role;
-do $$begin
+do $begin
  if (select count(*) from public.school_memberships where school_id='01000000-0000-4000-8000-000000000001' and role='owner' and active)<>1
  or exists(select from public.school_memberships where school_id='01000000-0000-4000-8000-000000000003') then raise exception 'Unexpected grant'; end if;
  if (select count(*) from schools_private.audit_log where action='platform.owner.invite_requested')<>1 then raise exception 'Duplicate audit or lost audit'; end if;
