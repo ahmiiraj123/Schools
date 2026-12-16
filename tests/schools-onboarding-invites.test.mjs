@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createOnboardingInviteHandler} from '../supabase/functions/schools-onboarding-invites/handler.mjs';
-const origin='https://schools-workspace-live.pages.dev', project='https://schools-fixture.supabase.co';
+const origin='https://schools-workspace-live.pages.dev', project='https://schoolsfixture.supabase.co';
 const school='10000000-0000-0000-0000-000000000001',actor='20000000-0000-0000-0000-000000000001',
  student='30000000-0000-0000-0000-000000000001',invite='40000000-0000-0000-0000-000000000001';
 const createReq=(payload,site=origin)=>new Request('https://fixture.example.invalid/functions/v1/schools-onboarding-invites',{
