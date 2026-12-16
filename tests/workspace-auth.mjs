@@ -12,7 +12,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={events:{},addEventListener(n,f){
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let classCountMode=false;const countedClass='00000000-0000-4000-8000-000000000125';
+let classCountMode=false,scienceLinked=false;const countedClass='00000000-0000-4000-8000-000000000125';
 let features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};
 const selectorA={id:'9b94e29b-a0e5-4c57-98af-d9ac2c845651',name:'Alpha School',slug:'alpha',status:'active'};
 const selectorB={id:'8eeb671a-bece-46a7-a655-09aa2ee4c8cb',name:'Beta School',slug:'beta',status:'pending'};
@@ -107,7 +107,23 @@ const fetch=async (url,options)=>{
     if(subject.p_action==='delete')return jsonResponse(400,{code:'P0013'});
     return jsonResponse(200,true);
   }
-  if(path.includes('school_teacher_subjects'))return jsonResponse(200,[{class_id:'one',subject_id:'00000000-0000-4000-8000-000000000099',teacher_user_id:'00000000-0000-4000-8000-000000000002'}]);
+  if(path.startsWith('/rest/v1/school_class_subjects?')){
+   const rows=[{subject_id:'00000000-0000-4000-8000-000000000099',school_subjects:{name:'Mathematics'}},{subject_id:'00000000-0000-4000-8000-000000000098',school_subjects:{name:'Science'}}];
+   const filter=new URLSearchParams(path.split('?')[1]).get('subject_id');
+   return jsonResponse(200,filter?rows.filter(r=>'eq.'+r.subject_id===filter):rows);
+  }
+  if(path.includes('school_teacher_subjects')){
+   const q=new URLSearchParams(path.split('?')[1]),filter=q.get('subject_id');
+   const maths={class_id:'one',subject_id:'00000000-0000-4000-8000-000000000099',teacher_user_id:'00000000-0000-4000-8000-000000000002'};
+   const science={...maths,class_id:countedClass,subject_id:'00000000-0000-4000-8000-000000000098'};
+   const rows=scienceLinked&&q.get('class_id')==='eq.'+countedClass?[maths,science]:[maths];
+   return jsonResponse(200,filter?rows.filter(r=>'eq.'+r.subject_id===filter):rows);
+  }
+  if(path.endsWith('schools_set_class_teacher_subject')){
+   const body=JSON.parse(options.body);
+   if(body.p_class_id===countedClass&&body.p_subject_id.endsWith('098'))scienceLinked=body.p_active;
+   return jsonResponse(200,true);
+  }
   if(path.includes('school_subjects'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000099',name:'Mathematics'}]);
   if(path.includes('schools_current_class_year'))return jsonResponse(200,'2026–27');
   if(path.includes('schools_timetable_teachers'))return jsonResponse(200,[
@@ -469,7 +485,25 @@ document.events.click({target:{closest:selector=>selector==='button'?{dataset:{o
 await new Promise(resolve=>setImmediate(resolve));
 assert.equal(ctx.state.classDetail,countedClass);
 assert.match($('screen').innerHTML,/<strong>125<\/strong><span>Total students<\/span>/);
+const classMath='00000000-0000-4000-8000-000000000099',classScience='00000000-0000-4000-8000-000000000098';
+assert.match($('screen').innerHTML,/data-class-subject-link="[^"]+"><strong>Mathematics<\/strong><small>Alex Teacher<\/small>/);
+assert.match($('screen').innerHTML,/<strong>Science<\/strong><small>Not assigned<\/small>/);
+assert.doesNotMatch($('screen').innerHTML,/Teacher links|alex@example\.test/);
+document.events.click({target:{closest:selector=>selector==='button'?{dataset:{classSubjectLink:classScience},hasAttribute:()=>false}:null}});
+await new Promise(resolve=>setImmediate(resolve));
+assert.match($('record-links').innerHTML,/Science · Grade 8 A|Assign teacher/);
+assert.doesNotMatch($('record-links').innerHTML,/name="subject"[^>]+000000000099/);
+const subjectAssign=el();subjectAssign.dataset={form:'teacherSubject'};
+subjectAssign.data={target:countedClass,subject:classScience,user:'00000000-0000-4000-8000-000000000002',active:'true'};
+await ctx.submitRecord(subjectAssign);
+assert.equal(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_set_class_teacher_subject')).body).p_subject_id,classScience);
+assert.match($('screen').innerHTML,/<strong>Science<\/strong><small>Alex Teacher<\/small>/);
+
 assert(requests.some(r=>r.path.endsWith('schools_class_roster_counts')&&JSON.parse(r.body).p_class_ids.includes(countedClass)));
+await ctx.recordLinks('teacher',countedClass,classMath);
+assert.match($('record-links').innerHTML,/Alex Teacher/);
+assert.match($('record-links').innerHTML,/Unlink teacher/);
+assert.doesNotMatch($('record-links').innerHTML,/Existing school account UUID/);
 classCountMode=false;await ctx.openPage('Classes');
 assert.match($('screen').innerHTML,/Academic year: 2026–27/);
 assert.match($('screen').innerHTML,/name="room"/);
@@ -479,9 +513,6 @@ await ctx.submitRecord(classEdit);
 assert.deepEqual(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_save_class_room')).body),{
   p_school_id:'tenant-a',p_branch_id:'first',p_name:'Year 8',p_room_number:'B-12',p_class_id:'one'
 });
-await ctx.recordLinks('teacher','one');
-assert.match($('record-links').innerHTML,/Alex Teacher · alex@example\.test/);
-assert.doesNotMatch($('record-links').innerHTML,/Existing school account UUID/);
 await ctx.openPage('Timetable');
 assert.match($('screen').innerHTML,/Choose class and subject first/);
 assert.doesNotMatch($('screen').innerHTML,/Inactive Teacher|Teacher account UUID/);

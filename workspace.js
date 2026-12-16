@@ -1010,16 +1010,18 @@ async function classDirectoryPage(run,notice,classId,offset){
  }
  const row=list[0], rosterKey='class-roster:'+classId, rosterOffset=state.page[rosterKey]??0;
  const rosterAllowed=canManage||role('teacher','receptionist','exam_officer');
- const [roster,subjects,settings,periods,teachers,counts]=await Promise.all([
+ const [roster,subjects,settings,periods,teachers,counts,subjectEdges]=await Promise.all([
   rosterAllowed?records('school_students','id,student_number,display_name',{school,filters:{class_id:classId},limit:51,offset:rosterOffset,order:'display_name.asc,id.asc'}).catch(()=>null):[],
-  records('school_class_subjects','school_subjects(name)',{school,filters:{class_id:classId},limit:1000}).catch(()=>null),
+  records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:classId},limit:1000}).catch(()=>null),
   records('school_settings','timezone',{school,limit:1}).catch(()=>null),classPeriodRows(school,classId).catch(()=>null),
-  canManage?rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:classId}).catch(()=>[]):[],countRequest
+  canManage?rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:classId}).catch(()=>[]):[],countRequest,
+  canManage?records('school_teacher_subjects','subject_id,teacher_user_id',{school,filters:{class_id:classId},limit:1000}).catch(()=>null):[]
  ]);
  if(!current())return;
  const zone=settings===null?null:periodZone(settings[0]?.timezone??'UTC'), teacherNames=canManage?new Map(teachers.map((r,i)=>[r.user_id,teacherLabel(r,i)])):null;
- const subjectNames=Array.isArray(subjects)?subjects.map(r=>r.school_subjects?.name).filter(Boolean).sort((a,b)=>a.localeCompare(b)):[];
- const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'">Assign subjects</button> <button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(classId)+'">Teacher links</button>':'')+
+ const classSubjects=Array.isArray(subjects)?subjects.map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>r.name):[];
+ state.cache.classSubjects={rows:classSubjects,edges:subjectEdges,teachers};
+ const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'">Assign subjects</button>':'')+
   (canManage?'<button type="button" class="quiet" data-class-attendance>View attendance</button> ':'')+
   (canEnrol?'<button type="button" class="action" data-class-add-student>Add student</button> <button type="button" class="quiet" data-promote-batch>Promote batch</button>':'');
  const total=counts.get(classId);
@@ -1043,7 +1045,7 @@ async function classDirectoryPage(run,notice,classId,offset){
   '<section id="class-edit" class="card class-work-pane" hidden></section><section id="class-subject-editor" class="card class-work-pane" hidden></section>'+
   '<section id="record-links" class="card class-work-pane" hidden></section><section id="class-add-student" class="card class-work-pane" hidden></section>'+
   '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
-  '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):classSubjectSummary(subjectNames))+'</div></section>'+
+  '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):classSubjectSummary(classSubjects,subjectEdges,teachers,canManage))+'</div></section>'+
   '<section class="card"><h2>Subject timings</h2><p class="muted">From the timetable'+(zone?' · '+text(zone):'')+'</p>'+
   (periods===null||zone===null?empty('Subject timings could not load.'):renderClassPeriods(periods,zone,teacherNames))+'</section></div></div>'+refreshButtons();
 }
@@ -1068,7 +1070,16 @@ function renderClassPeriods(rows,zone,teacherNames){
   return [escapeText(p.school_subjects?.name||'—'),escapeText(display(p.begins_at,false)),escapeText(display(p.begins_at,true)),escapeText((overnight?display(p.ends_at,false)+' ':'')+display(p.ends_at,true)),escapeText(p.room||'—'),...(teacherNames?[escapeText(teacherNames.get(p.teacher_user_id)||'—')]:[])];
  }))+(visible.length>50?'<p class="muted">Showing the first 50 periods.</p>':'');
 }
-function classSubjectSummary(names){return names.length?'<ul class="class-subject-list">'+names.map(n=>'<li>'+escapeText(n)+'</li>').join('')+'</ul>':empty('No subjects to show.');}
+function classSubjectSummary(subjects,edges,teachers,manage){
+ if(!subjects.length)return empty('No subjects to show.');
+ const byId=new Map(teachers.map(t=>[t.user_id,String(t.display_name??'').trim()]));
+ return '<ul class="class-subject-list">'+[...subjects].sort((a,b)=>a.name.localeCompare(b.name)).map(subject=>{
+  const links=Array.isArray(edges)?[...new Set(edges.filter(edge=>edge.subject_id===subject.id).map(edge=>edge.teacher_user_id))]:null;
+  const teacher=links?.length?links.map(id=>byId.get(id)||'Teacher name unavailable').join(', '):links?'Not assigned':'Teacher assignment unavailable';
+  const content='<strong>'+escapeText(subject.name)+'</strong>'+(manage?'<small>'+escapeText(teacher)+'</small>':'');
+  return '<li>'+(manage&&uuid(subject.id)?'<button type="button" class="quiet class-subject-card" data-class-subject-link="'+escapeText(subject.id)+'">'+content+'</button>':content)+'</li>';
+ }).join('')+'</ul>';
+}
 function showClassPane(id){
  for(const name of ['class-add-student','class-edit','class-subject-editor','record-links']){
   const pane=$(name);if(pane&&name!==id){pane.hidden=true;pane.innerHTML='';if(pane._links)pane._links=null;}
@@ -1199,7 +1210,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -1248,12 +1259,9 @@ async function submitRecord(formEl){
     ||(!link&&!ctx.edges.some(r=>r.teacher_user_id===a.user&&r.subject_id===a.subject)))throw new ApiError(400);
   const saved=await rpc('schools_set_class_teacher_subject',{...schoolKey,p_class_id:a.target,p_user_id:a.user,p_subject_id:a.subject,p_active:link});
   if(saved!==true)throw new ApiError(502);
-  linkTarget=['teacher',a.target];break;
+  linkTarget=['teacher',a.target,a.subject];break;
  }
- case 'teacherLink':{
-  if(!uuid(a.user)||!uuid(a.target)||state.screen!=='Classes'||state.cache.teacherLink?.id!==a.target||!state.cache.teacherLink?.teachers.some(row=>row.user_id===a.user&&(a.active==='true'?row.membership_active:row.assigned)))throw new ApiError(400);
-  await rpc('schools_set_teacher_assignment',{...schoolKey,p_class_id:a.target,p_user_id:a.user,p_active:a.active==='true'});linkTarget=['teacher',a.target];break;
- }
+
  case 'subject':{
   if(state.screen!=='Subjects')return;
   const classIds=[...new Set(new FormData(formEl).getAll('subject_class'))],branch=state.branch?.id??null;
@@ -1519,7 +1527,8 @@ document.addEventListener('click',e=>{
   if(row&&pane){pane.hidden=false;pane.innerHTML=classForm(state.cache.branches,row);pane.scrollIntoView({block:'nearest'});}
   return;
  }
- if(b.dataset.linkKind&&b.dataset.linkId){if(b.dataset.linkKind==='teacher'){if(state.classDetail!==b.dataset.linkId)return;showClassPane('record-links');}void recordLinks(b.dataset.linkKind,b.dataset.linkId);}
+ if(b.dataset.classSubjectLink&&state.screen==='Classes'&&can.Classes()){showClassPane('record-links');void recordLinks('teacher',state.classDetail,b.dataset.classSubjectLink);return;}
+ if(b.hasAttribute('data-close-class-subject-link')){const panel=$('record-links');if(panel){panel._links=null;clear(panel);}state.cache.teacherLink=null;return;}
  if(b.dataset.results)void details('results',b.dataset.results);
  if(b.dataset.receipts)void details('receipts',b.dataset.receipts);
  if(b.dataset.bankOptions)void openBankOptions(b.dataset.bankOptions);
@@ -1694,58 +1703,45 @@ async function editClassSubjects(classId){
     if(!active())return;
     if(!Array.isArray(saved)||saved.length!==selected.length||saved.some(id=>!selected.includes(id)))throw new ApiError(502);
     previous=saved;message.textContent='Class subjects saved.';
-    const summary=$('class-subject-summary');if(summary)summary.innerHTML=classSubjectSummary(subjects.filter(r=>saved.includes(r.id)).map(r=>r.name));
+    const cached=state.cache.classSubjects;
+    if(cached){cached.rows=subjects.filter(r=>saved.includes(r.id));const summary=$('class-subject-summary');if(summary)summary.innerHTML=classSubjectSummary(cached.rows,cached.edges,cached.teachers,can.Classes());}
    }catch(error){if(active())message.textContent=error.code==='40001'?'Someone changed these subjects. Reopen this class before saving again.':nameError(error);}
    finally{if(active()){submit.disabled=false;field.disabled=false;}}
   });
  }catch(error){if(active())pane.innerHTML='<h2>'+escapeText(row.name)+' · Subjects</h2><p role="alert">'+escapeText(nameError(error))+'</p>';}
 }
-async function recordLinks(kind,id){
- const ver=controller(),panel=$('record-links');
- if(!panel||kind!=='teacher'||!can.Classes())return;
+async function recordLinks(kind,id,subjectId){
+ const ver=controller(),panel=$('record-links'),school=state.school?.id;
+ if(!panel||kind!=='teacher'||!can.Classes()||state.classDetail!==id||!uuid(subjectId))return;
  const row=state.cache.list.find(r=>r.id===id);if(!row)return;
- const latest=Symbol();panel._links=latest;panel.hidden=false;panel.textContent='Loading account links…';
- const teacher=kind==='teacher', hidden='<input type="hidden" name="target" value="'+escapeText(id)+'">';
- if(teacher)state.cache.teacherLink=null;
+ const latest=Symbol();panel._links=latest;panel.hidden=false;panel.textContent='Loading teacher assignment…';state.cache.teacherLink=null;
+ const current=()=>still(ver)&&state.screen==='Classes'&&state.school?.id===school&&state.classDetail===id&&panel._links===latest;
  try{
-
- const school=state.school.id;
- const [links,subjectRows,edges]=await Promise.all([
-  rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:id}),
-  records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:id},limit:1000}),
-  records('school_teacher_subjects','teacher_user_id,subject_id',{school,filters:{class_id:id},limit:1000,order:'teacher_user_id.asc,subject_id.asc'})
- ]);
- if(!still(ver)||panel._links!==latest)return;
- let content='<h2>'+escapeText(teacher?'Teacher links: '+row.name:'Account links: '+row.display_name)+'</h2>';
-
- const subjects=subjectRows.map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>uuid(r.id)&&r.name).sort((a,b)=>a.name.localeCompare(b.name));
- const names=new Map(subjects.map(s=>[s.id,s.name]));
- const linked=teacher?links.filter(item=>item.assigned):links;
- if(linked?.length){content+=table([teacher?'Teacher':'Guardian account','Membership',...(teacher?['Subjects']:['Verified'])],linked.map((x,i)=>{
-  const own=teacher?edges.filter(edge=>edge.teacher_user_id===x.user_id).map(edge=>names.get(edge.subject_id)).filter(Boolean).sort((a,b)=>a.localeCompare(b)):[];
-  return [escapeText(teacher?teacherLabel(x,i):x.user_id),status(x.membership_active?'active':'inactive'),escapeText(teacher?(own.join(', ')||'No subject assigned'):displayDate(x.verified_at))];
- }));}
- else content+=empty('No linked accounts yet.');
- content+='<p class="muted">Each account must already have the correct role in this school.</p>';
- if(teacher){
-  const choices=links.filter(item=>uuid(item.user_id)&&(item.membership_active||item.assigned));
-
-  state.cache.teacherLink={id,teachers:choices,subjects,edges};
-  const options=rows=>option('','Choose a teacher')+rows.map((item,i)=>option(item.user_id,teacherLabel(item,i)+(item.membership_active?'':' (inactive)'))).join('');
-  const selected=select('Subject','subject',option('','Choose a subject')+subjects.map(item=>option(item.id,item.name)).join(''));
-  const assigned=choices.filter(item=>item.assigned);
-  if(!subjects.length)content+=empty('Use Assign subjects to add subjects to this class first.');
-  else if(!choices.length)content+=empty('No eligible teachers were found.');
-  else{
-   if(choices.some(item=>item.membership_active))content+=form('teacherSubject','Assign teacher to a subject',
-    hidden+hiddenField('active','true')+select('Teacher','user',options(choices.filter(item=>item.membership_active)))+selected,'Assign subject');
-   if(edges.length)content+='<details><summary>Remove a subject from a teacher</summary>'+form('teacherSubject','Remove subject',
-    hidden+hiddenField('active','false')+select('Teacher','user',options(assigned.filter(item=>edges.some(edge=>edge.teacher_user_id===item.user_id))))+selected,'Remove subject')+'</details>';
+  const [teachers,subjectRows,edges]=await Promise.all([
+   rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:id}),
+   records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:id,subject_id:subjectId},limit:1}),
+   records('school_teacher_subjects','teacher_user_id,subject_id',{school,filters:{class_id:id,subject_id:subjectId},limit:1000})
+  ]);
+  if(!current())return;
+  const subject=subjectRows.find(r=>r.subject_id===subjectId),name=subject?.school_subjects?.name;
+  if(!name){panel.textContent='This subject is no longer linked to this class.';return;}
+  const choices=teachers.filter(t=>uuid(t.user_id)&&(t.membership_active||t.assigned));
+  state.cache.teacherLink={id,teachers:choices,subjects:[{id:subjectId,name}],edges};
+  const fixed=hiddenField('target',id)+hiddenField('subject',subjectId);
+  const label=t=>String(t?.display_name??'').trim()||'Teacher name unavailable';
+  let content='<div class="row"><h2>'+escapeText(name)+' · '+escapeText(row.name)+'</h2><button type="button" class="quiet" data-close-class-subject-link>Close</button></div>';
+  if(edges.length){
+   content+='<ul>'+edges.map(edge=>{
+    const teacher=choices.find(t=>t.user_id===edge.teacher_user_id);
+    return '<li>'+escapeText(label(teacher))+(teacher?.assigned?form('teacherSubject','Unlink teacher',fixed+hiddenField('active','false')+hiddenField('user',teacher.user_id),'Unlink teacher'):'')+'</li>';
+   }).join('')+'</ul>';
+  }else{
+   const eligible=choices.filter(t=>t.membership_active);
+   content+=eligible.length?form('teacherSubject','Assign teacher',fixed+hiddenField('active','true')+
+    select('Teacher','user',option('','Choose a teacher')+eligible.map(t=>option(t.user_id,teacherLabel(t))).join('')),'Assign teacher'):empty('No eligible teachers were found.');
   }
-  content+='<p class="muted">A teacher is linked to this class while at least one subject is assigned.</p>'+button('Open Teachers','Teachers');
- }
- panel.innerHTML=content;panel.scrollIntoView({block:'nearest'});
- }catch(error){if(still(ver)&&panel._links===latest)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(error))+'</div>'}
+  panel.innerHTML=content;panel.scrollIntoView({block:'nearest'});
+ }catch(error){if(current())panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(error))+'</div>';}
 }
 
 let setupFactor=null, setupRun=0;
