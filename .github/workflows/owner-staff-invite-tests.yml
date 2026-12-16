@@ -1,0 +1,28 @@
+name: School owner staff invite fixtures
+on:
+  push:
+    branches: [schools-owner-staff-invites]
+  pull_request:
+    paths: [supabase/migrations/20261216010000_owner_staff_invites.sql, staged/owner-staff-invite/**, tests/owner-staff-invites.test.sql]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports: [5432:5432]
+        options: "--health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Verify SQL permissions and acceptance
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/owner-staff-invites.test.sql
+      - name: Verify transport with synthetic mailbox
+        run: node --test staged/owner-staff-invite/handler.test.mjs
