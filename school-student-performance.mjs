@@ -4,7 +4,7 @@ const statuses={pass:'Pass',fail:'Fail',missed:'Missed',not_attempted:'Fail · N
 const noScore=new Set(['missed','not_attempted','not_recorded','pending','submitted','in_progress','excused']);
 const toNumber=value=>typeof value==='number'||typeof value==='string'&&value.trim()!==''?Number(value):NaN;
 const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:2});
-const kind=row=>row.source==='online'?'Online quiz':row.source==='physical'?'In-class test':row.source==='exam'?'Exam':null;
+const kind=row=>row.source==='online'?'Online quiz':row.source==='physical'?'In-class test':row.source==='exam'?'Exam':row.source==='assignment'?'Assignment':null;
 export async function mountStudentPerformance(root,{call,current,studentId,branchId=null,studentName='',view='performance',errorText=()=>''}){
  const doc=root.ownerDocument;
  const el=(tag,text='',className='')=>{const n=doc.createElement(tag);n.textContent=text;if(className)n.className=className;return n;};
@@ -18,6 +18,23 @@ export async function mountStudentPerformance(root,{call,current,studentId,branc
   const points=toNumber(row.marks),max=toNumber(row.max_marks);
   return !noScore.has(row.status)&&Number.isFinite(points)&&points>=0&&Number.isFinite(max)&&max>0&&points<=max?{points,max}:null;
  }
+ function summary(records){
+  const card=el('section','','card stack');
+  card.append(el('h3','Performance summary'));
+  const scores=records.map(marks).filter(Boolean);
+  if(scores.length){
+   const percent=scores.reduce((sum,{points,max})=>sum+100*points/max,0)/scores.length;
+   card.append(el('strong',number.format(percent)+'% average score','attendance-rate-value'));
+  }else card.append(el('p','No scored assessments yet.','muted'));
+  const list=el('ul');
+  for(const [source,label] of [['exam','Exam'],['assignment','Assignment'],['online','Online quiz'],['physical','In-class test']]){
+   const results=records.filter(r=>r.source===source);
+   const scored=results.filter(marks).length;
+   list.append(el('li',label+' · '+scored+' scored of '+results.length));
+  }
+  card.append(list,el('p','Based on up to 100 recent results. Each scored result counts equally; missing marks are not counted as zero.','muted'));
+  return card;
+ }
  function graph(records){
   const card=el('section','','card stack'),heading=el('h3','Score graph');
   card.append(heading);
@@ -25,7 +42,7 @@ export async function mountStudentPerformance(root,{call,current,studentId,branc
   if(!plotted.length){card.append(el('p','No recent scored assessments to plot.','muted'));return card;}
   card.append(el('p','Latest '+plotted.length+' scored assessments, oldest first. Percentages make scores with different totals comparable. Missed tests are not counted as zero.','muted'));
   for(const {row,points,max} of plotted){
-   const pct=points/max*100,caption=name(row)+' · '+date(row)+' · '+number.format(pct)+'%';
+   const pct=points/max*100,caption=[kind(row),name(row),date(row)].filter(Boolean).join(' · ')+' · '+number.format(pct)+'%';
    const label=el('label',caption),bar=el('progress');
    bar.max=100;bar.value=pct;bar.className='student-performance-bar';label.append(bar);card.append(label);
   }
@@ -70,9 +87,9 @@ export async function mountStudentPerformance(root,{call,current,studentId,branc
   offset=nextOffset;
   const wrap=el('div','','stack');
   if(studentName)wrap.append(el('p',studentName,'eyebrow'));
+  if(!inClass)wrap.append(summary(latest??data),graph(latest??data));
   if(!data.length)wrap.append(el('p',inClass?'No in-class test results have been published for you yet.':'No assessment results are available for this student yet.','note'));
   else{
-   if(!inClass)wrap.append(graph(latest??data));
    wrap.append(history(data.slice(0,pageSize)));
    if(offset>0||data.length>pageSize){
     const pages=el('div','','row');

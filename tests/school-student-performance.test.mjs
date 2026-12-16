@@ -49,3 +49,19 @@ test('student Learning shows published physical results without a graph or anoth
  assert.ok(find(root,'In-class test results'));assert.ok(find(root,'Pass · 5 / 10'));assert.ok(find(root,'Passing marks: 5'));
  assert.equal(all(root).filter(n=>n.tag==='progress').length,0);
 });
+
+test('performance summarizes the four assessment types without counting missing marks as zero',async()=>{
+ const root=new N('main');
+ const result=[
+ {...row,source:'exam',status:'pass',marks:67,max_marks:100,title:'Midterm'},
+ {...row,source:'assignment',status:'pass',marks:8,max_marks:10,title:'Essay'},
+ {...row,status:'not_attempted',marks:null},
+ {...row,source:'physical',status:'missed',marks:null,title:'Lab test'},
+ ];
+ await mountStudentPerformance(root,{studentId:'sid',current:()=>true,call:async()=>result});
+ assert.ok(find(root,'Performance summary'));
+ assert.ok(find(root,'73.5% average score'));
+ const labels=all(root).map(n=>n.textContent??'').join('\n');
+ for(const key of ['Exam','Assignment','Online quiz','In-class test'])assert.match(labels,new RegExp(key));
+ assert.deepEqual(all(root).filter(n=>n.tag==='progress').map(n=>n.value),[80,67]);
+});

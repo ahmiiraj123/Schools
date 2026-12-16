@@ -772,12 +772,12 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='My performance'){
   const school=state.school.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&role('student');
-  screen.innerHTML=title(name,'Your test results and attendance percentage.');
+  screen.innerHTML=title(name,'Your exams, assignments, quizzes, in-class tests and attendance trends.');
   const stack=document.createElement('div'),attendance=document.createElement('section'),results=document.createElement('section');
   stack.className='stack';attendance.id='my-performance-attendance';results.id='my-performance-results';
-  stack.append(attendance,results);screen.append(stack);
+  stack.append(results,attendance);screen.append(stack);
   try{
-   const [rate,performance]=await Promise.all([import('./school-student-attendance-rate.mjs?v=1'),import('./school-student-performance.mjs?v=learning-results-1')]);
+   const [rate,performance]=await Promise.all([import('./school-student-attendance-rate.mjs?v=2'),import('./school-student-performance.mjs?v=unified-1')]);
    if(!current())return;
    await Promise.all([
     rate.mountStudentAttendanceRate(attendance,{current,errorText:nameError,
@@ -1045,7 +1045,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const active=()=>still(run)&&state.school?.id===school&&state.screen==='Learning'&&state.learningView==='in_class'&&role('student')&&!can.Learning();
   screen.innerHTML=title(name,'See your published in-class test results.')+learningModes()+
    '<section id="my-in-class-results" class="stack"><p role="status">Loading your in-class test results…</p></section>';
-  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=learning-results-1'),panel=$('my-in-class-results');
+  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=unified-1'),panel=$('my-in-class-results');
   if(active()&&panel)await mountStudentPerformance(panel,{current:active,view:'in_class',errorText:nameError,
    call:(method,{p_limit,p_offset})=>{if(!active()||method!=='schools_my_in_class_results')throw new ApiError(403);
     return rpc(method,{p_school_id:school,p_limit,p_offset});}
@@ -2280,7 +2280,7 @@ async function openStudentPerformance(value,trigger){
  },{once:true});
  dialog.showModal();
  try{
-  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=learning-results-1');if(!current())return;
+  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=unified-1');if(!current())return;
   await mountStudentPerformance(body,{current,studentId:own?null:value,branchId:own?null:branch,
     studentName:row?.display_name??'',errorText:nameError,
     call:(method,params)=>{if(!current()||method!=='schools_assessment_performance')throw new ApiError(403);
