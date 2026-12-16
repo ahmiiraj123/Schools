@@ -35,3 +35,4 @@ jobs:
       - run: node tests/account-recovery.mjs
       - run: node tests/pwa-safety.test.mjs
       - run: node tests/policy-file-browser.test.mjs
+      - run: node tests/bank-payment-ui.test.mjs
