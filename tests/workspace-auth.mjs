@@ -185,9 +185,11 @@ const fetch=async (url,options)=>{
   }
   if(path.includes('school_subjects'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000099',name:'Mathematics'},...(classCountMode?[{id:'00000000-0000-4000-8000-000000000098',name:'Science'}]:[])]);
   if(path.includes('schools_current_class_year'))return jsonResponse(200,'2026–27');
+  if(path.endsWith('schools_save_period_teacher'))return jsonResponse(200,'00000000-0000-4000-8000-000000000777');
   if(path.includes('schools_timetable_teachers'))return jsonResponse(200,[
    {user_id:'00000000-0000-4000-8000-000000000002',display_name:'Alex Teacher',email:'alex@example.test',membership_active:true,assigned:true},
-   {user_id:'00000000-0000-4000-8000-000000000006',display_name:'Inactive Teacher',membership_active:false,assigned:true}
+   {user_id:'00000000-0000-4000-8000-000000000006',display_name:'Inactive Teacher',membership_active:false,assigned:true},
+   {user_id:'00000000-0000-4000-8000-000000000007',display_name:'Cover Teacher',membership_active:true,assigned:false}
   ]);
   if(path.endsWith('schools_timetable_draft_checkout')){
     const args=JSON.parse(options.body);
@@ -829,6 +831,19 @@ assert.equal(JSON.parse(requests.findLast(x=>x.path==='/rest/v1/school_lessons'&
 const scheduledBody=JSON.parse(requests.findLast(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').body);
 assert.equal(scheduledBody.room,'b-12');assert.equal(scheduledBody.begins_at,new Date(lesson.data.start).toISOString());
 assert.equal(Date.parse(scheduledBody.ends_at)-Date.parse(scheduledBody.begins_at),45*60_000);
+document.events.click({target:{closest:selector=>selector==='button'?{dataset:{},hasAttribute:n=>n==='data-open-schedule-lesson'}:null}});
+await new Promise(resolve=>setImmediate(resolve));
+const coverLesson=$('screen').querySelector('form[data-form=lesson]');
+coverLesson.querySelector('[name=branch]').value='first';coverLesson.querySelector('[name=branch]').events.change();await new Promise(resolve=>setImmediate(resolve));
+coverLesson.querySelector('[name=class]').value='one';coverLesson.querySelector('[name=class]').events.change();await new Promise(resolve=>setImmediate(resolve));
+coverLesson.querySelector('[name=subject]').value=lesson.data.subject;coverLesson.querySelector('[name=subject]').events.change();await new Promise(resolve=>setImmediate(resolve));
+coverLesson.querySelector('[data-lesson-other-teacher]').events.click();
+assert.match(coverLesson.querySelector('[name=teacher]').innerHTML,/Cover Teacher/);
+assert.doesNotMatch(coverLesson.querySelector('[name=teacher]').innerHTML,/Inactive Teacher/);
+lesson.data.teacher='00000000-0000-4000-8000-000000000007';await ctx.submitRecord(lesson);
+const coverPayload=JSON.parse(requests.findLast(r=>r.path.endsWith('schools_save_period_teacher')).body);
+assert.equal(coverPayload.p_teacher,lesson.data.teacher);assert.equal(coverPayload.p_lesson_id,null);assert.equal(coverPayload.p_branch,'first');assert.equal(coverPayload.p_minutes,45);
+
 
 ctx.resetSession();role='teacher';await signin();const teacherReadStart=requests.length;
 await ctx.openPage('Timetable');assert.doesNotMatch($('screen').innerHTML,/Alex Teacher|name="teacher"/);
