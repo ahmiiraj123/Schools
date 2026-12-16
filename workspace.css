@@ -105,3 +105,15 @@
 .teachers-subject-form fieldset{border:1px solid var(--line);border-radius:10px;margin:10px 0 14px}
 .teachers-subject-form label{display:flex;align-items:center;gap:.55rem;margin:.25rem 0}
 .teachers-subject-form input[type=checkbox]{width:1.1rem;height:1.1rem;min-height:1.1rem;margin:0;accent-color:var(--blue)}
+
+.teachers-profile-grid,.teachers-class-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,154px),1fr));gap:.75rem}
+.teacher-profile-card,.teacher-class-card{display:grid;gap:.4rem;align-content:start;justify-items:start;text-align:left;white-space:normal;padding:.8rem;background:var(--surface,#fff);color:inherit;border:1px solid var(--line);border-radius:12px;min-width:0;min-height:5rem;overflow-wrap:anywhere}
+.teacher-profile-card:hover,.teacher-class-card:hover{border-color:var(--blue)}
+.teacher-avatar{display:grid;place-items:center;border-radius:50%;width:2.65rem;height:2.65rem;overflow:hidden;background:#edf2fd;color:#243b91;font-weight:700}
+.teacher-avatar img{width:100%;height:100%;object-fit:cover}.teacher-avatar [hidden]{display:none}
+.teacher-class-badge{padding:.14rem .5rem;border-radius:1rem;background:#f0f2f1;font-size:.8rem;color:#44524e}.teacher-class-badge.is-linked{background:#e3f3e9;color:#17472d}
+.teachers-subject-editor fieldset{border:1px solid var(--line);border-radius:10px;margin:0;padding:.65rem;min-width:0}
+.teacher-subject-chips{display:flex;flex-wrap:wrap;gap:.65rem}
+.teacher-subject-chip{display:flex;align-items:center;gap:.5rem;padding:.55rem .7rem;background:#f0f2f1;border:1px solid #dadfdd;border-radius:12px;color:#47544f;min-height:44px;cursor:pointer}
+.teacher-subject-chip:has(input:checked){background:#e3f3e9;border-color:#47996b;color:#17472d}.teacher-subject-chip.is-occupied{border-style:dashed;cursor:not-allowed;color:#53625d}
+.teacher-subject-chip strong,.teacher-subject-chip small{display:block}.teacher-subject-chip input[type=checkbox],.teachers-subject-editor>label input[type=checkbox]{flex:none;width:1.15rem;height:1.15rem;min-height:0;margin:0;accent-color:#227146}

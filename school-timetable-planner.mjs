@@ -16,7 +16,8 @@ export function roomSettingsMarkup(rooms){
 export function planSettingsMarkup(data){
  const cfg=data.plan.config??{},days=new Set(cfg.days??[1,2,3,4,5]),times=(v,f)=>esc(v??f);
  const requirements=new Map(list(cfg.requirements).map(r=>[key(r.class_id,r.subject_id),r.periods]));
- const qualifications=new Set(list(data.plan.config?cfg.qualifications:data.seedQualifications).map(r=>key(r.class_id,r.subject_id,r.teacher_user_id)));
+ const linked=list(data.plan.config?cfg.qualifications:data.seedQualifications);
+ const teacherNames=new Map(data.teachers.map(t=>[t.id,t.name]));
  const classes=list(data.classes).map(c=>({...c,subjects:list(data.subjects).filter(x=>x.class_id===c.id&&x.subject_name)}));
  const hourFields='<div class="planner-fields"><label>Day starts<input type="time" name="start" required value="'+times(cfg.start,'09:00')+'"></label>'+
   '<label>Day ends<input type="time" name="end" required value="'+times(cfg.end,'15:00')+'"></label>'+
@@ -28,16 +29,14 @@ export function planSettingsMarkup(data){
   '<section class="card"><h2>Weekly periods per class</h2><p class="muted">Set the number of periods for each subject. Leave a subject at zero to skip it. The planner prefers the class room if it is available.</p>'+
   (classes.length?classes.map(c=>'<details><summary>'+esc(c.name)+' · '+esc(c.room_number||'Room not set')+'</summary>'+
    (c.subjects.length?'<div class="planner-fields">'+c.subjects.map(s=>'<label>'+esc(s.subject_name)+'<input type="number" min="0" max="15" data-weekly-period data-class="'+esc(c.id)+'" data-subject="'+esc(s.subject_id)+'" value="'+esc(requirements.get(key(c.id,s.subject_id))??0)+'"></label>').join('')+'</div>':'<p class="muted">Assign subjects to this class first.</p>')+'</details>').join(''):'<p class="muted">No classes in this branch.</p>')+'</section>'+
-  '<section class="card"><h2>Teacher qualifications</h2><p class="muted">Open a teacher, then a class, and tick the subjects they can teach. A class and subject can have only one teacher.</p>'+
-  (data.teachers.length?data.teachers.map((t,i)=>'<details><summary>'+esc(t.name||'Teacher '+(i+1))+'</summary>'+
-   (classes.some(c=>c.subjects.length)?classes.filter(c=>c.subjects.length).map(c=>'<details class="planner-grade"><summary>'+esc(c.name)+'</summary><div class="planner-days">'+c.subjects.map(s=>'<label><input type="checkbox" data-qualification data-teacher="'+esc(t.id)+'" data-class="'+esc(c.id)+'" data-subject="'+esc(s.subject_id)+'"'+(qualifications.has(key(c.id,s.subject_id,t.id))?' checked':'')+'> '+esc(s.subject_name)+'</label>').join('')+'</div></details>').join(''):'<p class="muted">No class subjects to assign yet.</p>')+'</details>').join(''):'<p class="muted">No active teachers. Add a teacher in Staff access first.</p>')+'</section>'+
+  '<section class="card"><h2>Teacher assignments</h2><p class="muted">Timetables use the class subject links. To change a teacher, open Teachers or the class’s Teacher links.</p>'+
+  (linked.length?table(['Class','Subject','Teacher'],linked.map(q=>[classes.find(c=>c.id===q.class_id)?.name||'Class',list(data.subjects).find(x=>x.class_id===q.class_id&&x.subject_id===q.subject_id)?.subject_name||'Subject',teacherNames.get(q.teacher_user_id)||'Teacher'])):'<p class="muted">No active teachers are linked to subjects in this branch.</p>')+'</section>'+
   '<div class="planner-save"><button type="submit" class="action">Save timetable settings</button><p role="status" data-planner-message></p></div></form>';
 }
 function configFromForm(form){
  const d=new FormData(form);
  const requirements=[...form.querySelectorAll('[data-weekly-period]')].filter(i=>Number(i.value)>0).map(i=>({class_id:i.dataset.class,subject_id:i.dataset.subject,periods:Number(i.value)}));
- const qualifications=[...form.querySelectorAll('[data-qualification]:checked')].map(i=>({class_id:i.dataset.class,subject_id:i.dataset.subject,teacher_user_id:i.dataset.teacher}));
- return {days:d.getAll('day').map(Number),start:d.get('start'),end:d.get('end'),minutes:Number(d.get('minutes')),break_start:d.get('break_start')||null,break_end:d.get('break_end')||null,requirements,qualifications};
+ return {days:d.getAll('day').map(Number),start:d.get('start'),end:d.get('end'),minutes:Number(d.get('minutes')),break_start:d.get('break_start')||null,break_end:d.get('break_end')||null,requirements};
 }
 export function timetableDraftMarkup(v){
  const slots=list(v.slots).slice().sort((a,b)=>Date.parse(a.begins_at)-Date.parse(b.begins_at)||String(a.class_name).localeCompare(String(b.class_name)));
@@ -91,20 +90,9 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
     });
     const form=body.querySelector('form[data-save-planner]'),msg=form.querySelector('[data-planner-message]'),submit=form.querySelector('button[type=submit]');
     let version=data.plan.version;
-    const boxes=()=>[...form.querySelectorAll('[data-qualification]:checked')];
-    form.addEventListener('change',event=>{
-     const target=event.target;
-     if(!target.hasAttribute('data-qualification')||!target.checked)return;
-     if(boxes().some(box=>box!==target&&box.dataset.class===target.dataset.class&&box.dataset.subject===target.dataset.subject)){
-      target.checked=false;msg.textContent='This class and subject already has a teacher. Untick the existing teacher first.';
-     }
-    });
     form.addEventListener('submit',async e=>{
      e.preventDefault();if(!current()||submit.disabled)return;
      const cfg=configFromForm(form);
-     if(new Set(cfg.qualifications.map(r=>key(r.class_id,r.subject_id))).size!==cfg.qualifications.length){
-      msg.textContent='Assign only one teacher per class and subject. Remove duplicates before saving.';return;
-     }
      if(!cfg.days.length){msg.textContent='Select at least one teaching day.';return;}
      if(Boolean(cfg.break_start)!==Boolean(cfg.break_end)){msg.textContent='Set both break times, or leave both empty.';return;}
      submit.disabled=true;msg.textContent='Saving settings…';

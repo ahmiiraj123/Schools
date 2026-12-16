@@ -1,92 +1,131 @@
 const make=(root,tag,label)=>{const e=document.createElement(tag);if(label!=null)e.textContent=label;root.append(e);return e};
 const button=(root,label,action,style='quiet')=>{const e=make(root,'button',label);e.type='button';e.className=style;e.addEventListener('click',action);return e};
-const opt=(root,id,label)=>{const e=make(root,'option',label);e.value=id;return e};
 const status=(root,label)=>{const e=make(root,'p',label);e.setAttribute('role','status');return e};
 const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'});
 export function filterTeachers(rows,query){
  const q=query.trim().toLocaleLowerCase();
  return rows.filter(t=>t.name.toLocaleLowerCase().includes(q)).sort((a,b)=>Number(b.active)-Number(a.active)||byName(a,b));
 }
-
+export const teacherInitials=name=>name.trim().split(/\s+/u).filter(Boolean).slice(0,2).map(word=>[...word][0].toLocaleUpperCase()).join('')||'?';
+export function teacherAvatar(value,origin=globalThis.location?.origin){
+ if(typeof value!=='string'||!origin)return null;
+ try{
+  const url=new URL(value,origin);
+  return url.origin===origin&&url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
+ }catch{return null;}
+}
+function avatar(root,teacher){
+ const box=make(root,'span');box.className='teacher-avatar';box.setAttribute('aria-hidden','true');
+ const fallback=make(box,'span',teacherInitials(teacher.name)),photo=teacherAvatar(teacher.avatar_url);
+ if(photo){
+  const img=make(box,'img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.hidden=true;
+  img.addEventListener('load',()=>{img.hidden=false;fallback.hidden=true;});img.src=photo;
+ }
+}
 export async function mountSchoolTeachers(root,{call,active,errorText,branchName}){
- let teacherSeq=0,classSeq=0,busy=false;
+ let seq=0,busy=false,teachers=[],teacher=null,classes=[],profileActive=false,focusReturn=null;
  const directory=make(root,'section');directory.className='card';
  make(directory,'h2','Teacher directory');
- make(directory,'p',branchName?'Teachers are shared across the school. Class choices are limited to '+branchName+'.':'Choose a teacher to link classes and subjects across your school.');
+ make(directory,'p',branchName?'Teachers are shared across the school. Class choices are limited to '+branchName+'.':'Choose a teacher to manage their class subjects.');
  const search=make(make(directory,'label','Find a teacher'),'input');search.type='search';search.placeholder='Search by name';
- const table=make(directory,'div');table.className='row teachers-directory-list';
+ const report=status(directory,'Loading teachers…'),grid=make(directory,'div');grid.className='teachers-profile-grid';
  const main=make(root,'section');main.className='card';main.hidden=true;
- const report=status(directory,'Loading teachers…');
- let teachers=[],selected=null;
- function directoryRows(){
-  table.replaceChildren();
-  const visible=filterTeachers(teachers,search.value||'');
-  report.textContent=visible.length?visible.length+' teacher'+(visible.length===1?'':'s'):'No teachers found.';
-  for(const t of visible){
-   const control=button(table,t.name+(t.active?'':' · Inactive'),()=>{if(!busy)void openTeacher(t)});
-   control.setAttribute('aria-pressed',String(selected?.id===t.id)); control.disabled=busy;
+ const live=run=>active()&&run===seq;
+ function drawDirectory(){
+  grid.replaceChildren();
+  const filtered=filterTeachers(teachers,search.value||'');
+  report.textContent=filtered.length?filtered.length+' teacher'+(filtered.length===1?'':'s'):'No teachers found.';
+  for(const t of filtered){
+   const tile=button(grid,null,()=>{if(!busy){focusReturn=tile;void openTeacher(t);}},'teacher-profile-card');
+   avatar(tile,t);make(tile,'strong',t.name);if(!t.active)make(tile,'small','Inactive');
   }
  }
- search.addEventListener('input',directoryRows);
- try{
-  const list=await call({});if(!active())return;teachers=list.teachers;if(!Array.isArray(teachers))throw Error();directoryRows();
- }catch(e){if(active())report.textContent=errorText(e);return;}
- async function openTeacher(teacher){
+ function backDirectory(){if(busy||!active())return;seq++;main.hidden=true;main.replaceChildren();directory.hidden=false;focusReturn?.focus?.();}
+ search.addEventListener('input',drawDirectory);
+ try{const result=await call({});if(!active())return;teachers=result.teachers;if(!Array.isArray(teachers))throw Error();drawDirectory();}
+ catch(e){if(active())report.textContent=errorText(e);return;}
+ const title=(label,back,action)=>{
+  main.replaceChildren();main.hidden=false;
+  button(main,back,action);
+  const head=make(main,'h2',label);head.tabIndex=-1;head.focus?.();
+ };
+ async function openTeacher(t){
   if(!active())return;
-  const run=++teacherSeq;classSeq++;selected=teacher;directoryRows();
-  const current=()=>active()&&run===teacherSeq;
-  main.hidden=false;main.replaceChildren();
-  make(main,'h2',teacher.name);
+  const run=++seq;teacher=t;directory.hidden=true;
+  title(t.name,'Back to teachers',backDirectory);
   const hint=status(main,'Loading classes…');
   try{
-   const data=await call({p_teacher_id:teacher.id});if(!current())return;
-   const classes=data.classes;if(!Array.isArray(classes))throw Error();
-   hint.textContent=data.active?'Choose a class to review or update its subjects. Each class subject has one teacher.':'Inactive teachers cannot receive new assignments. Existing links can still be viewed.';
-   if(!classes.length){make(main,'p','No classes are available in this view.');return;}
-   const picker=make(make(main,'label','Class'),'select');opt(picker,'','Choose a class');
-   const all=[...classes].sort((a,b)=>Number(b.linked)-Number(a.linked)||a.branch.localeCompare(b.branch)||byName(a,b));
-   const display=c=>c.name+' · '+c.branch+' · '+c.year;
-   for(const c of all)opt(picker,c.id,display(c)+(c.linked?' (linked)':''));
-   const links=make(main,'p');links.className='muted';
-   const updateLinks=()=>{const linked=all.filter(c=>c.linked);links.textContent=linked.length?'Linked classes: '+linked.map(display).join('; '):'No classes linked in this view.';};
-   updateLinks();
-   const detail=make(main,'div');
-   picker.addEventListener('change',()=>void openClass());
-   async function openClass(){
-    const seq=++classSeq,c=all.find(r=>r.id===picker.value);detail.replaceChildren();if(!c)return;
-    const live=()=>current()&&seq===classSeq&&picker.value===c.id;
-    const message=status(detail,'Loading class subjects…');
-    try{
-     let snapshot=await call({p_teacher_id:teacher.id,p_class_id:c.id});if(!live())return;
-     if(!Array.isArray(snapshot.subjects)||!Array.isArray(snapshot.selected)||typeof snapshot.linked!=='boolean')throw Error();
-     message.textContent=snapshot.linked?'This teacher is linked to the class.':'Saving will link this teacher to the class.';
-     const form=make(detail,'form');form.className='teachers-subject-form';
-     const fields=make(form,'fieldset');make(fields,'legend','Class subjects');
-     const allowed=snapshot.subjects.map(s=>{
-      const label=make(fields,'label');const input=make(label,'input');input.type='checkbox';input.checked=snapshot.selected.includes(s.id);input.disabled=!data.active;
-      make(label,'span',s.name);return [s.id,input];
-     });
-     if(!allowed.length){const empty=make(fields,'p','No subjects have been assigned to this class. You can still link the teacher to the class.');empty.className='muted';}
-     if(!data.active)return;
-     const save=make(form,'button',snapshot.linked?'Save subjects':'Link class');save.type='submit';save.className='action';
-     form.addEventListener('submit',async e=>{
-      e.preventDefault();if(!live()||busy||save.disabled)return;
-      const selected=allowed.filter(([,box])=>box.checked).map(([id])=>id);
-      busy=true;directoryRows();save.disabled=true;picker.disabled=true;fields.disabled=true;message.textContent='Saving class and subjects…';
-      let stale=false;
-      try{
-       const saved=await call({p_teacher_id:teacher.id,p_class_id:c.id,p_subject_ids:selected,p_expected_subjects:snapshot.selected,p_expected_linked:snapshot.linked});
-       if(!live())return;
-       if(saved.linked!==true||!Array.isArray(saved.selected)||saved.selected.length!==selected.length||saved.selected.some(id=>!selected.includes(id)))throw Error();
-       snapshot={...snapshot,...saved};c.linked=true;updateLinks();
-       for(const o of picker.options)if(o.value===c.id)o.textContent=display(c)+' (linked)';
-       save.textContent='Save subjects';message.textContent='Class and subjects saved.';
-      }catch(e){if(live()){stale=e.code==='40001';message.textContent=stale?'These links changed. Reopen the class before saving.':errorText(e);
-       if(stale)button(detail,'Reload class links',()=>void openClass());}}
-      finally{busy=false;if(current())directoryRows();if(live()){save.disabled=stale;picker.disabled=false;fields.disabled=stale;}}
-     });
-    }catch(e){if(live())message.textContent=errorText(e);}
+   const data=await call({p_teacher_id:t.id});if(!live(run))return;
+   if(!Array.isArray(data.classes))throw Error();classes=data.classes;profileActive=data.active===true;drawClasses();
+  }catch(e){if(live(run))hint.textContent=errorText(e);}
+ }
+ function drawClasses(restoreId=null){
+  if(!active()||busy)return;seq++;
+  title(teacher.name,'Back to teachers',backDirectory);
+  make(main,'p',profileActive?'Choose a class to review or update its subjects.':'This teacher is inactive. Existing links can be viewed.');
+  if(!classes.length){make(main,'p','No classes are available in this view.');return;}
+  const cards=make(main,'div');cards.className='teachers-class-grid';
+  const sorted=[...classes].sort((a,b)=>Number(b.linked)-Number(a.linked)||(a.branch??'').localeCompare(b.branch??'')||byName(a,b));
+  for(const c of sorted){
+   const tile=button(cards,null,()=>{if(!busy)void openClass(c);},'teacher-class-card');
+   make(tile,'strong',c.name);make(tile,'small',[c.branch,c.year].filter(Boolean).join(' · '));
+   const count=Number.isInteger(c.subjects_count)?c.subjects_count:null;
+   const badge=make(tile,'span',count!=null?(count?count+' subject'+(count===1?'':'s')+' linked':'Not linked'):(c.linked?'Linked':'Not linked'));
+   badge.className=c.linked?'teacher-class-badge is-linked':'teacher-class-badge';
+   if(restoreId===c.id)tile.focus?.();
+  }
+ }
+ async function openClass(c){
+  if(!active()||busy)return;
+  const run=++seq;
+  title(c.name,'Back to classes',()=>drawClasses(c.id));
+  make(main,'p',[teacher.name,c.branch,c.year].filter(Boolean).join(' · '));
+  const message=status(main,'Loading class subjects…');
+  try{
+   const snapshot=await call({p_teacher_id:teacher.id,p_class_id:c.id});if(!live(run))return;
+   if(!Array.isArray(snapshot.subjects)||!Array.isArray(snapshot.selected)||typeof snapshot.linked!=='boolean')throw Error();
+   message.textContent='Select the subjects this teacher should teach. Removing all subjects unlinks the class.';
+   const form=make(main,'form');form.className='teachers-subject-editor';
+   const fields=make(form,'fieldset');make(fields,'legend','Class subjects');
+   const chips=make(fields,'div');chips.className='teacher-subject-chips';
+   const allowed=snapshot.subjects.map(s=>{
+    const originallySelected=snapshot.selected.includes(s.id),occupied=s.assigned_elsewhere===true&&!originallySelected;
+    const label=make(chips,'label');label.className='teacher-subject-chip'+(occupied?' is-occupied':'');
+    const input=make(label,'input');input.type='checkbox';input.checked=originallySelected;input.disabled=occupied||!profileActive;
+    const words=make(label,'span');make(words,'strong',s.name);
+    if(occupied)make(words,'small',s.assigned_teacher?'Assigned to '+s.assigned_teacher:'Assigned to another teacher');
+    return [s.id,input];
+   });
+   if(!allowed.length)make(fields,'p','No subjects are available for this class.');
+   if(!profileActive)return;
+   const summary=status(form,''),review=make(make(form,'label',' I reviewed these subject assignments.'),'input');review.type='checkbox';
+   const save=make(form,'button','Save assignments');save.type='submit';save.className='action';
+   const selectedIds=()=>allowed.filter(([,box])=>box.checked).map(([id])=>id);
+   const changed=ids=>ids.length!==snapshot.selected.length||ids.some(id=>!snapshot.selected.includes(id))||snapshot.linked!==(ids.length>0);
+   let stale=false;
+   function update(){
+    const ids=selectedIds();
+    summary.textContent=ids.length?ids.length+' subject'+(ids.length===1?'':'s')+' selected. The class will be linked.':'No subjects selected. The class will not be linked.';
+    save.disabled=stale||busy||!review.checked||!changed(ids);review.disabled=stale||busy||!changed(ids);
    }
-  }catch(e){if(current())hint.textContent=errorText(e);}
+   fields.addEventListener('change',()=>{review.checked=false;update();});review.addEventListener('change',update);update();
+   form.addEventListener('submit',async e=>{
+    e.preventDefault();if(!live(run)||busy||save.disabled||!review.checked)return;
+    const ids=selectedIds();if(!changed(ids))return;
+    busy=true;fields.disabled=true;update();message.textContent='Saving assignments…';
+    try{
+     const result=await call({p_teacher_id:teacher.id,p_class_id:c.id,p_subject_ids:ids,p_expected_subjects:snapshot.selected,p_expected_linked:snapshot.linked});
+     if(!live(run))return;
+     if(result.linked!==(ids.length>0)||!Array.isArray(result.selected)||result.selected.length!==ids.length||result.selected.some(id=>!ids.includes(id)))throw Error();
+     c.linked=result.linked;c.subjects_count=ids.length;
+     snapshot.selected=result.selected;snapshot.linked=result.linked;review.checked=false;
+     message.textContent=result.linked?'Class and subjects saved.':'Class unlinked.';
+    }catch(e){if(live(run)){
+     stale=['40001','23505','P0004'].includes(e.code);
+     message.textContent=stale?'These assignments changed. Reload this class and review them again.':errorText(e);
+     if(stale)button(main,'Reload class assignments',()=>void openClass(c));
+    }}finally{busy=false;if(live(run)){fields.disabled=stale;update();}}
+   });
+  }catch(e){if(live(run))message.textContent=errorText(e);}
  }
 }

@@ -12,8 +12,8 @@ test('settings show class-specific teaching qualifications and one branch break'
  assert.match(html,/name="break_start" value="10:00"/);
  assert.match(html,/name="break_end" value="10:30"/);
  assert.match(html,/data-class="eight" data-subject="maths" value="4"/);
- assert.match(html,/data-teacher="alice" data-class="eight" data-subject="maths" checked/);
- assert.doesNotMatch(html,/data-teacher="alice" data-class="nine" data-subject="physics" checked|<Physics>/);
+ assert.match(html,/Teacher assignments[\s\S]*Grade 8A[\s\S]*Maths[\s\S]*Ayesha/);
+ assert.doesNotMatch(html,/data-qualification|<Physics>/);
  assert.match(html,/Ayesha &amp; Co./);
 });
 test('draft displays current teacher, subject, time and remaining unplaced periods',()=>{
