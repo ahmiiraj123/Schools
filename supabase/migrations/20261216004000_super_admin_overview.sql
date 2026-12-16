@@ -39,16 +39,31 @@ create function public.schools_super_admin_activity(p_school_id uuid default nul
   p_limit integer default 25,p_offset integer default 0)
 returns table(id bigint,school_id uuid,school_name text,action text,occurred_at timestamptz)
 language plpgsql stable security definer set search_path='' as $body$
+declare staff_activate text[] := array(
+  'platform.membership.principal.activate','platform.membership.vice_principal.activate',
+  'platform.membership.administrator.activate','platform.membership.receptionist.activate',
+  'platform.membership.accountant.activate','platform.membership.hr_manager.activate',
+  'platform.membership.teacher.activate','platform.membership.librarian.activate',
+  'platform.membership.transport_manager.activate','platform.membership.driver.activate',
+  'platform.membership.exam_officer.activate','platform.membership.support_staff.activate',
+  'platform.membership.nurse.activate');
+staff_deactivate text[];
 begin
   if not coalesce(schools_private.operator(),false) then
     raise exception 'Platform authorization required' using errcode='42501';
   end if;
+  select array_agg(replace(allowed,'.activate','.deactivate')) into staff_deactivate
+    from unnest(staff_activate) allowed;
   return query
-  select a.id,a.school_id,s.name,a.action,a.occurred_at
+  select a.id,a.school_id,s.name,case
+    when a.action=any(staff_activate) then 'platform.staff.activate'
+    when a.action=any(staff_deactivate) then 'platform.staff.deactivate'
+    else a.action end,a.occurred_at
   from schools_private.audit_log a inner join public.schools s on s.id=a.school_id
   where (p_school_id is null or a.school_id=p_school_id)
-    and a.action in ('school.create','school.status.pending','school.status.active','school.status.suspended',
-      'branch.save','settings.save','academic_year.save','term.save','subscription.assigned')
+    and (a.action in ('school.create','school.status.pending','school.status.active','school.status.suspended',
+      'branch.save','settings.save','academic_year.save','term.save','subscription.assigned','platform.owner.assign_first')
+      or a.action=any(staff_activate) or a.action=any(staff_deactivate))
   order by a.occurred_at desc,a.id desc
   limit least(100,greatest(1,coalesce(p_limit,25)))
   offset least(100000,greatest(0,coalesce(p_offset,0)));
