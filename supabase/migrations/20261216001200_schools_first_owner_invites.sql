@@ -12,16 +12,14 @@ create table schools_private.first_owner_invites(
 alter table schools_private.first_owner_invites enable row level security;
 revoke all on schools_private.first_owner_invites from public,anon,authenticated,service_role;
 
-create function public.schools_first_owner_invite_actor()
+create function schools_private.first_owner_invite_actor()
 returns uuid language plpgsql stable security definer set search_path='' as $$
 begin
  if not schools_private.operator() then raise exception 'Platform MFA required' using errcode='42501'; end if;
  return auth.uid();
 end; $$;
-revoke all on function public.schools_first_owner_invite_actor() from public,anon,authenticated,service_role;
-grant execute on function public.schools_first_owner_invite_actor() to authenticated;
 
-create function public.schools_first_owner_invite_reserve(p_school_id uuid,p_email text,p_actor_id uuid)
+create function schools_private.first_owner_invite_reserve(p_school_id uuid,p_email text,p_actor_id uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
  normalized text:=lower(btrim(p_email)); school_status text;
@@ -36,7 +34,8 @@ begin
  select s.status into school_status from public.schools s where s.id=p_school_id for update;
  if school_status is null then return jsonb_build_object('code','invalid_request'); end if;
  if school_status='suspended' then return jsonb_build_object('code','not_authorized'); end if;
- perform pg_advisory_xact_lock(hashtextextended(normalized,0));
+ perform pg_advisory_xact_lock(hashtextextended('schools-first-owner-email:'||normalized,0));
+ perform pg_advisory_xact_lock(hashtextextended('schools-first-owner-actor:'||p_actor_id::text,0));
  select * into prior from schools_private.first_owner_invites r where r.school_id=p_school_id;
  if found and prior.status='invite_requested' and prior.email=normalized
     and exists(select 1 from public.school_memberships m where m.school_id=p_school_id and m.role='owner' and m.active and m.user_id=prior.auth_user_id) then
@@ -63,7 +62,7 @@ begin
  return jsonb_build_object('code','reserved','request_id',request);
 end; $$;
 
-create function public.schools_first_owner_invite_finish(p_request_id uuid,p_school_id uuid,p_auth_user_id uuid)
+create function schools_private.first_owner_invite_finish(p_request_id uuid,p_school_id uuid,p_auth_user_id uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare school_status text; req schools_private.first_owner_invites%rowtype;
 begin
@@ -95,7 +94,25 @@ begin
  values(p_school_id,req.actor_id,'platform.owner.invite_requested',p_auth_user_id);
  return jsonb_build_object('code','invite_requested');
 end; $$;
-revoke all on function public.schools_first_owner_invite_reserve(uuid,text,uuid),public.schools_first_owner_invite_finish(uuid,uuid,uuid)
+create function public.schools_first_owner_invite_actor()
+returns uuid language sql stable security invoker set search_path='' as $$
+ select schools_private.first_owner_invite_actor();
+$$;
+create function public.schools_first_owner_invite_reserve(p_school_id uuid,p_email text,p_actor_id uuid)
+returns jsonb language sql security invoker set search_path='' as $$
+ select schools_private.first_owner_invite_reserve(p_school_id,p_email,p_actor_id);
+$$;
+create function public.schools_first_owner_invite_finish(p_request_id uuid,p_school_id uuid,p_auth_user_id uuid)
+returns jsonb language sql security invoker set search_path='' as $$
+ select schools_private.first_owner_invite_finish(p_request_id,p_school_id,p_auth_user_id);
+$$;
+revoke all on function schools_private.first_owner_invite_actor(),public.schools_first_owner_invite_actor()
  from public,anon,authenticated,service_role;
-grant execute on function public.schools_first_owner_invite_reserve(uuid,text,uuid),public.schools_first_owner_invite_finish(uuid,uuid,uuid) to service_role;
+grant execute on function schools_private.first_owner_invite_actor(),public.schools_first_owner_invite_actor() to authenticated;
+revoke all on function schools_private.first_owner_invite_reserve(uuid,text,uuid),schools_private.first_owner_invite_finish(uuid,uuid,uuid),
+ public.schools_first_owner_invite_reserve(uuid,text,uuid),public.schools_first_owner_invite_finish(uuid,uuid,uuid)
+ from public,anon,authenticated,service_role;
+grant usage on schema schools_private to service_role;
+grant execute on function schools_private.first_owner_invite_reserve(uuid,text,uuid),schools_private.first_owner_invite_finish(uuid,uuid,uuid),
+ public.schools_first_owner_invite_reserve(uuid,text,uuid),public.schools_first_owner_invite_finish(uuid,uuid,uuid) to service_role;
 commit;
