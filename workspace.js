@@ -600,7 +600,7 @@ function switchTenant(id){
 }
 const external={
  'Timetable':{table:'school_lessons',columns:'id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room',order:'begins_at.asc'},
- 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published,scheduled_for,submission_type,duration_minutes,passing_marks',order:'due_at.asc.nullslast'},
+ 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published,scheduled_for,submission_type,duration_minutes,passing_marks,assignment_total_marks,assignment_pass_marks',order:'due_at.asc.nullslast'},
  'Exams':{table:'school_exams',columns:'id,class_id,subject_id,name,scheduled_at,published',order:'scheduled_at.asc'},
  'Fees & finance':{table:'school_fee_balances',columns:'*',order:'due_date.asc.nullslast'},
  'Communications':{table:'school_announcements',columns:'*'},
@@ -1064,7 +1064,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   };
   screen.innerHTML=title(name,editable?'Manage exam dates and results separately.':teacher?'Enter marks for your assigned subjects and submit them for owner approval.':'See your exam dates and published results.')+
    '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
-  const {mountSchoolExams}=await import('./school-exams.mjs?v=exam-results-tabs-1'),panel=$('class-exams');
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=exam-visual-1'),panel=$('class-exams');
   if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,
    errorText:e=>['22023','55000','23505','40001'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
    read:(view,limit,offset)=>call('schools_exam_feed',{p_branch_id:branch,p_view:view,p_limit:limit,p_offset:offset}),
@@ -1391,17 +1391,20 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  const teacher=teacherWorkspace(), choices=state.cache.assignmentChoices, quizzes=state.learningView==='quizzes';
  const linked=Array.isArray(choices)?choices:[];
  const modes=learningModes();
- const assignmentForm=(teacher||quizzes&&editable)?teacherAssignmentForm(choices,classes,branches,quizzes):!quizzes&&editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+assignmentWritingFields()+field('Due (your local time)','datetime-local','due','')+assignmentSubmissionType()+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
+ const assignmentForm=(teacher||quizzes&&editable)?teacherAssignmentForm(choices,classes,branches,quizzes):!quizzes&&editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+assignmentWritingFields()+assignmentMarkFields()+field('Due (your local time)','datetime-local','due','')+assignmentSubmissionType()+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
  const visible=rows.filter(r=>(r.submission_type==='quiz')===quizzes);
- return modes+assignmentForm+(visible.length?table([quizzes?'Quiz':'Assignment','Class','Subject','Due','Status','Responses'],visible.map(r=>{
+ const creator=assignmentForm.startsWith('<form')?'<button type="button" class="action" data-open-learning-create aria-haspopup="dialog">'+(quizzes?'Create quiz':'Add assignment')+'</button>':'';
+ const composer=creator?'<dialog id="learning-create-dialog" class="platform-dialog learning-create-dialog" aria-labelledby="learning-create-heading">'+
+  '<header class="learning-dialog-head"><h2 id="learning-create-heading">'+(quizzes?'Create quiz':'Add assignment')+'</h2><button type="button" class="quiet" data-close-learning-create autofocus>Close</button></header>'+assignmentForm+'</dialog>':assignmentForm;
+ return '<div class="learning-toolbar">'+modes+creator+'</div>'+composer+'<section class="card learning-assignment-list">'+(visible.length?table([quizzes?'Quiz':'Assignment','Class','Subject','Due','Status','Responses'],visible.map(r=>{
  const scheduled=!r.published&&r.scheduled_for;
  const className=lookup(classes,r.class_id,teacher?linked.find(x=>x.class_id===r.class_id)?.class_name??'—':'—');
  const subjectName=lookup(subjects,r.subject_id,teacher?linked.find(x=>x.class_id===r.class_id&&x.subject_id===r.subject_id)?.subject_name??'—':'—');
  const label=scheduled?status('scheduled')+'<br><span class="muted">'+text(displayDate(r.scheduled_for))+'</span>':status(r.published?'published':'draft');
- const responses=scheduled&&(!quizzes||!editable)?'—':'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?(quizzes?'Open quiz':'View assignment'):(quizzes?'Review quiz':r.submission_type==='physical'?'View assignment':'Review responses'))+'</button>';
+ const responses=scheduled&&(!quizzes||!editable)?'—':'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?(quizzes?'Open quiz':'View assignment'):(quizzes?'Review quiz':r.assignment_total_marks!=null?'Grade assignment':r.submission_type==='physical'?'View assignment':'Review responses'))+'</button>';
  const publish=editable&&!quizzes&&!r.published&&!scheduled?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'';
  return [text(r.title)+(!quizzes?'<br><span class="muted">'+(r.submission_type==='physical'?'Physical submission':'Online submission')+'</span>':'')+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(className),text(subjectName),text(displayDate(r.due_at)),label,responses+publish];
- })):empty(quizzes?'No accessible quizzes.':'No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
+ })):empty(quizzes?'No accessible quizzes.':'No accessible assignments.'))+'</section><section id="homework-details" class="card" hidden></section>';
  }
 
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
@@ -1452,6 +1455,11 @@ function learningModes(){
  if(canOpenInClassTests())choices.push(['in_class','In-class tests']);
  return '<div class="row" role="group" aria-label="Learning view">'+choices.map(([key,label])=>'<button type="button" class="quiet" data-learning-view="'+key+'" aria-pressed="'+(state.learningView===key)+'">'+label+'</button>').join('')+'</div>';
 }
+function assignmentMarkFields(){
+ return field('Total marks','number','total_marks','required min="0.01" max="10000" step="0.01"')+
+  field('Passing marks','number','pass_marks','required min="0.01" max="10000" step="0.01"')+
+  '<p class="span muted">A student passes when their score meets or exceeds the passing marks.</p>';
+}
 function assignmentSubmissionType(){return select('Submission type','submission_type',option('online','Online submission')+option('physical','Physical submission'));}
 function teacherAssignmentForm(choices,classes,branches,quizzes=false){
  if(!Array.isArray(choices))return empty('Your teaching assignments could not load. Refresh this page to try again.');
@@ -1462,13 +1470,13 @@ function teacherAssignmentForm(choices,classes,branches,quizzes=false){
   const branch=cls?lookup(branches,cls.branch_id,''):null;
   return option(id,[name,branch].filter(Boolean).join(' · '));
  }).join('');
- const composer=quizzes?'<div class="span" data-quiz-composer>'+hiddenField('submission_type','quiz')+hiddenField('quiz_count','0')+field('Time limit in minutes (optional)','number','duration_minutes','min="1" max="180" step="1"')+field('Passing marks (optional)','number','passing_marks','min="1" max="40" step="1" aria-describedby="quiz-pass-help"')+'<p class="muted" id="quiz-pass-help" data-quiz-pass-help>Enter the number of correct answers needed to pass, or leave blank to show a score only.</p><p class="muted">Add questions, answer options, and one correct answer per question.</p><div class="stack" data-quiz-editor></div><div class="row"><button type="button" class="quiet" data-quiz-add-question>Add question</button><button type="button" class="quiet" data-quiz-remove-question>Remove last question</button></div></div>':assignmentSubmissionType();
+ const composer=quizzes?'<div class="span" data-quiz-composer>'+hiddenField('submission_type','quiz')+hiddenField('quiz_count','0')+field('Time limit in minutes (optional)','number','duration_minutes','min="1" max="180" step="1"')+field('Passing marks (optional)','number','passing_marks','min="1" max="40" step="1" aria-describedby="quiz-pass-help"')+'<p class="muted" id="quiz-pass-help" data-quiz-pass-help>Enter the number of correct answers needed to pass, or leave blank to show a score only.</p><p class="muted">Add questions, answer options, and one correct answer per question.</p><div class="stack" data-quiz-editor></div><div class="row"><button type="button" class="quiet" data-quiz-add-question>Add question</button><button type="button" class="quiet" data-quiz-remove-question>Remove last question</button></div></div>':assignmentSubmissionType()+assignmentMarkFields();
  const deadline=quizzes?'<div class="span">'+field('Quiz deadline (your local time)','datetime-local','due','required aria-describedby="quiz-deadline-help"')+'<p class="muted" id="quiz-deadline-help">The last date and time students can submit. If you choose Schedule, “Post at” is when the quiz opens, and the deadline must be later. A time limit starts when a student selects Start quiz, but never extends this deadline.</p></div>':field('Due (your local time)','datetime-local','due');
  const markup=form('teacherAssignment',quizzes?'New quiz':'Add assignment',select('Class', 'class',option('','Choose a linked class')+options)+
  select('Subject','subject',option('','Choose a class first'))+assignmentWritingFields(quizzes)+deadline+composer+
  select('Posting','mode',option('now','Post now')+option('schedule','Schedule'))+
  '<div data-assignment-schedule hidden>'+field('Post at (your local date and time)','datetime-local','schedule_at','disabled')+'</div>', quizzes?'Post quiz':'Post assignment');
- return quizzes?'<details class="card"><summary>Create quiz</summary>'+markup+'</details>':markup;
+ return markup;
 }
 function setupTeacherAssignmentForm(run,choices){
  const form=screen.querySelector('form[data-form="teacherAssignment"]');
@@ -1678,12 +1686,27 @@ async function submitRecord(formEl){
  if(passing!==null&&(!Number.isInteger(passing)||passing<1||passing>questions.length)){
   quizFormIssue(formEl,feedback,'passing_marks','Enter a whole number from 1 to '+questions.length+', or leave Passing marks blank.');return;
  }
- const args={...schoolKey,p_class_id:a.class,p_subject_id:a.subject,p_title:title,p_instructions:instructions,p_due_at:due,p_schedule_at:schedule,p_questions:questions};
- const result=passing!==null?await rpc('schools_post_quiz_with_rules',{...args,p_passing_marks:passing,p_duration_minutes:duration}):duration===null?await rpc('schools_post_assignment',{...args,p_submission_type:type}):await rpc('schools_post_timed_quiz',{...args,p_duration_minutes:duration});
+ const common={...schoolKey,p_class_id:a.class,p_subject_id:a.subject,p_title:title,p_instructions:instructions,p_due_at:due,p_schedule_at:schedule};
+ let result;
+ if(!quizzes){
+  const {assignmentGradingRule}=await import('./school-assignment-gradebook.mjs?v=1');if(!still(ver))return;
+  const rule=assignmentGradingRule(a.total_marks,a.pass_marks);
+  if(!rule){statusText(feedback,'Enter total and passing marks. Passing marks must not exceed the total.');return;}
+  result=await rpc('schools_post_marked_assignment',{...common,p_submission_type:type,p_total_marks:rule.total,p_pass_marks:rule.passing});
+ }else{
+ const args={...common,p_questions:questions};
+ result=passing!==null?await rpc('schools_post_quiz_with_rules',{...args,p_passing_marks:passing,p_duration_minutes:duration}):duration===null?await rpc('schools_post_assignment',{...args,p_submission_type:type}):await rpc('schools_post_timed_quiz',{...args,p_duration_minutes:duration});
+ }
  if(!uuid(result?.id)||result.published!==(schedule===null)||Boolean(result.scheduled_for)!==Boolean(schedule))throw new ApiError(502);
  if(still(ver))await openPage('Learning',quizzes?(schedule?'Quiz scheduled.':'Quiz posted.'):(schedule?'Assignment scheduled.':'Assignment posted.'));
  return;}
- case 'assignment':if(teacherWorkspace())throw new ApiError(403);if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true',submission_type:a.submission_type==='physical'?'physical':'online'});break;
+ case 'assignment':{
+  if(teacherWorkspace())throw new ApiError(403);
+  if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);
+  const {assignmentGradingRule}=await import('./school-assignment-gradebook.mjs?v=1');if(!still(ver))return;
+  const rule=assignmentGradingRule(a.total_marks,a.pass_marks);
+  if(!rule){statusText(feedback,'Enter total and passing marks. Passing marks must not exceed the total.');return;}
+  await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true',submission_type:a.submission_type==='physical'?'physical':'online',assignment_total_marks:rule.total,assignment_pass_marks:rule.passing});break;}
  case 'documentRegister':await rpc('schools_register_document',{...schoolKey,p_title:a.title.trim(),p_kind:a.kind,p_extension:a.extension});break;
  case 'documentArchive':if(!state.cache.docs?.some(r=>r.id===a.id&&r.state!=='archived'))throw new ApiError(409);
  await rpc('schools_archive_document',{...schoolKey,p_document_id:a.id});break;
@@ -1935,6 +1958,10 @@ document.addEventListener('click',e=>{
  if(b.dataset.manageSchool&&inPlatform()&&state.screen==='Platform schools'){const school=state.cache.list.find(r=>r.id===b.dataset.manageSchool);if(school){setPlatformSchool(school,false);void openPage('School access')}return}
  if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){setPlatformSchool(tenant,false);void openPlatformMembership(tenant)}return}
  if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){setPlatformSchool(null);return}
+ if(b.hasAttribute('data-open-learning-create')&&state.screen==='Learning'&&can.Learning()&&teacherPanelAllowed('Learning')){
+  const dialog=$('learning-create-dialog');if(dialog&&!dialog.open)dialog.showModal();return;
+ }
+ if(b.hasAttribute('data-close-learning-create')){if($('learning-create-dialog')?.open)$('learning-create-dialog').close();return;}
  if(b.hasAttribute('data-open-schedule-lesson')&&state.screen==='Timetable'&&can.Timetable()){void openPage('Timetable','',null,null,null,'schedule');return;}
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
  if(b.hasAttribute('data-student-performance')){void openStudentPerformance(b.dataset.studentPerformance,b);return;}
@@ -2512,7 +2539,7 @@ async function routeDetails(id){
 function noteField(label,name,max){return '<label class="span">'+escapeText(label)+'<textarea style="display:block;width:100%;min-height:100px" name="'+name+'" required maxlength="'+max+'"></textarea></label>';}
 function assignmentHeading(a){
  return '<h2>'+escapeText(a.title)+'</h2>'+(a.instructions?'<p style="white-space:pre-wrap">'+escapeText(a.instructions)+'</p>':'')+
- (a.due_at?'<p class="muted">Due '+escapeText(displayDate(a.due_at))+'</p>':'');
+ (a.due_at?'<p class="muted">Due '+escapeText(displayDate(a.due_at))+'</p>':'')+ (a.assignment_total_marks!=null&&a.assignment_pass_marks!=null?'<p>Total marks: '+escapeText(a.assignment_total_marks)+' · Passing marks: '+escapeText(a.assignment_pass_marks)+'</p>':'');
 }
 function validQuizResult(result){
  return Number.isInteger(result?.score)&&Number.isInteger(result?.total)&&result.total>=1&&result.total<=40&&result.score>=0&&result.score<=result.total;
@@ -2662,11 +2689,22 @@ async function quizDetails(panel,run,ver,assignment){
 async function homeworkDetails(id){
  const ver=controller(),panel=$('homework-details'), assignment=state.cache.list.find(r=>r.id===id);
  if(!panel||state.screen!=='Learning'||!assignment)return;
- const run=Symbol();panel._request=run;panel._quiz=null;panel.hidden=false;panel.textContent='Loading assignment…';
+ const run=Symbol(),school=state.school.id;panel._request=run;panel._quiz=null;panel.hidden=false;panel.textContent='Loading assignment…';
+ const current=()=>still(ver)&&panel._request===run&&state.screen==='Learning'&&state.school?.id===school&&teacherPanelAllowed('Learning');
+ const graded=assignment.published&&assignment.assignment_total_marks!=null;
+ const gradeSlot=graded?'<section data-assignment-gradebook></section>':'';
+ const loadGradebook=async()=>{
+  const root=panel.querySelector('[data-assignment-gradebook]');if(!graded||!current()||!root)return;
+  const {mountAssignmentGradebook}=await import('./school-assignment-gradebook.mjs?v=1');if(!current())return;
+  await mountAssignmentGradebook(root,{current,onError:nameError,call:(action,params)=>{
+   if(!current())throw new ApiError(403);
+   return rpc(action==='save'?'schools_save_assignment_grade':'schools_assignment_gradebook',{...params,p_school_id:school,p_assignment_id:id});
+  }});
+ };
  try{
  if(assignment.submission_type==='physical'){
-  panel.innerHTML=assignmentHeading(assignment)+'<p class="note">Physical submission. Hand in your work to your teacher; no online response is required.</p>';
-  panel.scrollIntoView({block:'nearest'});return;
+  panel.innerHTML=assignmentHeading(assignment)+'<p class="note">Physical submission. Hand in your work to your teacher; no online response is required.</p>'+gradeSlot;
+  panel.scrollIntoView({block:'nearest'});await loadGradebook();return;
  }
  if(assignment.submission_type==='quiz'){await quizDetails(panel,run,ver,assignment);return;}
 
@@ -2684,8 +2722,7 @@ async function homeworkDetails(id){
  else if(Date.now()>=Date.parse(assignment.due_at))notices='<p class="note">The submission deadline has passed.</p>';
  else notices=form('homeworkResponse','Submit your response',hiddenField('assignment',id)+hiddenField('student',activeStudent.id)+noteField('Your response (one submission)','answer',8000),'Submit response');
  }
- panel.innerHTML='<h2>'+escapeText(assignment.title)+'</h2>'+(assignment.instructions?'<p style="white-space:pre-wrap">'+escapeText(assignment.instructions)+'</p>':'')+
- (assignment.due_at?'<p class="muted">Due '+escapeText(displayDate(assignment.due_at))+'</p>':'')+notices+
+ panel.innerHTML=assignmentHeading(assignment)+gradeSlot+notices+
  '<h3 class="data-title">Responses available to your account</h3>'+
  (results.length?results.map(r=>{
  const existing=feedbackByStudent.get(r.student_id);const label=byStudent.get(r.student_id)?.display_name??'Student';
@@ -2693,7 +2730,7 @@ async function homeworkDetails(id){
  (existing?'<div class="note"><strong>Private feedback</strong><p style="white-space:pre-wrap">'+escapeText(existing)+'</p></div>':assignment.published&&role('teacher')?form('homeworkFeedback','Give private feedback',hiddenField('assignment',id)+hiddenField('student',r.student_id)+noteField('Feedback (one entry per student)','answer',4000),'Save feedback'):'')+'</article>'
  }).join(''):empty('No submitted responses are visible to this account.'))+
  (results.length===100?'<p class="muted">Showing the first 100 accessible submissions.</p>':'');
- panel.scrollIntoView({block:'nearest'});
+ panel.scrollIntoView({block:'nearest'});await loadGradebook();
  }catch(e){if(still(ver)&&panel._request===run)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(e))+'</div>';}
 }
 
