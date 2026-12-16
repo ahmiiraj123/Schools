@@ -64,7 +64,6 @@
 .ttable-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.ttable-actions button{min-height:42px}.timetable-groups{display:grid;gap:14px}.ttable-class h2{margin:0 0 10px}.ttable-class h2 small{font-size:.65em;color:var(--muted);font-weight:500;margin-left:.6em}.ttable-day{padding-top:8px}.ttable-day h3{margin:0}.ttable-day .table td:first-child{white-space:nowrap}.ttable-print{display:none}
 @media print{body.ttable-printing> :not(.ttable-print){display:none!important}.ttable-printing .ttable-print{display:block!important;padding:0 10px;color:#111;background:white}.ttable-print .ttable-class{box-shadow:none;border:1px solid #bbb;margin-bottom:14px}.ttable-print .ttable-day{break-inside:avoid}.ttable-print .scroll{overflow:visible}}
 
-.ttable-delete{color:#9e263b;border-color:#e5a7ad;margin-left:8px}.ttable-delete-confirm{background:#a12136!important;color:white}.ttable-delete-dialog{max-width:480px}.ttable-delete-dialog [role=status]{min-height:3.3em}.ttable-delete-dialog h2{margin-top:0}
 @page timetable-export{size:A4 landscape;margin:10mm}
 @media print{
  .ttable-printing .ttable-print{page:timetable-export;padding:0;font:9pt/1.2 system-ui,sans-serif}
@@ -117,3 +116,10 @@
 .teacher-subject-chip{display:flex;align-items:center;gap:.5rem;padding:.55rem .7rem;background:#f0f2f1;border:1px solid #dadfdd;border-radius:12px;color:#47544f;min-height:44px;cursor:pointer}
 .teacher-subject-chip:has(input:checked){background:#e3f3e9;border-color:#47996b;color:#17472d}.teacher-subject-chip.is-occupied{border-style:dashed;cursor:not-allowed;color:#53625d}
 .teacher-subject-chip strong,.teacher-subject-chip small{display:block}.teacher-subject-chip input[type=checkbox],.teachers-subject-editor>label input[type=checkbox]{flex:none;width:1.15rem;height:1.15rem;min-height:0;margin:0;accent-color:#227146}
+
+.student-directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:.8rem;list-style:none;padding:0;margin:0}
+.student-directory-card{min-width:0;align-self:start;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff)}
+.student-card-control{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.65rem;text-align:left;width:100%;min-height:4.4rem;padding:.8rem;white-space:normal;border:0;border-radius:11px;background:transparent;color:inherit;cursor:pointer}
+.student-card-control:hover{background:#f7f9f8}.student-card-control:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.student-card-identity{display:grid;gap:.2rem;overflow-wrap:anywhere}.student-card-identity small,.student-card-number{color:#53625d}.student-card-open{font-size:1.35rem;line-height:1}.student-card-readonly[open] .student-card-open{transform:rotate(90deg)}
+.student-card-control .student-card-number{grid-column:2 / -1;margin-top:-.3rem;font-size:.8rem;overflow-wrap:anywhere}.student-card-readonly>.student-card-number{padding:0 .8rem .75rem 4.1rem;margin:0;font-size:.875rem;overflow-wrap:anywhere}.student-card-readonly>summary::-webkit-details-marker{display:none}
+.student-card-links{margin:0 .8rem .75rem;max-width:calc(100% - 1.6rem);white-space:normal;text-align:left}

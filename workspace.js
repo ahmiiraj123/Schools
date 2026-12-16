@@ -387,7 +387,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, scoped=state.branch?.id??null, token=state.token;
   const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===scoped&&state.screen===name&&can.Classes();
   const call=(route,values)=>{if(!active()||(scoped&&values.p_branch_id!==scoped))throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body:{...values,p_school_id:school},token});};
-  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=3'):import('./school-timetable-planner.mjs?v=5'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
+  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=4'):import('./school-timetable-planner.mjs?v=6'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
   if(!active())return;
   const allowed=branches.filter(b=>!scoped||scoped===b.id);
   screen.innerHTML=title(name,name==='Timetable settings'?'Configure weekly lessons and a branch break. Teacher links come from Teachers and Classes.':name==='Timetable draft'?'Review and adjust the saved draft for this branch.':'Generate a timetable and review it in Timetable draft before publishing.')+
@@ -529,7 +529,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const data=await rpc('schools_my_timetable',{p_school_id:school});
   if(!still(run)||state.school?.id!==school||state.screen!==name)return;
   screen.innerHTML=title('My timetable','See your current and upcoming lessons.')+
-   '<section class="card"><h2>Current class</h2><div id="student-current-lesson"></div></section>'+
+   (data?.rolling_active===true?'<section class="card"><h2>Current class</h2><div id="student-current-lesson"></div></section>':'')+
    '<div id="published-timetable"></div>'+refreshButtons();
   const update=()=>{
    if(!still(run)||state.school?.id!==school||state.screen!==name)return;
@@ -845,9 +845,25 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  if(r.stage==='approved'&&can.Students()&&classes.some(c=>c.branch_id===r.branch_id))controls+='<details><summary>Enrol approved applicant</summary>'+form('enrol','Enrol applicant','<input type="hidden" name="admission" value="'+text(r.id)+'"><p class="span muted">The student number and record ID are generated automatically.</p>'+select('Class','class',collection(classes.filter(c=>c.branch_id===r.branch_id))),'Enrol student')+'</details>';
  return [text(r.applicant_name),text(lookup(branches,r.branch_id)),status(r.stage),controls||'—'];
  })):empty('No accessible applications yet.'));
- case 'Students':return (manageStudentProfiles()&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
- (manageStudentProfiles()?'<div class="row tenant-actions">'+button('Review student profile requests','Student profile requests')+'</div>':'')+
- (rows.length?table(['Student number','Student','Class',...(manageStudentProfiles()?['Details']:[]),...(editable?['Account links']:[])],rows.map(r=>[text(r.student_number),text(r.display_name),text(lookup(classes,r.class_id)),...(manageStudentProfiles()?['<button type="button" class="quiet" data-student-details="'+text(r.id)+'">Student details</button>']:[]),...(editable?['<button type="button" class="quiet" data-link-kind="guardian" data-link-id="'+text(r.id)+'">Guardian / student links</button>']:[])])):empty('No accessible students yet.'))+'<section id="record-links" class="card" hidden></section>';
+ case 'Students':{
+  const manage=manageStudentProfiles(), cards=rows.map(r=>{
+   const name=String(r.display_name??'').trim()||'Student',className=lookup(classes,r.class_id),
+    initials=name.split(/\s+/u).filter(Boolean).slice(0,2).map(word=>[...word][0].toLocaleUpperCase()).join('')||'?';
+   const identity='<span class="teacher-avatar student-card-avatar" aria-hidden="true">'+text(initials)+'</span>'+
+    '<span class="student-card-identity"><strong>'+text(name)+'</strong><small>'+text(className)+'</small></span>';
+   const card=manage&&uuid(r.id)?
+    '<button type="button" class="student-card-control" data-student-details="'+text(r.id)+'">'+identity+'<span class="student-card-open" aria-hidden="true">›</span>'+
+     '<span class="student-card-number">'+text(r.student_number)+'</span></button>':
+    '<details class="student-card-readonly"><summary class="student-card-control">'+identity+'<span class="student-card-open" aria-hidden="true">›</span></summary>'+
+     '<p class="student-card-number">Student number: '+text(r.student_number)+'</p></details>';
+   const links=editable?'<button type="button" class="quiet student-card-links" data-link-kind="guardian" data-link-id="'+text(r.id)+'">Guardian / student links</button>':'';
+   return '<li class="student-directory-card">'+card+links+'</li>';
+  });
+  return (manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
+   (manage?'<div class="row tenant-actions">'+button('Review student profile requests','Student profile requests')+'</div>':'')+
+   (cards.length?'<ul class="student-directory-grid" aria-label="Student directory">'+cards.join('')+'</ul>':empty('No accessible students yet.'))+
+   '<section id="record-links" class="card" hidden></section>';
+ }
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
  (rows.length?table(['Student','Class','Recorded status',...(editable?['Update']:[])],rows.map(r=>[text(r.display_name),text(lookup(classes,r.class_id)),current.has(r.id)?status(current.get(r.id)):'Not recorded',...(editable?['<form class="row" data-form="attendance"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('Status','status',['present','late','absent','excused'].map(v=>option(v,short(v)).replace(' value="'+v+'"', ' value="'+v+'"'+(current.get(r.id)===v?' selected':''))).join(''))+'<button type="submit" class="quiet">Save</button><div role="status"></div></form>']:[])])):empty('No accessible students for the attendance register.'));}
  case 'Timetable':{const activeTeachers=(teachers??[]).filter(r=>r.membership_active===true&&uuid(r.user_id));return (can.Classes()?'<div class="planner-timetable-actions">'+button('Timetable settings','Timetable settings')+button('Timetable draft','Timetable draft')+'<button type="button" class="action" data-target="Create timetable">Manage Rolling Monthly</button></div>':'')+(editable&&classes.length&&subjects.length?(activeTeachers.length?
@@ -1239,18 +1255,12 @@ openWorkspace();
 
 
 async function setupPublishedSchedule(run,label){
- const work=await import('./school-timetable-review.mjs?v=3');
+ const work=await import('./school-timetable-review.mjs?v=4');
  if(!still(run)||state.screen!=='Timetable')return;
  const root=$('published-timetable'),school=state.school.id,branch=state.branch?.id??null,token=state.token;
  if(!root)return;
  const active=()=>still(run)&&state.screen==='Timetable'&&state.school?.id===school&&(state.branch?.id??null)===branch&&root.isConnected;
- const canDelete=role('owner','administrator');
- const clean=work.mountPublishedTimetable(root,{active,label,errorText:nameError,branch:state.branch?.name??null,
-  chooseBranch:canDelete&&!branch?openBranchPicker:null,
-  remove:canDelete&&branch?({from,days,fingerprint})=>{
-   if(!active()||!role('owner','administrator'))throw new ApiError(403);
-   return api('/rest/v1/rpc/schools_remove_timetable_periods',{method:'POST',body:{p_school_id:school,p_branch_id:branch,p_from:from,p_days:days,p_fingerprint:fingerprint},token});
-  }:null,
+ const clean=work.mountPublishedTimetable(root,{active,label,errorText:nameError,
   call:()=>{if(!active())throw new ApiError(403);return api('/rest/v1/rpc/schools_timetable_active_view',{method:'POST',body:{p_school_id:school,p_branch_id:branch},token});}});
  const earlier=reportCleanup;reportCleanup=()=>{if(typeof earlier==='function')earlier();clean();};
 }
