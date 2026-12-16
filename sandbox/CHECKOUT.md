@@ -1,11 +1,14 @@
-# Non-activatable checkout draft
+# Stripe sandbox Checkout draft
 
-The JavaScript protocol compares a signature-verified sandbox event and a freshly fetched paid test session to a trusted persisted quote. The SQL fixture implements tenant-scoped quotes, test session binding, and transactional test receipts. It is deliberately kept outside the Supabase migration tree and has no deploy job.
+This branch does not have a deployed endpoint or a public card-payment toggle. Keep the Schools production UI and database unchanged.
 
-- A signed-in parent needs an active membership and a guardian link to the student named on the invoice, in that same school. Other roles cannot quote. The RPC gets amount and currency from the fee balance, not the request. Only one draft quote per school/invoice is supported.
-- Only the backend service role can bind a test session or reconcile a matching sandbox payment. Reconciliation locks the quote; constraints prevent multiple receipts for the same quote, event, session or intent. Receipt creation never changes invoices, existing payments, refunds or balances.
-- The SQL smoke test runs in a temporary PostgreSQL CI service with synthetic schema fixtures. It is not a live Supabase or Stripe test.
+- `stripe-adapter.mjs` calls Stripe's fixed API origin with an eight-second abort signal, a test secret, card-only payment mode, server-approved HTTPS return URLs and a quote-derived idempotency key. It releases the Stripe-hosted redirect only after persisting the returned test session ID.
+- Webhook verification uses HMAC-SHA256 over the exact raw bytes, checks the timestamp within five minutes, accepts Stripe's v1 key rotation format, and re-fetches the paid test session before reconciliation.
+- `supabase-adapter.mjs` wires the authenticated guardian client and backend client to separate RPCs. Client-submitted amounts are ignored. Authorization checks the active guardian's link to the billed student in the same school. The SQL fixture keeps quotes and receipts outside the live fee ledger and the migration tree.
+- CI tests use synthetic PostgreSQL records, a signed raw fixture and fake Stripe responses. No credentials, account, migration, endpoint or charge is deployed here.
 
-Required before any sandbox activation: wire the Stripe SDK and scoped Supabase adapters, verify Stripe credentials and webhook destination in an isolated project, add create-session idempotency and recovery for missing bindings, and exercise real test deliveries. Before designing any production rollout, also handle quote expiry, multiple payers, manual payments or refund races, balance changes, delayed settlement and operational exception review. Do not route production or student data into this prototype. No actual account, price setup, provider call, charge, migration or deployment is included.
+Before an isolated Stripe test: provision an explicitly non-production Supabase project, configure Stripe test secrets only server-side, pin the intended Stripe API version, supply a bounded raw-body HTTP endpoint and registered returns, and test with Stripe-hosted test data, including retries before/after binding. The service-role client must not inherit the browser JWT; the guardian client must not receive service privileges.
 
-[Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment) · [Stripe webhook signatures](https://docs.stripe.com/webhooks/signature) · [Supabase database functions](https://supabase.com/docs/guides/database/functions)
+Before supporting production, design quote expiry, multiple payers, concurrent manual payments or refunds, amount changes, delayed settlement and exception handling. The sandbox receipt is not a real payment receipt and never updates the fee ledger.
+
+[Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/create) · [Stripe webhook signatures](https://docs.stripe.com/webhooks/signature) · [Stripe idempotency](https://docs.stripe.com/api/idempotent_requests) · [Supabase database functions](https://supabase.com/docs/guides/database/functions)
