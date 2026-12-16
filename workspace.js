@@ -795,7 +795,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,lesson:can.Timetable,assignment:can.Learning,exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherLink:can.Classes,teacherSubject:can.Classes,guardianLink:can.Students,studentLink:can.Students,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -837,6 +837,15 @@ async function submitRecord(formEl){
  case 'attendance':await rpc('schools_set_attendance',{...schoolKey,p_student_id:a.id,p_day:state.date,p_status:a.status});break;
  case 'membership':if(!uuid(a.user))throw new ApiError(400);
  await rpc('schools_upsert_membership',{...schoolKey,p_user_id:a.user,p_role:a.role,p_active:a.active==='true'});break;
+ case 'teacherSubject':{
+  const ctx=state.cache.teacherLink, link=a.active==='true';
+  if(state.screen!=='Classes'||state.classDetail!==a.target||ctx?.id!==a.target||!uuid(a.user)||!uuid(a.subject)||!['true','false'].includes(a.active)
+    ||!ctx.subjects?.some(r=>r.id===a.subject)||!ctx.teachers.some(r=>r.user_id===a.user&&(link?r.membership_active:r.assigned))
+    ||(!link&&!ctx.edges.some(r=>r.teacher_user_id===a.user&&r.subject_id===a.subject)))throw new ApiError(400);
+  const saved=await rpc('schools_set_class_teacher_subject',{...schoolKey,p_class_id:a.target,p_user_id:a.user,p_subject_id:a.subject,p_active:link});
+  if(saved!==true)throw new ApiError(502);
+  linkTarget=['teacher',a.target];break;
+ }
  case 'teacherLink':case 'guardianLink':case 'studentLink':{if(!uuid(a.user)||!uuid(a.target))throw new ApiError(400);if(key==='teacherLink'&&(state.screen!=='Classes'||state.cache.teacherLink?.id!==a.target||!state.cache.teacherLink?.teachers.some(row=>row.user_id===a.user&&(a.active==='true'?row.membership_active:row.assigned))))throw new ApiError(400);if(key==='guardianLink'&&a.active==='true'&&a.verified!=='yes')throw new ApiError(400);const fn={teacherLink:'schools_set_teacher_assignment',guardianLink:'schools_set_guardian_link',studentLink:'schools_set_student_account'}[key];await rpc(fn,{...schoolKey,[key==='teacherLink'?'p_class_id':'p_student_id']:a.target,p_user_id:a.user,p_active:a.active==='true'});linkTarget=[key==='teacherLink'?'teacher':'guardian',a.target];break;}
  case 'subject':await payload('school_subjects',{...scope,name:a.name.trim()});break;
  case 'lesson':if(state.screen!=='Timetable'||!state.cache.teachers?.some(row=>row.user_id===a.teacher&&row.membership_active===true)||!state.cache.classes.some(row=>row.id===a.class)||!state.cache.subjects.some(row=>row.id===a.subject)||!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
@@ -1171,19 +1180,43 @@ async function recordLinks(kind,id){
  const teacher=kind==='teacher', hidden='<input type="hidden" name="target" value="'+escapeText(id)+'">';
  if(teacher)state.cache.teacherLink=null;
  try{
- const links=teacher?await rpc('schools_timetable_teachers',{p_school_id:state.school.id,p_class_id:id}):
-   await rpc('schools_student_guardian_links',{p_school_id:state.school.id,p_student_id:id});
+
+ const school=state.school.id;
+ const [links,subjectRows,edges]=await Promise.all(teacher?[
+  rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:id}),
+  records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:id},limit:1000}),
+  records('school_teacher_subjects','teacher_user_id,subject_id',{school,filters:{class_id:id},limit:1000,order:'teacher_user_id.asc,subject_id.asc'})
+ ]:[rpc('schools_student_guardian_links',{p_school_id:school,p_student_id:id}),[],[]]);
  if(!still(ver)||panel._links!==latest)return;
  let content='<h2>'+escapeText(teacher?'Teacher links: '+row.name:'Account links: '+row.display_name)+'</h2>';
+
+ const subjects=subjectRows.map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>uuid(r.id)&&r.name).sort((a,b)=>a.name.localeCompare(b.name));
+ const names=new Map(subjects.map(s=>[s.id,s.name]));
  const linked=teacher?links.filter(item=>item.assigned):links;
- if(linked?.length){content+=table([teacher?'Teacher':'Guardian account','Membership',...(!teacher?['Verified']:[])],linked.map((x,i)=>[escapeText(teacher?teacherLabel(x,i):x.user_id),status(x.membership_active?'active':'inactive'),...(!teacher?[escapeText(displayDate(x.verified_at))]:[])]));}
+ if(linked?.length){content+=table([teacher?'Teacher':'Guardian account','Membership',...(teacher?['Subjects']:['Verified'])],linked.map((x,i)=>{
+  const own=teacher?edges.filter(edge=>edge.teacher_user_id===x.user_id).map(edge=>names.get(edge.subject_id)).filter(Boolean).sort((a,b)=>a.localeCompare(b)):[];
+  return [escapeText(teacher?teacherLabel(x,i):x.user_id),status(x.membership_active?'active':'inactive'),escapeText(teacher?(own.join(', ')||'No subject assigned'):displayDate(x.verified_at))];
+ }));}
  else content+=empty('No linked accounts yet.');
  content+='<p class="muted">Each account must already have the correct role in this school.</p>';
  const action=select('Link status','active',option('true','Link')+option('false','Detach'));
  if(teacher){
   const choices=links.filter(item=>uuid(item.user_id)&&(item.membership_active||item.assigned));
-  state.cache.teacherLink={id,teachers:choices};
-  content+=choices.length?form('teacherLink','Assign or detach teacher',hidden+select('Teacher','user',option('','Choose a teacher')+choices.map((item,i)=>option(item.user_id,teacherLabel(item,i)+(item.membership_active?'':' (inactive)'))).join(''))+action,'Save link'):empty('No eligible teachers were found.');
+
+  state.cache.teacherLink={id,teachers:choices,subjects,edges};
+  const options=rows=>option('','Choose a teacher')+rows.map((item,i)=>option(item.user_id,teacherLabel(item,i)+(item.membership_active?'':' (inactive)'))).join('');
+  const selected=select('Subject','subject',option('','Choose a subject')+subjects.map(item=>option(item.id,item.name)).join(''));
+  const assigned=choices.filter(item=>item.assigned);
+  if(!subjects.length)content+=empty('Use Assign subjects to add subjects to this class first.');
+  else if(!choices.length)content+=empty('No eligible teachers were found.');
+  else{
+   if(choices.some(item=>item.membership_active))content+=form('teacherSubject','Assign teacher to a subject',
+    hidden+hiddenField('active','true')+select('Teacher','user',options(choices.filter(item=>item.membership_active)))+selected,'Assign subject');
+   if(edges.length)content+='<details><summary>Remove a subject from a teacher</summary>'+form('teacherSubject','Remove subject',
+    hidden+hiddenField('active','false')+select('Teacher','user',options(assigned.filter(item=>edges.some(edge=>edge.teacher_user_id===item.user_id))))+selected,'Remove subject')+'</details>';
+  }
+  if(assigned.length)content+='<details><summary>Detach teacher from this class</summary><p class="muted">Detaching also removes their subject links for this class. Scheduled lessons may prevent detaching.</p>'+form('teacherLink','Detach teacher',
+   hidden+hiddenField('active','false')+select('Teacher','user',options(assigned)),'Detach teacher')+'</details>';
  }else content+=form('guardianLink','Link or detach a verified guardian',hidden+field('Existing school account UUID','text','user','required maxlength="36"')+action+'<label><input style="width:auto;min-height:auto" type="checkbox" name="verified" value="yes"> I verified the guardian’s relationship and access rights before linking.</label>','Save link');
  if(!teacher){content+='<p class="muted">Student login link: '+escapeText(row.user_id||'Not linked')+'</p>'+form('studentLink','Link or detach the student login',hidden+field('Existing student account UUID','text','user','required maxlength="36" value="'+escapeText(row.user_id??'')+'"')+select('Link status','active',option('true','Link')+option('false','Detach')),'Save student login link')}
  panel.innerHTML=content;panel.scrollIntoView({block:'nearest'});
