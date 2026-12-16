@@ -98,7 +98,7 @@ export function mountPaymentOptions(panel,{invoiceId,call,current,schoolLabel,in
  void (async()=>{
   try{
    const enabled=!!slipData(await check(),invoiceId);
-   if(show()){button.disabled=!enabled;status.textContent=enabled?'':' '+unavailableBank}
+   if(show()){button.disabled=!enabled;status.textContent=enabled?'':unavailableBank}
   }catch{if(show())status.textContent='Bank payment details could not be verified. Reopen payment options or contact the school finance office.'}
  })();
  button.addEventListener('click',async()=>{
@@ -137,7 +137,7 @@ export async function mountBankSettings(panel,{call,current}){
    node.value=settings?.[key]??'';return node;
   }
   const recipient=input('School bank account name',140,'recipient_name');
-  const sort=input('Sort code (6 digits)',8,'sort_code','[0-9 -]{6,8}');
+  const sort=input('Sort code (6 digits)',8,'sort_code','[0-9]{6}|([0-9]{2}-){2}[0-9]{2}');
   const account=input('Account number (8 digits)',8,'account_number','[0-9]{8}');
   const note=add(add(f,'label','Optional instructions'),'textarea');note.maxLength=360;note.value=settings?.instructions??'';
   const save=add(f,'button','Save bank details');save.type='submit';
@@ -161,5 +161,5 @@ export async function mountBankSettings(panel,{call,current}){
   }
   f.addEventListener('submit',e=>{e.preventDefault();void persist(false)});
   disable.addEventListener('click',()=>{if(window.confirm('Disable bank payment slips for this school?'))void persist(true)});
- }catch{if(show())status.textContent='Bank payment settings are unavailable.'}
+ }catch(e){if(show())status.textContent=e?.status===401||e?.status===403?'Verified owner sign-in with two-step verification is required for bank settings.':'Bank payment settings are unavailable.'}
 }
