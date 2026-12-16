@@ -52,7 +52,7 @@ jobs:
           import pathlib, re
           f=pathlib.Path("supabase/config.toml")
           s=f.read_text()
-          s,n=re.subn(r'(?m)^additional_redirect_urls\s*=.*$', 'additional_redirect_urls = ["https://schools-workspace-live.pages.dev/account.html"]', s)
+          s,n=re.subn(r'(?m)^additional_redirect_urls\s*=.*$', 'additional_redirect_urls = ["https://schools-workspace-live.pages.dev/account"]', s)
           assert n==1, "Could not locate generated Auth redirect setting"
           section=re.search(r'(?ms)^\[auth\.mfa\.totp\][^\S\n]*\n(.*?)(?=^\[|\Z)', s)
           if section:
