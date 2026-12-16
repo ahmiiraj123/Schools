@@ -80,7 +80,12 @@ const fetch=async (url,options)=>{
   if(path.includes('schools_hr_close_staff_time')){otherOpen=false;return jsonResponse(200,'other-shift');}
   if(path.includes('schools_staff_clock_in')){timeOpen=true;return jsonResponse(200,'shift-example');}
   if(path.includes('schools_staff_clock_out')){timeOpen=false;return jsonResponse(200,'shift-example');}
-  if(path.includes('school_subjects'))return jsonResponse(200,[{id:'subject-example',name:'Mathematics'}]);
+  if(path.endsWith('schools_manage_subject')){
+    const subject=JSON.parse(options.body);
+    if(subject.p_action==='delete')return jsonResponse(400,{code:'P0013'});
+    return jsonResponse(200,true);
+  }
+  if(path.includes('school_subjects'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000099',name:'Mathematics'}]);
   if(path.includes('schools_current_class_year'))return jsonResponse(200,'2026–27');
   if(path.includes('schools_timetable_teachers'))return jsonResponse(200,[
    {user_id:'00000000-0000-4000-8000-000000000002',display_name:'Alex Teacher',email:'alex@example.test',membership_active:true,assigned:true},
@@ -233,6 +238,17 @@ correction.data.entry='shift-example';await ctx.submitRecord(correction);assert(
 ctx.resetSession();role='teacher';await signin();await ctx.openPage('Staff time');assert.doesNotMatch($('screen').innerHTML,/Manager action|Save audited clock-out/);
 correctionMark=requests.length;await ctx.submitRecord(correction);assert.equal(requests.length,correctionMark);
 ctx.resetSession();role='owner';await signin();
+await ctx.openPage('Subjects');
+assert.match($('screen').innerHTML,/data-form="subjectRename"/);
+assert.match($('screen').innerHTML,/data-form="subjectDelete"/);
+const subjectAction=el(),sampleSubject='00000000-0000-4000-8000-000000000099';
+subjectAction.dataset={form:'subjectRename'};subjectAction.data={id:sampleSubject,expected:'Mathematics',name:'  Applied Mathematics  '};
+await ctx.submitRecord(subjectAction);
+assert.deepEqual(JSON.parse(requests.filter(r=>r.path.endsWith('schools_manage_subject')).at(-1).body),
+ {p_school_id:'tenant-a',p_subject_id:sampleSubject,p_expected_name:'Mathematics',p_action:'rename',p_name:'Applied Mathematics'});
+subjectAction.dataset.form='subjectDelete';
+await ctx.submitRecord(subjectAction);
+assert.match(subjectAction.querySelector('[role=status]').textContent,/No records were deleted/);
 await ctx.openPage('Create timetable');
 assert.match($('screen').innerHTML,/review it in Timetable draft/);
 await generatorMount.rpc('schools_timetable_draft_checkout',{p_branch_id:'first',p_action:'generate',p_revision:0,p_input:{mode:'weekly',start:'2099-01-05'}});
@@ -401,7 +417,7 @@ await ctx.openPage('Timetable');
 assert.match($('screen').innerHTML,/Alex Teacher · alex@example\.test/);
 assert.doesNotMatch($('screen').innerHTML,/Inactive Teacher|Teacher account UUID/);
 const lesson=el();lesson.dataset={form:'lesson'};
-lesson.data={class:'one',subject:'subject-example',teacher:'00000000-0000-4000-8000-000000000006',room:'B-12',start:'2099-01-02T09:00',end:'2099-01-02T10:00'};
+lesson.data={class:'one',subject:'00000000-0000-4000-8000-000000000099',teacher:'00000000-0000-4000-8000-000000000006',room:'B-12',start:'2099-01-02T09:00',end:'2099-01-02T10:00'};
 const priorLessonWrites=requests.filter(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').length;
 await ctx.submitRecord(lesson);
 assert.equal(requests.filter(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').length,priorLessonWrites);
