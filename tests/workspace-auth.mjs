@@ -11,7 +11,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementB
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
-let features={library:true,transport:true};
+let features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};
 let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, otherOpen=true, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
@@ -109,11 +109,11 @@ const routeRequest=requests.find(r=>r.path.includes('school_transport_routes'));
 assert.match(decodeURIComponent(routeRequest.path),/select=id,name,vehicle_label,capacity,driver_user_id/);
 assert(requests.some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='library'));
 assert(requests.some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='transport'));
-ctx.resetSession();features={library:false,transport:false};await signin();
-assert.doesNotMatch($('nav').innerHTML,/data-target="(Library|Transport)"/);
+ctx.resetSession();features={library:false,transport:false,inventory:false,visitors:false,canteen:false,hostel:false};await signin();
+assert.doesNotMatch($('nav').innerHTML,/data-target="(Library|Transport|Inventory|Visitors|Canteen|Hostel)"/);
 const disabledStart=requests.length;await ctx.openPage('Library');await ctx.openPage('Transport');
 assert(!requests.slice(disabledStart).some(r=>/school_library|school_transport/.test(r.path)));
-ctx.resetSession();features={library:true,transport:true};role='accountant';await signin();let financeStart=requests.length;await ctx.openPage('Fees & finance');
+ctx.resetSession();features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};role='accountant';await signin();let financeStart=requests.length;await ctx.openPage('Fees & finance');
 assert.match($('screen').innerHTML,/Issue invoice/);
 assert(requests.slice(financeStart).some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='finance'));
 assert(!requests.slice(financeStart).some(r=>r.path.includes('/school_students?')));
