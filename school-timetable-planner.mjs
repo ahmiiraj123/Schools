@@ -149,9 +149,9 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
    const form=body.querySelector('form'),date=form.elements.week,monthInput=form.elements.month,period=form.elements.period,
     msg=form.querySelector('[data-draft-message]'),submit=form.querySelector('button[type=submit]'),result=body.querySelector('[data-generated-plan]');
    const rollingHost=body.querySelector('[data-rolling-host]');
-   let edit=0,publishing=false;
+   let publishing=false;
    function invalidate(){
-    edit++;result.hidden=true;result.replaceChildren();msg.textContent='';
+    msg.textContent='';
     date.disabled=period.value!=='weekly';monthInput.disabled=period.value==='weekly';
     form.querySelector('[data-week-input]').hidden=date.disabled;form.querySelector('[data-month-input]').hidden=monthInput.disabled;
     form.querySelector('[data-period-help]').textContent=period.value==='rolling'?
@@ -165,43 +165,30 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
     try{rollingState=await rpc('schools_rolling_timetable_control',{p_branch_id:branch,p_stop:true});if(current())rollingHost.innerHTML=rollingPanel();}
     catch(error){if(current()){status.textContent=errorText(error);b.disabled=false}}
    });
+
+   if(data.draftState){
+    result.hidden=false;
+    result.innerHTML='<p class="note">This branch already has a saved draft. Open it to continue editing, or approve replacement before generating a new one.</p><button type="button" class="quiet" data-open-saved-draft>Open saved draft</button>';
+    result.querySelector('[data-open-saved-draft]').addEventListener('click',()=>{if(current())navigate('Timetable draft',branch)});
+    const replacement=document.createElement('label');
+    replacement.innerHTML='<input type="checkbox" name="replace_draft"> Replace the existing unpublished draft';
+    form.insertBefore(replacement,submit);
+   }
    form.addEventListener('submit',async e=>{
     e.preventDefault();if(!current()||submit.disabled||publishing)return;
-    const kind=period.value, day=kind==='weekly'?date.value:monthInput.value+'-01', revision=++edit,
-      here=()=>current()&&revision===edit&&period.value===kind&&(kind==='weekly'?date.value:monthInput.value+'-01')===day;
+    const kind=period.value, day=kind==='weekly'?date.value:monthInput.value+'-01';
     if(kind==='weekly'&&new Date(day+'T00:00:00Z').getUTCDay()!==1){msg.textContent='Choose a Monday.';return;}
     if(kind==='rolling'&&rollingState.active){msg.textContent='Stop the existing rolling timetable before starting another.';return;}
-    submit.disabled=true;msg.textContent='Finding conflict-free periods…';result.hidden=true;
+    if(data.draftState&&!form.elements.replace_draft?.checked){msg.textContent='Open the saved draft, or tick the replacement box first.';return;}
+    submit.disabled=true;selector.disabled=true;period.disabled=true;date.disabled=true;monthInput.disabled=true;
+    msg.textContent='Generating and saving the draft…';
     try{
-     const draft=await rpc('schools_preview_timetable_period',{p_branch_id:branch,p_mode:kind,p_start:day});
-     if(!here())return;
-     if(!Array.isArray(draft?.slots)||!Array.isArray(draft?.missing))throw Error('Invalid draft');
-     msg.textContent='';result.innerHTML='<h2>Review draft</h2>'+timetableDraftMarkup(draft)+
-      (draft.slots.length?'<form data-publish-plan><label><input type="checkbox" name="reviewed" required> '+(kind==='rolling'
-       ?'Publish the periods shown and repeat this pattern every month until stopped.':'I reviewed the proposed periods'+(draft.missing.length?' and want to publish only the ones that fit':'')+'.')+
-      '</label><button class="action" type="submit">'+(kind==='rolling'?'Publish and start rolling':'Publish timetable')+'</button><p role="status"></p></form>':'');
-     result.hidden=false;
-     const publish=result.querySelector('[data-publish-plan]');if(!publish)return;
-     publish.addEventListener('submit',async event=>{
-      event.preventDefault();const save=publish.querySelector('button'),status=publish.querySelector('[role=status]');
-      if(!here()||save.disabled||publishing||!publish.elements.reviewed.checked)return;
-      publishing=true;save.disabled=true;date.disabled=true;monthInput.disabled=true;period.disabled=true;selector.disabled=true;submit.disabled=true;
-      status.textContent='Checking again and publishing…';
-      try{
-       const n=await rpc('schools_publish_timetable_period',{p_branch_id:branch,p_mode:kind,p_start:day,p_reviewed:draft});
-       if(!here())return;
-       if(n!==draft.slots.length)throw Error('Invalid publish response');
-       publish.replaceChildren();result.insertAdjacentHTML('afterbegin','<p class="note" role="status">'+esc(n)+' periods published.'+(kind==='rolling'?' Rolling monthly is active.':'')+'</p>');
-       if(kind==='rolling'){
-        try{rollingState=await rpc('schools_rolling_timetable_control',{p_branch_id:branch});}catch{rollingState={active:true};}
-        if(here())rollingHost.innerHTML=rollingPanel();
-       }
-      }catch(error){
-       if(!here())return;status.textContent=['40001','23P01'].includes(error.code)?'The timetable changed. Generate a fresh draft before publishing.':errorText(error);save.disabled=false;
-      }finally{publishing=false;if(current()){date.disabled=kind!=='weekly';monthInput.disabled=kind==='weekly';period.disabled=false;selector.disabled=false;submit.disabled=false;}}
-     });
-    }catch(error){if(here())msg.textContent=errorText(error);}
-    finally{if(current())submit.disabled=false;}
+     const saved=await rpc('schools_timetable_draft_checkout',{p_branch_id:branch,p_action:'generate',p_revision:data.draftState?.revision??0,p_input:{mode:kind,start:day,draft_id:data.draftState?.draft_id}});
+     if(!current())return;
+     if(!saved?.draft||!Number.isInteger(saved.revision))throw Error('Draft not saved');
+     navigate('Timetable draft',branch);
+    }catch(error){if(current())msg.textContent=errorText(error);}
+    finally{if(current()){submit.disabled=false;selector.disabled=false;period.disabled=false;date.disabled=kind!=='weekly';monthInput.disabled=kind==='weekly';}}
    });
   }catch(error){if(current())body.innerHTML='<p role="alert">'+esc(errorText(error))+'</p>';}
  }

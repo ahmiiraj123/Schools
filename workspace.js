@@ -46,6 +46,8 @@ function nameError(error){
  if(error.status===404||error.code==='PGRST202')return 'This feature is not available on the connected backend.';
  if(error.code==='P0004')return 'Assign only one teacher to each class and subject in Timetable settings.';
  if(error.code==='P0005')return 'Choose an available room in this branch.';
+ if(error.code==='P0007')return error.serverMessage||'Check the period time, teacher and room for conflicts.';
+ if(error.code==='40001')return error.serverMessage||'The saved timetable changed. Reload and review it again.';
  if(error.code==='P0006')return error.serverMessage||'Check the month and any active rolling timetable.';
  if(error.code==='P0003')return 'That break overlaps a scheduled period, or the chosen period overlaps a branch break. Choose a different time.';
  if(error.code==='23P01')return 'A timetable conflict appeared after this draft. Refresh the timetable and generate a new draft.';
@@ -323,7 +325,7 @@ async function selectBranchScope(id){
  if(id&&!choice)return;
  const seq=++branchSequence;
  try{
-  branchTools??=await import('./school-branch-scope.mjs?v=1');
+  branchTools??=await import('./school-branch-scope.mjs?v=2');
   if(seq!==branchSequence||state.school?.id!==school||state.token!==token||!branchManager())return;
   state.branch=choice?{...choice,schoolId:school}:null;
   const d=$('branch-picker');if(d?.open)d.close();
@@ -354,7 +356,7 @@ const external={
  'School settings':{table:'school_branch_preferences',columns:'branch_id,public_label,contact_email'}
 };
 async function openPage(name,notice='',admissionStudent=null,classId=null,plannerBranch=null){
- const planner=['Timetable settings','Create timetable'].includes(name)&&state.school?.gate?.access_allowed===true&&can.Classes();
+ const planner=['Timetable settings','Create timetable','Timetable draft'].includes(name)&&state.school?.gate?.access_allowed===true&&can.Classes();
  if(!entries().includes(name)&&!planner&&!(name==='Student details'&&state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true))return;
  releaseReports();state.screen=name;state.classDetail=name==='Classes'&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
@@ -380,10 +382,10 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, scoped=state.branch?.id??null, token=state.token;
   const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===scoped&&state.screen===name&&can.Classes();
   const call=(route,values)=>{if(!active()||(scoped&&values.p_branch_id!==scoped))throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body:{...values,p_school_id:school},token});};
-  const [ui,branches]=await Promise.all([import('./school-timetable-planner.mjs?v=2'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
+  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=1'):import('./school-timetable-planner.mjs?v=3'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
   if(!active())return;
   const allowed=branches.filter(b=>!scoped||scoped===b.id);
-  screen.innerHTML=title(name,name==='Timetable settings'?'Configure teacher qualifications, weekly lessons and a branch break.':'Generate a conflict-checked weekly timetable, then review before publishing.')+
+  screen.innerHTML=title(name,name==='Timetable settings'?'Configure teacher qualifications, weekly lessons and a branch break.':name==='Timetable draft'?'Review and adjust the saved draft for this branch.':'Generate a timetable and review it in Timetable draft before publishing.')+
    '<div class="row tenant-actions">'+button('Back to timetable','Timetable')+'</div><div id="timetable-planner" class="stack"></div>';
   const all=async(table,columns,order,filters={})=>{
    const result=[];for(let offset=0;offset<=3000;offset+=250){
@@ -395,18 +397,20 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    }
    return result;
   };
-  reportCleanup=ui.mountTimetablePlanner($('timetable-planner'),{
+  const config={
    mode:name==='Timetable settings'?'settings':'preview',branches:allowed,initial:scoped??plannerBranch,active,rpc:call,errorText:nameError,
    navigate:(page,branch)=>{if(active())void openPage(page,'',null,null,branch);},
    load:async branch=>{
     if(!active()||!allowed.some(b=>b.id===branch))throw new ApiError(403);
 
-    const [plan,rooms,rolling]=await Promise.all([
+    const [plan,rooms,rolling,draftState]=await Promise.all([
      call('schools_load_timetable_plan',{p_branch_id:branch}),
      all('school_timetable_rooms','room_key,label,available','label.asc,room_key.asc',{branch_id:branch}),
-     name==='Create timetable'?call('schools_rolling_timetable_control',{p_branch_id:branch}):null
+
+     name==='Create timetable'?call('schools_rolling_timetable_control',{p_branch_id:branch}):null,
+     name==='Create timetable'?call('schools_timetable_draft_checkout',{p_branch_id:branch,p_action:'read'}):null
     ]);
-    if(name==='Create timetable')return {plan,rooms,rolling};
+    if(name==='Create timetable')return {plan,rooms,rolling,draftState};
     const [classes,links,teachers,seedQualifications]=await Promise.all([
      all('school_classes',core.school_classes,'name.asc,id.asc',{branch_id:branch}),
      all('school_class_subjects','class_id,subject_id,school_subjects(name),scope:school_classes!inner(branch_id)','class_id.asc,subject_id.asc',{'scope.branch_id':branch}),
@@ -419,8 +423,13 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
     return {plan,rooms,classes,subjects:links.filter(r=>classIds.has(r.class_id)).map(r=>({...r,subject_name:r.school_subjects?.name})),
      teachers:teachers.filter(r=>r.membership_active&&uuid(r.user_id)).map((r,i)=>({id:r.user_id,name:teacherLabel(r,i)})),
      seedQualifications:seedQualifications.filter(r=>classIds.has(r.class_id))};
+
    }
-  });return;
+  };
+  reportCleanup=name==='Timetable draft'?
+   ui.mountDraftWorkbench($('timetable-planner'),{...config,loadChoices:config.load,go:config.navigate}):
+   ui.mountTimetablePlanner($('timetable-planner'),config);
+  return;
  }
  if(name==='Classes'){await classDirectoryPage(run,notice,state.classDetail,offset);return;}
  if(name==='Attendance'){
@@ -505,24 +514,23 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   if(!still(run)||state.school?.id!==school||state.screen!==name)return;
   screen.innerHTML=title('My timetable','See your current and upcoming lessons.')+
    '<section class="card"><h2>Current class</h2><div id="student-current-lesson"></div></section>'+
-   '<section class="card"><h2>Upcoming classes</h2><div id="student-upcoming-lessons"></div></section>'+refreshButtons();
+   '<div id="published-timetable"></div>'+refreshButtons();
   const update=()=>{
    if(!still(run)||state.school?.id!==school||state.screen!==name)return;
    const elapsed=performance.now()-opened, now=serverTime+elapsed;
-   const {current,upcoming}=studentLessonGroups(data?.lessons,now);
+   const {current}=studentLessonGroups(data?.lessons,now);
    const drawRows=rows=>table(['Subject','Class','Starts','Ends','Room'],rows.map(row=>[
     escapeText(row.subject),escapeText(row.class_name),escapeText(lessonDate(row.begins_at,data?.time_zone)),
     escapeText(lessonDate(row.ends_at,data?.time_zone)),escapeText(row.room||'Room not assigned')
    ]));
-   const hall=$('student-current-lesson'), next=$('student-upcoming-lessons');
+   const hall=$('student-current-lesson');
    if(hall)hall.innerHTML=current.length?drawRows(current):empty('No class is in progress right now.');
-   if(next)next.innerHTML=upcoming.length?drawRows(upcoming.slice(0,50)):empty('No upcoming classes.');
   };
   const opened=performance.now(), parsed=Date.parse(data?.server_now), serverTime=Number.isFinite(parsed)?parsed:Date.now();
   update();const timer=setInterval(update,10000);
   document.addEventListener('visibilitychange',update);
   reportCleanup=()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update);};
-  return;
+  await setupPublishedSchedule(run,'my-timetable');return;
  }
  if(name==='Timetable draft'){
  const [classes,subjects]=await Promise.all([
@@ -639,15 +647,15 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  name==='Students'?(uuid(admissionStudent)?q('school_students',1,0,{id:admissionStudent}):q('school_students',51,offset)):
  name==='Admissions'?q('school_admissions',51,offset):
  name==='Attendance'?records('school_students',core.school_students,{limit:51,offset,order:'student_number.asc,id.asc'}):
- external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order}):[],
+ name==='Timetable'?[]:external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order}):[],
  name==='Attendance'?q('school_attendance',2000,0,{day:state.date}):name==='Communications'?records('school_announcement_receipts','announcement_id',{limit:500}):[],
  name==='Timetable'&&can.Timetable()?rpc('schools_timetable_teachers',{p_school_id:state.school.id}).catch(()=>null):[],
  null
  ]);
  if(!still(run))return;
  state.cache={branches,classes,students,subjects,list,extra,schoolSetup,teachers,classYear};
- screen.innerHTML=title(name,intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(name==='Overview'?'':showPagePager(list.length,offset))+(name==='Students'&&uuid(admissionStudent)?'<button class="quiet" type="button" data-refresh>Show all students</button>':refreshButtons())+'</div>';
- if(name==='Timetable')setupLessonRoom();
+ screen.innerHTML=title(name,intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(['Overview','Timetable'].includes(name)?'':showPagePager(list.length,offset))+(name==='Students'&&uuid(admissionStudent)?'<button class="quiet" type="button" data-refresh>Show all students</button>':refreshButtons())+'</div>';
+ if(name==='Timetable'){setupLessonRoom();await setupPublishedSchedule(run,'school-timetable');}
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
  if(name==='Staff access'&&role('owner')){
   const token=state.token, id=state.school?.id, panel=$('staff-invite');
@@ -815,12 +823,12 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  (rows.length?table(['Student number','Student','Class',...(manageStudentProfiles()?['Details']:[]),...(editable?['Account links']:[])],rows.map(r=>[text(r.student_number),text(r.display_name),text(lookup(classes,r.class_id)),...(manageStudentProfiles()?['<button type="button" class="quiet" data-student-details="'+text(r.id)+'">Student details</button>']:[]),...(editable?['<button type="button" class="quiet" data-link-kind="guardian" data-link-id="'+text(r.id)+'">Guardian / student links</button>']:[])])):empty('No accessible students yet.'))+'<section id="record-links" class="card" hidden></section>';
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
  (rows.length?table(['Student','Class','Recorded status',...(editable?['Update']:[])],rows.map(r=>[text(r.display_name),text(lookup(classes,r.class_id)),current.has(r.id)?status(current.get(r.id)):'Not recorded',...(editable?['<form class="row" data-form="attendance"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('Status','status',['present','late','absent','excused'].map(v=>option(v,short(v)).replace(' value="'+v+'"', ' value="'+v+'"'+(current.get(r.id)===v?' selected':''))).join(''))+'<button type="submit" class="quiet">Save</button><div role="status"></div></form>']:[])])):empty('No accessible students for the attendance register.'));}
- case 'Timetable':{const activeTeachers=(teachers??[]).filter(r=>r.membership_active===true&&uuid(r.user_id));return (can.Classes()?'<div class="planner-timetable-actions">'+button('Timetable settings','Timetable settings')+'<button type="button" class="action" data-target="Create timetable">Create timetable</button></div>':'')+(editable&&classes.length&&subjects.length?(activeTeachers.length?
+ case 'Timetable':{const activeTeachers=(teachers??[]).filter(r=>r.membership_active===true&&uuid(r.user_id));return (can.Classes()?'<div class="planner-timetable-actions">'+button('Timetable settings','Timetable settings')+button('Timetable draft','Timetable draft')+'<button type="button" class="action" data-target="Create timetable">Create timetable</button></div>':'')+(editable&&classes.length&&subjects.length?(activeTeachers.length?
  form('lesson','Schedule lesson',classPicker()+subjectPicker()+select('Teacher','teacher',option('','Choose an active teacher')+activeTeachers.map((r,i)=>option(r.user_id,teacherLabel(r,i))).join(''))+
  field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"'),'Schedule lesson'):
  empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):'')+
  (editable?button('Manage subjects','Subjects'):'')+
- (rows.length?table(['Class','Subject','Begins','Ends','Room'],rows.map(r=>[text(lookup(classes,r.class_id)),text(lookup(subjects,r.subject_id)),text(displayDate(r.begins_at)),text(displayDate(r.ends_at)),text(r.room)])):empty('No accessible timetable lessons.'));}
+ '<div id="published-timetable"></div>';}
  case 'Learning':return (editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'')+
  (rows.length?table(['Assignment','Class','Due','Status','Responses'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft'),'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>'+(editable&&!r.published?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'')])):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
@@ -1184,6 +1192,17 @@ function openWorkspace(){
 }
 openWorkspace();
 
+
+async function setupPublishedSchedule(run,label){
+ const work=await import('./school-timetable-review.mjs?v=1');
+ if(!still(run)||state.screen!=='Timetable')return;
+ const root=$('published-timetable'),school=state.school.id,branch=state.branch?.id??null,token=state.token;
+ if(!root)return;
+ const active=()=>still(run)&&state.screen==='Timetable'&&state.school?.id===school&&(state.branch?.id??null)===branch&&root.isConnected;
+ const clean=work.mountPublishedTimetable(root,{active,label,errorText:nameError,
+  call:date=>{if(!active())throw new ApiError(403);return api('/rest/v1/rpc/schools_timetable_week_view',{method:'POST',body:{p_school_id:school,p_branch_id:branch,p_from:date},token});}});
+ const earlier=reportCleanup;reportCleanup=()=>{if(typeof earlier==='function')earlier();clean();};
+}
 function setupLessonRoom(){
  const f=screen.querySelector('form[data-form=lesson]');if(!f)return;
  const classSelect=f.querySelector('[name=class]'),room=f.querySelector('[name=room]');
