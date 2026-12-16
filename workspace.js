@@ -494,7 +494,7 @@ const can={
 };
 const read={
  'Leave':()=>role('student','owner','administrator'),
- 'My profile':()=>role('student'),'Student requests':manageStudentProfiles,
+ 'My profile':()=>role('student'),'My performance':()=>role('student'),'Student requests':manageStudentProfiles,
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -503,7 +503,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','Leave','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -621,6 +621,32 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  releaseReports();state.screen=name;state.timetableView=scheduling?'schedule':'published';state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Overview'&&studentOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&studentOnly();
+  const bound=(method,body={})=>{if(!current())throw new ApiError(403);return rpc(method,{...body,p_school_id:school});};
+  const loadLearning=async()=>{
+   if(!current())throw new ApiError(403);
+   const pupils=await records('school_students','class_id',{school,filters:{user_id:user},limit:1,allBranches:true});
+   if(!current())throw new ApiError(403);
+   const classId=Array.isArray(pupils)?pupils[0]?.class_id:null;
+   if(!uuid(classId))return [];
+   const q=new URLSearchParams({select:'id,title,due_at,submission_type,published',school_id:'eq.'+school,class_id:'eq.'+classId,
+    published:'eq.true',due_at:'gte.'+new Date().toISOString(),order:'due_at.asc,id.asc',limit:'5'});
+   return api('/rest/v1/school_assignments?'+q);
+  };
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=1');if(!current())return;
+  screen.innerHTML=title(name,'Your school day, upcoming work and latest results.')+
+   (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await mountStudentOverview(pane,{current,loadLearning,errorText:nameError,
+   loadToday:()=>bound('schools_timetable_today',{p_branch_id:null}),
+   loadResults:()=>bound('schools_assessment_performance',{p_student_id:null,p_branch_id:null,p_limit:1,p_offset:0}),
+   loadAttendance:()=>bound('schools_my_attendance_summary',{p_period:'month',p_anchor:null}),
+   go:target=>{if(current()&&['Attendance','Learning','Timetable','My performance'].includes(target))void openPage(target);}
+  });
+  return;
+ }
  if(name==='Overview'&&teacherWorkspace()){
   const school=state.school.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&teacherWorkspace();
@@ -735,6 +761,40 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    rpc:(method,body)=>{if(!current()||!allowed.has(method)||['schools_request_student_leave','schools_request_student_leave_range'].includes(method)&&!role('student')||method==='schools_review_student_leave'&&!role('owner','administrator'))throw new ApiError(403);
     return rpc(method,{...body,p_school_id:school});}
   });
+  return;
+ }
+ if(name==='My performance'){
+  const school=state.school.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&role('student');
+  screen.innerHTML=title(name,'Your test results and attendance percentage.');
+  const stack=document.createElement('div'),attendance=document.createElement('section'),results=document.createElement('section');
+  stack.className='stack';attendance.id='my-performance-attendance';results.id='my-performance-results';
+  stack.append(attendance,results);screen.append(stack);
+  try{
+   const [rate,performance]=await Promise.all([import('./school-student-attendance-rate.mjs?v=1'),import('./school-student-performance.mjs?v=learning-results-1')]);
+   if(!current())return;
+   await Promise.all([
+    rate.mountStudentAttendanceRate(attendance,{current,errorText:nameError,
+     call:(method,{p_period,p_anchor})=>{if(!current()||method!=='schools_my_attendance_summary')throw new ApiError(403);
+      return rpc(method,{p_school_id:school,p_period,p_anchor});}}),
+    performance.mountStudentPerformance(results,{current,studentId:null,branchId:null,errorText:nameError,
+     call:(method,{p_limit,p_offset})=>{if(!current()||method!=='schools_assessment_performance')throw new ApiError(403);
+      return rpc(method,{p_school_id:school,p_student_id:null,p_branch_id:null,p_limit,p_offset});}})
+   ]);
+  }catch(error){if(current())attendance.textContent=nameError(error);}
+  return;
+ }
+ if(name==='Attendance'&&role('student')&&!can.Attendance()){
+  const school=state.school.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&role('student')&&!can.Attendance();
+  screen.innerHTML=title(name,'See your attendance by date. For your attendance rate, open My performance.');
+  const pane=document.createElement('section');pane.className='stack';pane.id='my-attendance-calendar';screen.append(pane);
+  try{
+   const {mountStudentAttendanceCalendar}=await import('./school-student-attendance-calendar.mjs?v=1');if(!current())return;
+   await mountStudentAttendanceCalendar(pane,{current,errorText:nameError,
+    rpc:(method,{p_anchor})=>{if(!current()||method!=='schools_my_attendance_summary')throw new ApiError(403);
+     return rpc(method,{p_school_id:school,p_period:'month',p_anchor});}});
+  }catch(error){if(current())pane.textContent=nameError(error);}
   return;
  }
  if(name==='Attendance'){

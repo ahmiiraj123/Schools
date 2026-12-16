@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {mountStudentOverview} from '../school-student-overview.mjs';
+class N{constructor(tag){this.tag=tag;this.ownerDocument=doc;this.children=[];this.events={};}
+append(...kids){this.children.push(...kids);}
+replaceChildren(...kids){this.children=kids;}
+setAttribute(){}addEventListener(key,fn){this.events[key]=fn;}}
+const doc={createElement:tag=>new N(tag)};
+const all=n=>[n,...n.children.flatMap(all)];
+const find=(node,text)=>all(node).find(n=>n.textContent===text);
+const sources={
+ loadToday:async()=>({time_zone:'Asia/Karachi',server_now:'2026-12-16T04:15:00Z',periods:[
+ {subject_name:'Mathematics',begins_at:'2026-12-16T04:00:00Z',ends_at:'2026-12-16T04:30:00Z',room:'4'}]}),
+ loadLearning:async()=>[{published:true,due_at:'2099-12-16T08:00:00Z',title:'Upcoming quiz',submission_type:'quiz'},
+ {published:false,due_at:'2099-12-16T08:00:00Z',title:'Hidden draft'},{published:true,due_at:'2000-12-16T08:00:00Z',title:'Expired'}],
+ loadResults:async()=>[{title:'Missed quiz',status:'not_attempted',marks:null,max_marks:5}],
+ loadAttendance:async()=>({attendance_percent:0})
+};
+test('shows live school-local period, published upcoming work, missed result and genuine 0%',async()=>{
+ const root=new N('main'),targets=[];
+ await mountStudentOverview(root,{...sources,current:()=>true,go:target=>targets.push(target)});
+ assert.ok(find(root,'09:00 – 09:30 · Room 4 · In progress'));
+ assert.ok(find(root,'Upcoming quiz'));assert.ok(!find(root,'Hidden draft'));assert.ok(!find(root,'Expired'));
+ assert.ok(find(root,'Fail · Not attempted'));assert.ok(!find(root,'0 / 5'));assert.ok(find(root,'0%'));
+ find(root,'View my performance').events.click();assert.deepEqual(targets,['My performance']);
+});
+test('partial failure leaves the other cards available',async()=>{
+ const root=new N('main');
+ await mountStudentOverview(root,{...sources,current:()=>true,go(){},loadToday:async()=>{throw Error('Unavailable')}});
+ assert.ok(find(root,'Retry today’s timetable'));assert.ok(find(root,'Upcoming quiz'));
+});
+test('a late response after navigating away cannot render student data',async()=>{
+ const root=new N('main');let active=true,done;
+ const loading=mountStudentOverview(root,{...sources,current:()=>active,go(){},loadLearning:()=>new Promise(resolve=>{done=resolve;})});
+ active=false;done([{published:true,due_at:'2099-12-16T08:00:00Z',title:'Late work'}]);await loading;
+ assert.ok(!find(root,'Late work'));
+});
