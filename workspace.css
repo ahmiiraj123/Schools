@@ -137,3 +137,9 @@
 .subject-create-classes fieldset{border:1px solid var(--line);border-radius:10px;margin:.65rem 0;padding:.45rem .75rem}
 .subject-create-classes .subject-class-choice{display:flex;align-items:center;gap:.6rem;min-height:44px}
 .subject-class-choice input[type=checkbox]{width:1.15rem;height:1.15rem;min-height:0;margin:0;accent-color:var(--blue)}
+
+.student-login-notice{margin:0 0 18px}
+.student-login-request{padding:.65rem .85rem;margin:.55rem 0;border:1px solid var(--line);border-radius:10px}
+.student-login-request button{margin:.25rem .5rem .1rem 0}
+.student-login-request details{max-width:24rem}
+.student-login-request details p{margin:.5rem 0}

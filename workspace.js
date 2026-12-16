@@ -22,6 +22,7 @@ function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
  $('school-onboarding-invites')?.remove?.();
+ $('student-login-notice')?.remove?.();
  tabSession.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
  releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
@@ -177,6 +178,7 @@ async function startSession(session,attempt){
  renderSchoolPickerTrigger();
  if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. If your school invited you, accept the invitation when it appears.');}
  void showOnboardingInvites(attempt);
+ void showBlockedStudentNotice(attempt);
  }catch(error){if(attempt===requestEpoch){await revoke(state.token);resetSession(nameError(error));}}
 }
 async function showOnboardingInvites(attempt){
@@ -197,6 +199,38 @@ async function showOnboardingInvites(attempt){
    $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;renderSchoolPickerTrigger();switchTenant(preferred);
   }});
  }catch{ /* Invitation lookup must not block ordinary sign-in. */ }
+}
+async function showBlockedStudentNotice(attempt){
+ const account=state.account?.id,token=state.token;
+ const current=()=>attempt===requestEpoch&&state.account?.id===account&&state.token===token&&!!token;
+ const fetchRequests=(values={})=>api('/rest/v1/rpc/schools_my_student_access_requests',{method:'POST',body:values,token});
+ try{
+  const rows=await fetchRequests();if(!current()||!Array.isArray(rows)||!rows.length)return;
+  const {mountBlockedStudentRequests}=await import('./school-student-login-requests.mjs?v=1');if(!current())return;
+  $('student-login-notice')?.remove?.();
+  const card=document.createElement('section');card.id='student-login-notice';card.className='card student-login-notice';screen.before(card);
+  if(!state.schools.length&&!state.platform)screen.hidden=true;
+  mountBlockedStudentRequests(card,{rows,current:()=>current()&&card.isConnected,errorText:nameError,
+   submit:school=>{if(!current()||!uuid(school))throw new ApiError(403);return fetchRequests({p_school_id:school,p_submit:true});},
+   checkAccess:async school=>{
+    if(!current()||!uuid(school))throw new ApiError(403);
+    const [blocked,gate,members]=await Promise.all([
+     fetchRequests(),
+     api('/rest/v1/rpc/schools_membership_gate',{method:'POST',body:{},token}),
+     records('school_memberships','school_id,role,active',{school:null,filters:{active:'true',user_id:account},limit:300})
+    ]);
+    if(!current())return;
+    if(!Array.isArray(blocked)||!Array.isArray(gate)||!Array.isArray(members))throw new ApiError(502);
+    if(!members.some(m=>m.school_id===school&&m.role==='student'&&m.active))return blocked;
+    state.members=members;
+    state.schools=gate.map(row=>({id:row.school_id,name:row.school_name,gate:row}));
+    $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
+    $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;renderSchoolPickerTrigger();
+    card.remove();screen.hidden=false;if(state.schools.some(x=>x.id===school))switchTenant(school);
+    if(blocked.length)void showBlockedStudentNotice(attempt);
+    return true;
+   }});
+ }catch{/* A lookup failure must not open a blocked dashboard or prevent ordinary sign-in. */}
 }
 const schoolPickerSize=25;
 function inPlatform(){return state.platform&&state.school?.id==='_platform'}
@@ -284,7 +318,7 @@ const can={
  Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
 const read={
- 'My profile':()=>role('student'),'Student profile requests':manageStudentProfiles,
+ 'My profile':()=>role('student'),'Student profile requests':manageStudentProfiles,'Student login requests':manageStudentProfiles,
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -293,7 +327,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student profile requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student profile requests','Student login requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
 function renderNav(){
@@ -334,7 +368,7 @@ async function selectBranchScope(id){
  if(id&&!choice)return;
  const seq=++branchSequence;
  try{
-  branchTools??=await import('./school-branch-scope.mjs?v=3');
+  branchTools??=await import('./school-branch-scope.mjs?v=4');
   if(seq!==branchSequence||state.school?.id!==school||state.token!==token||!branchManager())return;
   state.branch=choice?{...choice,schoolId:school}:null;
   const d=$('branch-picker');if(d?.open)d.close();
@@ -615,6 +649,19 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  state.cache=data;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawAcademicSettings(data)+refreshButtons()+'</div>';return;
  }
+ if(name==='Student login requests'){
+  const school=state.school.id,branch=state.branch?.id??null,token=state.token;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&manageStudentProfiles();
+  const {mountStudentLoginReview}=await import('./school-student-login-requests.mjs?v=1');if(!current())return;
+  screen.innerHTML=title(name,'Review requests from students whose school login is deactivated.')+
+   '<div class="row tenant-actions">'+button('Back to students','Students')+'</div>';
+  const pane=document.createElement('div');pane.className='stack';screen.append(pane);
+  await mountStudentLoginReview(pane,{current,errorText:nameError,call:values=>{
+   if(!current())throw new ApiError(403);
+   return api('/rest/v1/rpc/schools_review_student_access_requests',{method:'POST',body:{...values,p_school_id:school,p_branch_id:branch},token});
+  }});
+  return;
+ }
  if(['Student details','My profile','Student profile requests'].includes(name)){
   const school=state.school.id,selected=name==='Student details'?state.studentDetail:null;
   const {mountStudentProfile,mountStudentProfileRequests}=await import('./school-student-profile.mjs?v=2');
@@ -880,7 +927,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
    return '<li class="student-directory-card">'+card+'</li>';
   });
   return (manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
-   (manage?'<div class="row tenant-actions">'+button('Review student profile requests','Student profile requests')+'</div>':'')+
+   (manage?'<div class="row tenant-actions">'+button('Review profile requests','Student profile requests')+button('Login access requests','Student login requests')+'</div>':'')+
    (cards.length?'<ul class="student-directory-grid" aria-label="Student directory">'+cards.join('')+'</ul>':empty('No accessible students yet.'));
  }
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
