@@ -20,6 +20,7 @@ insert into public.schools(id,name,slug,status) values
 insert into public.school_memberships values
  ('01100000-0000-0000-0000-000000000001','4e2cd36c-12aa-4e75-ac14-2dc9a9ab0703','owner',false),
  ('01100000-0000-0000-0000-000000000001','4e2cd36c-12aa-4e75-ac14-2dc9a9ab0704','teacher',false),
+ ('01100000-0000-0000-0000-000000000001','4e2cd36c-12aa-4e75-ac14-2dc9a9ab0704','librarian',true),
  ('01100000-0000-0000-0000-000000000001','4e2cd36c-12aa-4e75-ac14-2dc9a9ab0705','student',true),
  ('01100000-0000-0000-0000-000000000001','4e2cd36c-12aa-4e75-ac14-2dc9a9ab0705','parent',true),
  ('01100000-0000-0000-0000-000000000001','4e2cd36c-12aa-4e75-ac14-2dc9a9ab0706','receptionist',false),
@@ -56,7 +57,7 @@ begin
  begin perform public.schools_platform_assign_first_owner(t,'current.owner@example.test'); raise exception 'Duplicate active owner succeeded'; exception when check_violation then null; end;
  if (select row(user_id,role,active) from public.schools_platform_list_staff_memberships(t,1,0))
     is distinct from row(ow,'owner'::public.school_role,true) then raise exception 'Active owner not first'; end if;
- if (select count(*) from public.schools_platform_list_staff_memberships(t))<>4 or
+ if (select count(*) from public.schools_platform_list_staff_memberships(t))<>5 or
   exists(select from public.schools_platform_list_staff_memberships(t) where role in ('student','parent') or email='other.staff@example.test') then
   raise exception 'Platform list leaked family or other-school membership';
  end if;
@@ -70,6 +71,7 @@ begin
  perform public.schools_platform_set_staff_membership(t,teacher,'teacher',true);
  r:=public.schools_platform_set_staff_membership(t,teacher,'teacher',false);
  if (r->>'active')::boolean or not exists(select from public.schools_platform_list_staff_memberships(t) where user_id=teacher and role='teacher' and not active) then raise exception 'Staff deactivation not confirmed'; end if;
+ if not exists(select from public.schools_platform_list_staff_memberships(t) where user_id=teacher and role='librarian' and active) then raise exception 'Unrelated role changed on same account'; end if;
  begin update schools_private.audit_log set action='fake' where school_id=t; raise exception 'Audit mutable by operator'; exception when insufficient_privilege then null; end;
  begin delete from schools_private.audit_log where school_id=t; raise exception 'Audit removable by operator'; exception when insufficient_privilege then null; end;
 end $$;
