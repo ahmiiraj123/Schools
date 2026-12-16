@@ -57,6 +57,12 @@ begin
  perform public.schools_set_feature_flags(b,'{"library":false}');
  if not exists(select 1 from public.school_library_titles where school_id=b) then raise exception 'Disabling destroyed data'; end if;
  perform public.schools_set_feature_flags(b,'{"library":true}');
+ perform public.schools_set_feature_flags(a,'{"transport":false}');
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',member_id,'aal','aal2')::text,true);
+ execute 'set local role authenticated';
+ if exists(select 1 from public.school_transport_routes where school_id=a) then raise exception 'Disabled module leaked through RLS'; end if;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',op,'aal','aal2')::text,true);
  if not (public.schools_feature_flags(b)->>'library')::boolean then raise exception 'Re-enable failed'; end if;
 end $test$;
 rollback;
