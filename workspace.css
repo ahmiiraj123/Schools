@@ -286,3 +286,11 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .tt-settings-save{position:sticky;bottom:0;margin-top:.65rem;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:.65rem .85rem;z-index:1;justify-content:flex-start}
 .tt-settings-save [role=status]:empty{display:none}
 @media(max-width:520px){.tt-settings-header-controls{width:100%}.tt-settings-header-controls label{flex:1;min-width:0}.tt-settings-header-controls select{width:100%;min-width:0}}
+
+/* Learning: one clear switch between coursework and quizzes. */
+[data-learning-view]{min-height:42px}
+[data-learning-view][aria-pressed="true"]{background:#e9efff;color:#283d83;border-color:#a5b6e5;font-weight:700}
+[data-quiz-editor] fieldset,#homework-details fieldset{min-width:0;margin:0;padding:.8rem;border:1px solid var(--line);border-radius:.65rem}
+[data-quiz-editor] legend,#homework-details legend{font-weight:700;overflow-wrap:anywhere}
+[data-quiz-options]{display:grid;gap:.55rem;margin:.55rem 0}
+#homework-details fieldset label{gap:.6rem;min-height:40px}

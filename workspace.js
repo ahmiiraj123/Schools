@@ -7,7 +7,7 @@ let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const tabSession=typeof schoolsTabSession==='function'?schoolsTabSession(window,cfg.sessionOrigin,host):{save(){},restore(){return null},clear(){}};
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year,room_number',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
-const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},platformScope:null,features:null,featureLoad:null,teacherAccess:null,teacherAccessLoad:null,teacherAccessReady:null,documentArchived:false,timetableView:'published'};
+const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},platformScope:null,features:null,featureLoad:null,teacherAccess:null,teacherAccessLoad:null,teacherAccessReady:null,documentArchived:false,timetableView:'published',learningView:'assignments'};
 let requestEpoch=0;let reportCleanup=null;
 let branchTools=null, branchRows=[], branchSequence=0; state.branch=null;
 const pickerState={sequence:0,timer:null,offset:0,more:false,rows:[]};
@@ -115,7 +115,7 @@ function resetSession(reason='',clearRemembered=true){
  $('school-onboarding-invites')?.remove?.();
  $('student-login-notice')?.remove?.();
  tabSession.clear();authSession=null;refreshRun=null;tokenHistory.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
- releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;
+ releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;state.learningView='assignments';
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();if(host)$('login').querySelector('button[type=submit]').disabled=false;$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
 }
@@ -199,10 +199,11 @@ function nameError(error){
  return 'The request could not be completed. Check your connection and try again.';
 }
 const rpc=(name,body)=>api('/rest/v1/rpc/'+name,{method:'POST',body});
-function records(table,columns,{school=state.school?.id,filters={},limit=50,offset=0,order,allBranches=false}={}){
+function records(table,columns,{school=state.school?.id,filters={},limit=50,offset=0,order,allBranches=false,assignmentView=null}={}){
  const q=new URLSearchParams({select:columns,limit:String(limit),offset:String(offset)});
  if(school)q.set('school_id','eq.'+school);
  for(const [k,v] of Object.entries(filters))q.set(k,'eq.'+v);
+ if(table==='school_assignments'&&assignmentView)q.set('submission_type',assignmentView==='quizzes'?'eq.quiz':'neq.quiz');
  if(order)q.set('order',order);
  if(!allBranches&&state.branch&&school===state.branch.schoolId)branchTools?.branchQuery(table,q,state.branch.id);
  return api('/rest/v1/'+table+'?'+q);
@@ -598,7 +599,7 @@ function switchTenant(id){
 }
 const external={
  'Timetable':{table:'school_lessons',columns:'id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room',order:'begins_at.asc'},
- 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published,scheduled_for',order:'due_at.asc.nullslast'},
+ 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published,scheduled_for,submission_type',order:'due_at.asc.nullslast'},
  'Exams':{table:'school_exams',columns:'id,class_id,subject_id,name,scheduled_at,published',order:'scheduled_at.asc'},
  'Fees & finance':{table:'school_fee_balances',columns:'*',order:'due_date.asc.nullslast'},
  'Communications':{table:'school_announcements',columns:'*'},
@@ -960,7 +961,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
- const teacherLearning=name==='Learning'&&teacherWorkspace();
+ const teacherLearning=name==='Learning'&&(teacherWorkspace()||(state.learningView==='quizzes'&&can.Learning()));
  const needsSubject=scheduling||name==='Learning'||name==='Exams';
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
  const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=school-picker-1')).schoolFeatureChecklist({}):'';
@@ -974,7 +975,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  name==='Students'?(teacherWorkspace()?rpc('schools_teacher_student_directory',{p_school_id:state.school.id,p_branch_id:state.branch?.id??null,p_limit:51,p_offset:offset}):uuid(admissionStudent)?q('school_students',1,0,{id:admissionStudent}):q('school_students',51,offset)):
  name==='Admissions'?q('school_admissions',51,offset):
  name==='Attendance'?records('school_students',core.school_students,{limit:51,offset,order:'student_number.asc,id.asc'}):
- name==='Timetable'?[]:external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order}):[],
+ name==='Timetable'?[]:external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order,...(name==='Learning'?{assignmentView:state.learningView}:{})}):[],
  name==='Attendance'?q('school_attendance',2000,0,{day:state.date}):name==='Communications'?records('school_announcement_receipts','announcement_id',{limit:500}):[],
  scheduling?rpc('schools_timetable_teachers',{p_school_id:state.school.id}).catch(()=>null):[],
  null,teacherLearning?rpc('schools_assignment_choices',{p_school_id:state.school.id,p_branch_id:state.branch?.id??null}).catch(()=>null):null
@@ -1242,18 +1243,20 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
   return timetableToolbar('published')+(teacherWorkspace()?'<section id="timetable-today" class="card"></section>':'')+'<div id="published-timetable"></div>';
  }
  case 'Learning':{
- const teacher=teacherWorkspace(), choices=state.cache.assignmentChoices;
+ const teacher=teacherWorkspace(), choices=state.cache.assignmentChoices, quizzes=state.learningView==='quizzes';
  const linked=Array.isArray(choices)?choices:[];
- const assignmentForm=teacher?teacherAssignmentForm(choices,classes,branches):editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
- return assignmentForm+(rows.length?table(['Assignment','Class','Subject','Due','Status','Responses'],rows.map(r=>{
+ const modes='<div class="row" role="group" aria-label="Learning view"><button type="button" class="quiet" data-learning-view="assignments" aria-pressed="'+!quizzes+'">Assignments</button><button type="button" class="quiet" data-learning-view="quizzes" aria-pressed="'+quizzes+'">Quizzes</button></div>';
+ const assignmentForm=(teacher||quizzes&&editable)?teacherAssignmentForm(choices,classes,branches,quizzes):!quizzes&&editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+assignmentSubmissionType()+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
+ const visible=rows.filter(r=>(r.submission_type==='quiz')===quizzes);
+ return modes+assignmentForm+(visible.length?table([quizzes?'Quiz':'Assignment','Class','Subject','Due','Status','Responses'],visible.map(r=>{
  const scheduled=!r.published&&r.scheduled_for;
  const className=lookup(classes,r.class_id,teacher?linked.find(x=>x.class_id===r.class_id)?.class_name??'—':'—');
  const subjectName=lookup(subjects,r.subject_id,teacher?linked.find(x=>x.class_id===r.class_id&&x.subject_id===r.subject_id)?.subject_name??'—':'—');
  const label=scheduled?status('scheduled')+'<br><span class="muted">'+text(displayDate(r.scheduled_for))+'</span>':status(r.published?'published':'draft');
- const responses=scheduled?'—':'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>';
- const publish=editable&&!r.published&&!scheduled?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'';
- return [text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(className),text(subjectName),text(displayDate(r.due_at)),label,responses+publish];
- })):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
+ const responses=scheduled&&(!quizzes||!editable)?'—':'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?(quizzes?'Open quiz':'View assignment'):(quizzes?'Review quiz':r.submission_type==='physical'?'View assignment':'Review responses'))+'</button>';
+ const publish=editable&&!quizzes&&!r.published&&!scheduled?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'';
+ return [text(r.title)+(!quizzes?'<br><span class="muted">'+(r.submission_type==='physical'?'Physical submission':'Online submission')+'</span>':'')+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(className),text(subjectName),text(displayDate(r.due_at)),label,responses+publish];
+ })):empty(quizzes?'No accessible quizzes.':'No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
  }
 
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
@@ -1294,7 +1297,8 @@ function lessonDate(value,zone){
 function displayDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(+d)?'—':d.toLocaleString()}
 function money(n,c){try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).format(Number(n)/100)}catch{return '—'}}
 
-function teacherAssignmentForm(choices,classes,branches){
+function assignmentSubmissionType(){return select('Submission type','submission_type',option('online','Online submission')+option('physical','Physical submission'));}
+function teacherAssignmentForm(choices,classes,branches,quizzes=false){
  if(!Array.isArray(choices))return empty('Your teaching assignments could not load. Refresh this page to try again.');
  const unique=new Map(choices.filter(x=>uuid(x.class_id)&&uuid(x.subject_id)).map(x=>[x.class_id,x.class_name]));
  if(!unique.size)return empty('No linked classes and subjects are available in this view.');
@@ -1303,11 +1307,13 @@ function teacherAssignmentForm(choices,classes,branches){
   const branch=cls?lookup(branches,cls.branch_id,''):null;
   return option(id,[name,branch].filter(Boolean).join(' · '));
  }).join('');
- return form('teacherAssignment','Add assignment',select('Class', 'class',option('','Choose a linked class')+options)+
+ const composer=quizzes?'<div class="span" data-quiz-composer>'+hiddenField('submission_type','quiz')+hiddenField('quiz_count','0')+'<p class="muted">Add questions, answer options, and one correct answer per question.</p><div class="stack" data-quiz-editor></div><div class="row"><button type="button" class="quiet" data-quiz-add-question>Add question</button><button type="button" class="quiet" data-quiz-remove-question>Remove last question</button></div></div>':assignmentSubmissionType();
+ const markup=form('teacherAssignment',quizzes?'New quiz':'Add assignment',select('Class', 'class',option('','Choose a linked class')+options)+
  select('Subject','subject',option('','Choose a class first'))+field('Title','text','title','required maxlength="120"')+
- field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due')+
+ field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due')+composer+
  select('Posting','mode',option('now','Post now')+option('schedule','Schedule'))+
- '<div data-assignment-schedule hidden>'+field('Post at (your local date and time)','datetime-local','schedule_at','disabled')+'</div>', 'Post assignment');
+ '<div data-assignment-schedule hidden>'+field('Post at (your local date and time)','datetime-local','schedule_at','disabled')+'</div>', quizzes?'Post quiz':'Post assignment');
+ return quizzes?'<details class="card"><summary>Create quiz</summary>'+markup+'</details>':markup;
 }
 function setupTeacherAssignmentForm(run,choices){
  const form=screen.querySelector('form[data-form="teacherAssignment"]');
@@ -1322,10 +1328,62 @@ function setupTeacherAssignmentForm(run,choices){
  const updateMode=()=>{
   if(!still(run))return;
   const scheduling=mode.value==='schedule';wrapper.hidden=!scheduling;schedule.disabled=!scheduling;schedule.required=scheduling;
-  submit.textContent=scheduling?'Schedule assignment':'Post assignment';
+  const item=state.learningView==='quizzes'?'quiz':'assignment';
+  submit.textContent=(scheduling?'Schedule ':'Post ')+item;
  };
  cls.addEventListener('change',updateSubjects);mode.addEventListener('change',updateMode);
  updateSubjects();updateMode();
+ if(state.learningView==='quizzes')setupQuizComposer(form,run);
+}
+function setupQuizComposer(form,run){
+ const editor=form.querySelector('[data-quiz-editor]'),count=form.querySelector('[name=quiz_count]'),add=form.querySelector('[data-quiz-add-question]'),remove=form.querySelector('[data-quiz-remove-question]');
+ if(!editor||!count||!add||!remove)return;
+ const questions=[];
+ const update=()=>{count.value=String(questions.length);add.disabled=questions.length>=40;remove.disabled=questions.length<=1;};
+ const addQuestion=focus=>{
+  if(!still(run)||questions.length>=40)return;
+  const q=questions.length;
+  const set=document.createElement('fieldset');set.className='card';
+  const correct=nameForQuiz(q,'correct');
+  set.innerHTML='<legend>Question '+(q+1)+'</legend>'+field('Question','text',nameForQuiz(q,'prompt'),'required maxlength="500"')+
+   hiddenField(nameForQuiz(q,'count'),'2')+'<div data-quiz-options></div><button type="button" class="quiet" data-quiz-add-option>Add answer option</button> '+
+   '<button type="button" class="quiet" data-quiz-remove-option>Remove last option</button>'+
+   select('Correct answer',correct,option('','Select the correct option'));
+  const choices=set.querySelector('[data-quiz-options]'),selectBox=set.querySelector('[name="'+correct+'"]'),optionCount=set.querySelector('[name="'+nameForQuiz(q,'count')+'"]'),more=set.querySelector('[data-quiz-add-option]'),less=set.querySelector('[data-quiz-remove-option]');
+  const options=[];
+  const sync=()=>{
+   const prior=selectBox.value;
+   selectBox.innerHTML=option('','Select the correct option')+options.map((_,i)=>option(i,'Option '+(i+1))).join('');
+   selectBox.value=prior!==''&&Number(prior)<options.length?prior:'';
+   optionCount.value=String(options.length);more.disabled=options.length>=6;less.disabled=options.length<=2;
+  };
+  const addOption=focus=>{
+   if(!still(run)||options.length>=6)return;
+   const i=options.length,label=document.createElement('label');label.textContent='Option '+(i+1);
+   const input=document.createElement('input');input.type='text';input.name=nameForQuiz(q,'option_'+i);input.required=true;input.maxLength=240;
+   label.append(input);choices.append(label);options.push(label);sync();if(focus)input.focus();
+  };
+  more.addEventListener('click',()=>addOption(true));less.addEventListener('click',()=>{if(still(run)&&options.length>2){options.pop().remove();sync();}});
+  editor.append(set);questions.push(set);addOption(false);addOption(false);update();
+  if(focus)set.querySelector('[name="'+nameForQuiz(q,'prompt')+'"]').focus();
+ };
+ add.addEventListener('click',()=>addQuestion(true));
+ remove.addEventListener('click',()=>{if(still(run)&&questions.length>1){questions.pop().remove();update();}});
+ addQuestion(false);
+}
+const nameForQuiz=(question,field)=>'quiz_'+question+'_'+field;
+function quizDefinitions(data){
+ const count=Number(data.quiz_count);if(!Number.isInteger(count)||count<1||count>40)return null;
+ const questions=[];
+ for(let q=0;q<count;q++){
+  const value=key=>String(data[nameForQuiz(q,key)]??'').trim();
+  const prompt=value('prompt'),size=Number(value('count')),raw=value('correct'),correct=Number(raw);
+  if(!prompt||prompt.length>500||!Number.isInteger(size)||size<2||size>6||raw===''||!Number.isInteger(correct)||correct<0||correct>=size)return null;
+  const options=Array.from({length:size},(_,i)=>value('option_'+i));
+  if(options.some(x=>!x||x.length>240)||new Set(options).size!==size)return null;
+  questions.push({prompt,options,correct_option:correct});
+ }
+ return questions;
 }
 function datetime(value){if(!value)return null;const date=new Date(value);if(Number.isNaN(+date))throw new ApiError(400);return date.toISOString()}
 function payload(table,data,method='POST',filters={}){
@@ -1343,7 +1401,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,teacherAssignment:()=>teacherWorkspace()&&teacherPanelAllowed('Learning'),exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,teacherAssignment:()=>can.Learning()&&teacherPanelAllowed('Learning')&&(teacherWorkspace()||state.learningView==='quizzes'),exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),submitQuiz:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -1418,14 +1476,17 @@ async function submitRecord(formEl){
  case 'teacherAssignment':{
  if(state.screen!=='Learning'||!uuid(a.class)||!uuid(a.subject)||!Array.isArray(state.cache.assignmentChoices)||!state.cache.assignmentChoices.some(x=>x.class_id===a.class&&x.subject_id===a.subject)||!['now','schedule'].includes(a.mode))throw new ApiError(400);
  const title=String(a.title??'').trim(),instructions=String(a.instructions??'').trim(),due=datetime(a.due),schedule=a.mode==='schedule'?datetime(a.schedule_at):null, now=Date.now();
- if(!title||title.length>120||instructions.length>500)throw new ApiError(400);
- if(a.mode==='schedule'&&(!schedule||Date.parse(schedule)<=now)){statusText(feedback,'Choose a future date and time to schedule the assignment.');return;}
- if(!due||Date.parse(due)<=(schedule?Date.parse(schedule):now)){statusText(feedback,'Choose a due date and time after the assignment will be posted.');return;}
- const result=await rpc('schools_post_assignment',{...schoolKey,p_class_id:a.class,p_subject_id:a.subject,p_title:title,p_instructions:instructions,p_due_at:due,p_schedule_at:schedule});
+ const quizzes=state.learningView==='quizzes',type=a.submission_type??'online';
+ if(!title||title.length>120||instructions.length>500||(quizzes?type!=='quiz':!['physical','online'].includes(type)))throw new ApiError(400);
+ const questions=quizzes?quizDefinitions(a):null;
+ if(quizzes&&!questions){statusText(feedback,'Each quiz question needs distinct options and a correct answer.');return;}
+ if(a.mode==='schedule'&&(!schedule||Date.parse(schedule)<=now)){statusText(feedback,'Choose a future date and time to schedule the '+(quizzes?'quiz':'assignment')+'.');return;}
+ if(!due||Date.parse(due)<=(schedule?Date.parse(schedule):now)){statusText(feedback,'Choose a deadline after the '+(quizzes?'quiz':'assignment')+' will be posted.');return;}
+ const result=await rpc('schools_post_assignment',{...schoolKey,p_class_id:a.class,p_subject_id:a.subject,p_title:title,p_instructions:instructions,p_due_at:due,p_schedule_at:schedule,p_submission_type:type,p_questions:questions});
  if(!uuid(result?.id)||result.published!==(schedule===null)||Boolean(result.scheduled_for)!==Boolean(schedule))throw new ApiError(502);
- if(still(ver))await openPage('Learning',schedule?'Assignment scheduled.':'Assignment posted.');
+ if(still(ver))await openPage('Learning',quizzes?(schedule?'Quiz scheduled.':'Quiz posted.'):(schedule?'Assignment scheduled.':'Assignment posted.'));
  return;}
- case 'assignment':if(teacherWorkspace())throw new ApiError(403);if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
+ case 'assignment':if(teacherWorkspace())throw new ApiError(403);if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true',submission_type:a.submission_type==='physical'?'physical':'online'});break;
  case 'documentRegister':await rpc('schools_register_document',{...schoolKey,p_title:a.title.trim(),p_kind:a.kind,p_extension:a.extension});break;
  case 'documentArchive':if(!state.cache.docs?.some(r=>r.id===a.id&&r.state!=='archived'))throw new ApiError(409);
  await rpc('schools_archive_document',{...schoolKey,p_document_id:a.id});break;
@@ -1434,10 +1495,25 @@ async function submitRecord(formEl){
  case 'saveYear':await rpc('schools_save_academic_year',{...schoolKey,p_name:a.name.trim(),p_starts_on:a.start,p_ends_on:a.end,p_year_id:a.id||null});break;
  case 'saveTerm':await rpc('schools_save_term',{...schoolKey,p_year_id:a.year,p_name:a.name.trim(),p_starts_on:a.start,p_ends_on:a.end,p_term_id:a.id||null});break;
  case 'publishAssignment':{const draft=state.cache.list.find(r=>r.id===a.assignment);if(!draft||draft.published||draft.scheduled_for||!a.due||Date.parse(a.due)<=Date.now())throw new ApiError(400);await payload('school_assignments',{due_at:datetime(a.due),published:true},'PATCH',{...scope,id:a.assignment});break;}
+ case 'submitQuiz':{
+ const panel=$('homework-details'), attempt=panel?._quiz, candidate=state.cache.list.find(r=>r.id===a.assignment);
+ if(state.screen!=='Learning'||state.learningView!=='quizzes'||!candidate?.published||candidate.submission_type!=='quiz'||!attempt||attempt.id!==a.assignment||attempt.request!==panel._request)throw new ApiError(400);
+ const answers=attempt.questions.map((q,i)=>{
+  const raw=a['quiz_answer_'+i],value=Number(raw);
+  return raw!==undefined&&raw!==''&&Number.isInteger(value)&&value>=0&&value<q.options.length?value:null;
+ });
+ if(answers.some(v=>v===null)||answers.length===0){statusText(feedback,'Answer every question before submitting.');return;}
+ const result=await rpc('schools_submit_assignment_quiz',{...schoolKey,p_assignment_id:a.assignment,p_answers:answers});
+ if(!validQuizResult(result)||result.total!==answers.length)throw new ApiError(502);
+ if(still(ver)&&panel._quiz===attempt&&panel._request===attempt.request){
+  panel._quiz=null;panel.innerHTML=assignmentHeading(candidate)+quizScore(result);
+ }
+ return;}
  case 'homeworkResponse':case 'homeworkFeedback':{
  const candidate=state.cache.list.find(r=>r.id===a.assignment);
  const isResponse=key==='homeworkResponse', message=String(a.answer??'').trim();
  if(state.screen!=='Learning'||!candidate?.published||!uuid(a.student)||message.length<1||message.length>(isResponse?8000:4000))throw new ApiError(400);
+ if((candidate.submission_type??'online')!=='online')throw new ApiError(400);
  if(isResponse&&(!candidate.due_at||Date.now()>=Date.parse(candidate.due_at)))throw new ApiError(400);
  const body={...scope,class_id:candidate.class_id,assignment_id:candidate.id,student_id:a.student,[isResponse?'response':'feedback']:message};
  await payload(isResponse?'school_assignment_submissions':'school_assignment_feedback',body);
@@ -1686,6 +1762,10 @@ document.addEventListener('click',e=>{
  if(b.dataset.bankOptions)void openBankOptions(b.dataset.bankOptions);
  if(b.dataset.circulation)void libraryDetails(b.dataset.circulation);
  if(b.dataset.route)void routeDetails(b.dataset.route);
+ if(b.dataset.learningView&&state.screen==='Learning'&&['assignments','quizzes'].includes(b.dataset.learningView)){
+  if(state.learningView!==b.dataset.learningView){state.learningView=b.dataset.learningView;state.page.Learning=0;void openPage('Learning');}
+  return;
+ }
  if(b.dataset.homework)void homeworkDetails(b.dataset.homework);
 });
 screen.addEventListener('submit',e=>{
@@ -2041,11 +2121,55 @@ async function routeDetails(id){
 }
 
 function noteField(label,name,max){return '<label class="span">'+escapeText(label)+'<textarea style="display:block;width:100%;min-height:100px" name="'+name+'" required maxlength="'+max+'"></textarea></label>';}
+function assignmentHeading(a){
+ return '<h2>'+escapeText(a.title)+'</h2>'+(a.instructions?'<p style="white-space:pre-wrap">'+escapeText(a.instructions)+'</p>':'')+
+ (a.due_at?'<p class="muted">Due '+escapeText(displayDate(a.due_at))+'</p>':'');
+}
+function validQuizResult(result){
+ return Number.isInteger(result?.score)&&Number.isInteger(result?.total)&&result.total>=1&&result.total<=40&&result.score>=0&&result.score<=result.total;
+}
+function quizScore(result){
+ return '<div class="note" role="status"><strong>Quiz complete.</strong> Score: '+result.score+' / '+result.total+'.</div>';
+}
+function quizQuestionsValid(questions){
+ return Array.isArray(questions)&&questions.length>=1&&questions.length<=40&&questions.every(q=>typeof q?.prompt==='string'&&Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=6&&q.options.every(v=>typeof v==='string'));
+}
+async function quizDetails(panel,run,ver,assignment){
+ const school=state.school?.id,current=()=>still(ver)&&panel._request===run&&state.screen==='Learning'&&state.school?.id===school;
+ const staff=role(...academics,'teacher');
+ if(!staff&&!role('student')){panel.innerHTML=assignmentHeading(assignment)+empty('The student can open this quiz from their own account.');return;}
+ const data=await rpc(staff?'schools_assignment_quiz_review':'schools_assignment_quiz',{p_school_id:school,p_assignment_id:assignment.id});
+ if(!current())return;
+ if(!quizQuestionsValid(data?.questions))throw new ApiError(502);
+ const {questions}=data;
+ if(staff){
+  if(!Array.isArray(data.results)||questions.some(q=>!Number.isInteger(q.correct_option)||q.correct_option<0||q.correct_option>=q.options.length))throw new ApiError(502);
+  const list='<ol>'+questions.map(q=>'<li><strong>'+escapeText(q.prompt)+'</strong><p>Correct answer: '+escapeText(q.options[q.correct_option])+'</p></li>').join('')+'</ol>';
+  const results=data.results.filter(validQuizResult);
+  panel.innerHTML=assignmentHeading(assignment)+list+'<h3>Quiz scores</h3>'+
+   (results.length?table(['Student','Score'],results.map((r,i)=>[escapeText(r.student_name??'Student '+(i+1)),r.score+' / '+r.total])):empty('No submitted quiz scores yet.'));
+ }else if(data.result!==null){
+  if(!validQuizResult(data.result))throw new ApiError(502);
+  panel.innerHTML=assignmentHeading(assignment)+quizScore(data.result);
+ }else if(data.can_submit===true){
+  const fields=questions.map((q,i)=>'<fieldset class="span"><legend>'+escapeText((i+1)+'. '+q.prompt)+'</legend>'+q.options.map((answer,n)=>
+   '<label class="row"><input type="radio" style="width:auto;min-height:auto" required name="quiz_answer_'+i+'" value="'+n+'"> '+escapeText(answer)+'</label>').join('')+'</fieldset>').join('');
+  panel._quiz={id:assignment.id,questions,request:run};
+  panel.innerHTML=assignmentHeading(assignment)+form('submitQuiz','Take quiz',hiddenField('assignment',assignment.id)+fields+'<p class="span muted">Submit once to see your score. Answers cannot be changed after submission.</p>','Submit quiz');
+ }else panel.innerHTML=assignmentHeading(assignment)+empty('This quiz is not accepting submissions.');
+ if(current())panel.scrollIntoView({block:'nearest'});
+}
 async function homeworkDetails(id){
  const ver=controller(),panel=$('homework-details'), assignment=state.cache.list.find(r=>r.id===id);
  if(!panel||state.screen!=='Learning'||!assignment)return;
- const run=Symbol();panel._request=run;panel.hidden=false;panel.textContent='Loading private assignment responses…';
+ const run=Symbol();panel._request=run;panel._quiz=null;panel.hidden=false;panel.textContent='Loading assignment…';
  try{
+ if(assignment.submission_type==='physical'){
+  panel.innerHTML=assignmentHeading(assignment)+'<p class="note">Physical submission. Hand in your work to your teacher; no online response is required.</p>';
+  panel.scrollIntoView({block:'nearest'});return;
+ }
+ if(assignment.submission_type==='quiz'){await quizDetails(panel,run,ver,assignment);return;}
+
  const [results,feedback,students]=await Promise.all([
  records('school_assignment_submissions','student_id,response',{filters:{assignment_id:id},limit:100}),
  records('school_assignment_feedback','student_id,feedback',{filters:{assignment_id:id},limit:100}),
