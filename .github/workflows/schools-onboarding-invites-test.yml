@@ -1,0 +1,35 @@
+name: Schools onboarding invitation fixtures
+on:
+  push:
+    branches: [schools-onboarding-invites]
+  pull_request:
+    paths: [supabase/migrations/20261216130000_schools_onboarding_invites.sql, supabase/functions/schools-onboarding-invites/**, tests/schools-onboarding-invites.test.*]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports: [5432:5432]
+        options: "--health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10"
+      mailpit:
+        image: axllent/mailpit:v1.28
+        ports: [1025:1025, 8025:8025]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Verify SQL authorization and acceptance
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/schools-onboarding-invites.test.sql
+      - name: Verify exact Auth paths using fake provider and Mailpit SMTP
+        env:
+          MAILPIT_FIXTURE: 1
+        run: |
+          curl --retry 12 --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:8025/api/v1/messages >/dev/null
+          node --test tests/schools-onboarding-invites.test.mjs

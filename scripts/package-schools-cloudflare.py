@@ -40,4 +40,7 @@ invite_ready=(origin=='https://schools-workspace-live.pages.dev' and os.environ.
 if invite_ready:
     with (out/'school-config.js').open('a',encoding='utf-8') as f:
         f.write("\nwindow.SCHOOLS_PILOT.firstOwnerInvitesReady = true;\n")
+if invite_ready:
+    with (out/'school-config.js').open('a',encoding='utf-8') as f:
+        f.write("\nwindow.SCHOOLS_PILOT.onboardingInvitesReady = true;\n")
 print('Packaged only these web assets:',*sorted(publish),sep='\n')

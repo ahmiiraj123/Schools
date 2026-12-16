@@ -22,7 +22,7 @@
  if(!hasQuery&&originalHash.length>1&&originalHash.length<=12000){
   const q=new URLSearchParams(originalHash.slice(1)), type=unique(q,'type');
   const token=unique(q,'access_token'), digest=unique(q,'token_hash'), expiry=unique(q,'expires_at');
-  if((type==='invite'||type==='recovery')&&!q.has('error')&&!q.has('error_code')&&!(q.has('access_token')&&q.has('token_hash'))&&(!expiry||/^\d{9,12}$/.test(expiry)&&Number(expiry)*1000>Date.now())){
+  if((type==='invite'||type==='recovery'||(type==='magiclink'&&canonical===cloudCanonical))&&!q.has('error')&&!q.has('error_code')&&!(q.has('access_token')&&q.has('token_hash'))&&(!expiry||/^\d{9,12}$/.test(expiry)&&Number(expiry)*1000>Date.now())){
    if(token&&token.length<=10000&&jwtShape.test(token)){bearer=token;kind=type}
    else if(digest&&/^[A-Za-z0-9_-]{12,256}$/.test(digest)){hashToken=digest;kind=type}
   }
@@ -38,6 +38,26 @@
   return {ok:r.ok,status:r.status,data};
  }
  if(!ready){announce('Password help is not configured for this workspace. Contact your school administrator.');return;}
+ if(kind==='magiclink'){
+  $('account-title').textContent='Open your school invitation';
+  $('account-description').textContent='Checking the private invitation link…';
+  void (async()=>{
+   try{
+    if(hashToken){
+     const result=await auth('verify',{method:'POST',body:{token_hash:hashToken,type:'magiclink'}});
+     if(!result.ok||!jwtShape.test(result.data?.access_token??'')||result.data.access_token.length>10000){lost();return;}
+     bearer=result.data.access_token;hashToken='';
+    }
+    const checked=await auth('user',{session:bearer});
+    if(!checked.ok||typeof checked.data?.id!=='string'){lost();return;}
+    const token=bearer;finished=true;bearer='';kind='';
+    $('account-description').textContent='Sign in with your existing Schools account, then accept the invitation in the workspace.';
+    const go=document.createElement('a');go.href='/app';go.textContent='Open Schools sign-in';go.className='action';status.replaceChildren(go);
+    try{await auth('logout?scope=local',{method:'POST',session:token});}catch{}
+   }catch{lost();}
+  })();
+  return;
+ }
  if(kind){
   setPassword.hidden=false;
   $('account-title').textContent=kind==='invite'?'Set your Schools password':'Choose a new password';

@@ -21,9 +21,10 @@ export async function mountSchoolHr(root, {url,key,token,schoolId,userId,roles=[
  function submit(form,label,cb){const b=elt('button',label);b.type='submit';form.append(b);form.onsubmit=async e=>{e.preventDefault();b.disabled=true;
   try{await cb();}catch(err){status.textContent=err.code==='23505'?'This record already exists. Reload to see the current state.':'Could not save. Check the information and your access.';}finally{b.disabled=false;}};}
  try{
-   const [directory,leaves]=await Promise.all([
+   const [directory,leaves,roster]=await Promise.all([
     read('school_staff_directory?'+query+'&select=user_id,staff_role,display_name,department&order=display_name&limit=100'),
-    read('school_leave_requests?'+query+'&select=id,employee_id,starts_on,ends_on,category&order=requested_at.desc&limit=50')
+    read('school_leave_requests?'+query+'&select=id,employee_id,starts_on,ends_on,category&order=requested_at.desc&limit=50'),
+    hr?read('rpc/schools_staff_onboarding_roster','POST',{p_school_id:schoolId}).catch(()=>null):null
    ]);
    const decisions=leaves.length?await read('school_leave_decisions?'+query+'&select=request_id,decision&request_id=in.('+leaves.map(x=>x.id).join(',')+')'):[];
    const byId = new Map(decisions.map(x=>[x.request_id,x]));
@@ -31,11 +32,20 @@ export async function mountSchoolHr(root, {url,key,token,schoolId,userId,roles=[
    const feedback=elt('p');feedback.setAttribute('role','status');container.append(feedback);
    const refresh=async(msg)=>{await mountSchoolHr(root,{url,key,token,schoolId,userId,roles});const s=root.querySelector('[role=status]');if(s)s.textContent=msg+' '+s.textContent;};
    if(hr){
-     const form=elt('form');form.append(elt('h3','Add an existing staff member'));
-     const member=field(form,'Account ID','input',{required:true,maxLength:36}), role=choices(form,'Existing member role',staffRoles),
-       name=field(form,'Display name','input',{required:true,maxLength:120}), department=field(form,'Department','input',{maxLength:120});
-     submit(form,'Add staff',async()=>{if(!uuid.test(member.value.trim()))throw new Error('Invalid ID');
-       await read('school_staff_directory','POST',{school_id:schoolId,user_id:member.value.trim(),staff_role:role.value,display_name:name.value.trim(),department:department.value.trim()||null});await refresh('Staff added.');});
+     const form=elt('form');form.append(elt('h3','Set up a staff record'));
+     const enrolled=new Set(directory.map(row=>row.user_id));
+     const candidates=Array.isArray(roster)?roster.filter(x=>uuid.test(x?.user_id??'')&&staffRoles.includes(x.role)&&!enrolled.has(x.user_id)):[];
+     if(!candidates.length){
+       form.append(elt('p',roster===null?'The staff roster could not be loaded. Reload this page to try again.':'There are no staff accounts awaiting setup in the loaded roster. Invite new staff in Staff access.'));
+       if(roles.includes('owner')){const link=elt('button','Open Staff access');link.type='button';link.dataset.target='Staff access';form.append(link);}
+     }else{
+       const member=field(form,'Approved staff account','select',{required:true}), name=field(form,'Display name','input',{required:true,maxLength:120}), department=field(form,'Department','input',{maxLength:120});
+       const initial=new Option('Choose a staff account','',true,true);initial.disabled=true;member.add(initial);
+       candidates.forEach((row,i)=>member.add(new Option(String(row.display_name||'Staff account')+' · '+row.role.replaceAll('_',' '),String(i))));
+       member.onchange=()=>{const chosen=candidates[Number(member.value)];if(chosen)name.value=String(chosen.display_name??'').slice(0,120);};
+       submit(form,'Save staff record',async()=>{const chosen=member.value===''?null:candidates[Number(member.value)];if(!chosen||!root.contains(form))throw new Error();
+         await read('school_staff_directory','POST',{school_id:schoolId,user_id:chosen.user_id,staff_role:chosen.role,display_name:name.value.trim(),department:department.value.trim()||null});await refresh('Staff record saved.');});
+     }
      controls.append(form);
    }
    if(directory.some(x=>x.user_id===userId)||hr){
