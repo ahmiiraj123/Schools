@@ -186,7 +186,7 @@ async function openPage(name,notice=''){
   const descriptions={'School access':'Set up the first owner, choose school features, and review existing staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':'Review platform and school management events.'};
   screen.innerHTML=title(name,descriptions[name]);const root=document.createElement('section');root.className='card platform-admin-card';screen.append(root);
   await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:()=>still(run)&&state.screen===name&&state.school?.id==='_platform',errorText:nameError,
-    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token}),provisionOwner:cfg.sessionOrigin===window.location?.origin?body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token,timeoutMs:45000}):null});return;
+    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token}),inviteBlockedLabel:typeof cfg.sessionOrigin==='string'&&cfg.sessionOrigin===window.location?.origin?'New owner invitations need a verified school email sender. Until it is configured, link an existing confirmed Owner below.':'Use the dedicated Schools site to set up an invitation.',provisionOwner:cfg.firstOwnerInvitesReady===true&&cfg.sessionOrigin===window.location?.origin?body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token,timeoutMs:45000}):null});return;
  }
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
