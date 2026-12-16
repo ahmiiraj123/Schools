@@ -79,7 +79,9 @@ export function mount(panel,{rpc,rows,schoolId,isCurrent,...options}){
      button.disabled=true;
      feedback.textContent=stored?'Preparing download…':'Uploading PDF…';
      try{
-      const result=await transfer({...options,schoolId,documentId:doc.id,file,signal:AbortSignal.any([lifetime.signal,AbortSignal.timeout(25000)])});
+      const token=options.getToken?await options.getToken():options.token;
+      if(!current())return;
+      const result=await transfer({...options,token,schoolId,documentId:doc.id,file,signal:AbortSignal.any([lifetime.signal,AbortSignal.timeout(25000)])});
       if(!current())return;
       if(stored){
        const url=URL.createObjectURL(result);objectUrls.add(url);

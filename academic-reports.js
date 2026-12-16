@@ -13,7 +13,7 @@ function showDoc(doc,row) {
  }
  el(doc,"p","Approved "+row.approved_at.slice(0,10)+" · For authorized school and family use");
 }
-window.mountSchoolsAcademicReports=function(container,{url,key,token,schoolId,roles}) {
+window.mountSchoolsAcademicReports=function(container,{url,key,token,getToken=()=>token,schoolId,roles}) {
  const origin=new URL(url);if(origin.protocol!=="https:"||!/^[a-z0-9]+\.supabase\.co$/.test(origin.hostname)||!key.startsWith("sb_publishable_")||!token||!/^[a-f0-9-]{36}$/i.test(schoolId))throw Error("An authorized school session is required.");
  const controller=new AbortController(),signal=controller.signal;
  const can=roles.some(r=>["owner","principal","vice_principal","administrator"].includes(r));container.replaceChildren();
@@ -21,7 +21,7 @@ window.mountSchoolsAcademicReports=function(container,{url,key,token,schoolId,ro
  const status=el(root,"p","Loading approved documents…");status.setAttribute("role","status");
  const list=el(root,"section");
  async function send(path,params={},data){const u=new URL("/rest/v1/"+path,origin);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);
-  const response=await fetch(u,{method:data?"POST":"GET",signal,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:data?JSON.stringify(data):undefined});
+  const response=await fetch(u,{method:data?"POST":"GET",signal,headers:{apikey:key,Authorization:"Bearer "+await getToken(),"Content-Type":"application/json"},body:data?JSON.stringify(data):undefined});
   if(!response.ok){const error=await response.json().catch(()=>({}));const explain={"23505":"A document of that type for this term already exists.","22023":"Check dates and details. Report cards require at least one published mark in the term.","42501":"This account does not have access to that action."};throw Error(explain[error.code]||"The school server could not complete this request.");}return response.json();}
  async function load(){try{const rows=await send("school_academic_documents",{select:cols,school_id:"eq."+schoolId,order:"approved_at.desc",limit:"100"});if(signal.aborted)return;list.replaceChildren();status.textContent=rows.length?"Approved documents (latest 100)":"No approved documents yet.";
   for(const row of rows){const card=el(list,"article");const details=el(card,"details"), label=el(details,"summary",title[row.kind]+" · "+row.document.student_name+" · "+row.term_label);

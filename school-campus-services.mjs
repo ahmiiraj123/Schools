@@ -1,4 +1,4 @@
-export async function mountSchoolCampusServices(root,{url,key,token,schoolId,roles=[],mode='hostel'}){
+export async function mountSchoolCampusServices(root,{url,key,token,getToken=()=>token,schoolId,roles=[],mode='hostel'}){
  const el=(tag,label)=>{const n=document.createElement(tag); if(label!==undefined)n.textContent=label;return n;};
  const pane=el('section'), status=el('p','Loading…'), content=el('div');
  const hostel=mode==='hostel', admin=roles.some(x=>x==='owner'||x==='administrator');
@@ -6,7 +6,7 @@ export async function mountSchoolCampusServices(root,{url,key,token,schoolId,rol
  if(!schoolId||!token||(hostel&&!admin)){status.textContent='You do not have access to this service.';return;}
  const query='school_id=eq.'+encodeURIComponent(schoolId);
  async function api(path,method='GET',data){
-  const r=await fetch(new URL('/rest/v1/'+path,url),{method,credentials:'omit',cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},...(data?{body:JSON.stringify(data)}:{})});
+  const r=await fetch(new URL('/rest/v1/'+path,url),{method,credentials:'omit',cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+await getToken(),'Content-Type':'application/json',Prefer:'return=representation'},...(data?{body:JSON.stringify(data)}:{})});
   const payload=await r.json().catch(()=>null);
   if(!r.ok)throw Object.assign(Error('Request failed'),{code:payload?.code});return payload;
  }
