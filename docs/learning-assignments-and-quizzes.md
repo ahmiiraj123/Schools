@@ -31,3 +31,11 @@ The teacher can set **Passing marks** out of the number of questions, for exampl
 Open **Learning → In-class tests** to record a test or quiz held in class. Choose the class and subject, give the assessment a title and date, and set its maximum and passing marks. Record the marks for participating students and explicitly choose **Missed** when appropriate. A blank entry is not a zero or a missed test. Publish only when the results are ready to share.
 
 **Student performance** combines published in-class results and online quiz results for one pupil. The graph compares scored assessments as percentages even when their maximum marks differ. Missed assessments are listed separately and are not plotted as zero. Teachers see only authorized class subjects, students see their own results, and guardians see only their linked children.
+
+## My performance and the attendance calendar
+
+Students can open **My performance** directly from the sidebar. It displays their own quiz and in-class test history, score graph, and attendance percentage. Choose **Weekly**, **Monthly** or **Yearly** and move to a past period. The percentage is calculated from counted days: Present plus Late, divided by Present plus Late plus Absent. Excused, unmarked and future days do not count. If no days count, the display shows no percentage rather than 0%.
+
+The student **Attendance** screen contains the monthly calendar. The calendar uses the school's local date and distinguishes Present, Absent, Late, Excused, Unmarked and disabled future dates. Attendance for teachers and guardians remains in the existing school views.
+
+The student **Overview** gives a quick view of today's timetable, published work with upcoming deadlines, the latest published assessment result and this month's attendance percentage. Use the shortcuts to see the full records.
