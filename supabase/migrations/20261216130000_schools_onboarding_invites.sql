@@ -63,7 +63,10 @@ begin
    and i.state in ('reserved','sent','review')) then
    return jsonb_build_object('code','invite_in_progress');
  end if;
- select u.id into dest from auth.users u where lower(btrim(u.email))=em limit 1;
+ if (select count(*) from auth.users u where lower(btrim(u.email))=em)>1 then
+   return jsonb_build_object('code','invite_needs_review');
+ end if;
+ select u.id into dest from auth.users u where lower(btrim(u.email))=em;
  mail_kind:=case when dest is null then 'new' else 'existing' end;
  insert into schools_private.onboarding_invites(school_id,actor_id,auth_user_id,email,kind,role,student_id)
  values(p_school_id,p_actor_id,dest,em,p_kind,p_role,p_student_id) returning id into aid;
@@ -173,4 +176,41 @@ grant execute on function schools_private.onboarding_actor(uuid),schools_private
  public.schools_onboarding_invite_actor(uuid),public.schools_my_onboarding_invites(),public.schools_accept_onboarding_invite(uuid) to authenticated;
 grant execute on function schools_private.onboarding_reserve(uuid,uuid,text,text,public.school_role,uuid),schools_private.onboarding_finish(uuid,uuid,boolean),
  public.schools_onboarding_invite_reserve(uuid,uuid,text,text,public.school_role,uuid),public.schools_onboarding_invite_finish(uuid,uuid,boolean) to service_role;
+create function schools_private.revoke_onboarding_invite(p_school_id uuid,p_invite_id uuid)
+returns boolean language plpgsql security definer set search_path='' as $f$
+begin
+ perform schools_private.onboarding_actor(p_school_id);
+ update schools_private.onboarding_invites i set state='revoked',email=null
+ where i.school_id=p_school_id and i.id=p_invite_id and i.state in ('reserved','sent','review');
+ if not found then return false; end if;
+ perform schools_private.log_write(p_school_id,'onboarding_invite.revoked',p_invite_id);
+ return true;
+end
+$f$;
+create function schools_private.list_onboarding_invites(p_school_id uuid,p_limit integer,p_offset integer)
+returns table(invite_id uuid,kind text,role public.school_role,status text,created_at timestamptz,expires_at timestamptz)
+language plpgsql stable security definer set search_path='' as $f$
+begin
+ perform schools_private.onboarding_actor(p_school_id);
+ return query select i.id,i.kind,i.role,
+   case when i.expires_at<=now() and i.state in ('reserved','sent','review') then 'expired' else i.state end,
+   i.created_at,i.expires_at
+ from schools_private.onboarding_invites i where i.school_id=p_school_id
+ order by i.created_at desc,i.id limit least(50,greatest(1,coalesce(p_limit,25)))
+ offset least(10000,greatest(0,coalesce(p_offset,0)));
+end
+$f$;
+create function public.schools_revoke_onboarding_invite(p_school_id uuid,p_invite_id uuid)
+returns boolean language sql security invoker set search_path='' as $f$
+select schools_private.revoke_onboarding_invite(p_school_id,p_invite_id)
+$f$;
+create function public.schools_list_onboarding_invites(p_school_id uuid,p_limit integer default 25,p_offset integer default 0)
+returns table(invite_id uuid,kind text,role public.school_role,status text,created_at timestamptz,expires_at timestamptz)
+language sql stable security invoker set search_path='' as $f$
+select * from schools_private.list_onboarding_invites(p_school_id,p_limit,p_offset)
+$f$;
+revoke all on function schools_private.revoke_onboarding_invite(uuid,uuid),schools_private.list_onboarding_invites(uuid,integer,integer),
+ public.schools_revoke_onboarding_invite(uuid,uuid),public.schools_list_onboarding_invites(uuid,integer,integer) from public,anon,authenticated,service_role;
+grant execute on function schools_private.revoke_onboarding_invite(uuid,uuid),schools_private.list_onboarding_invites(uuid,integer,integer),
+ public.schools_revoke_onboarding_invite(uuid,uuid),public.schools_list_onboarding_invites(uuid,integer,integer) to authenticated;
 commit;
