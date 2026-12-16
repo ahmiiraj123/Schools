@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mountMembershipPlans,majorToMinor,periodEnd,assignmentState,overlapsAssignment} from '../school-memberships.mjs';
+
+class Element {
+ constructor(tag,ownerDocument){this.tagName=tag;this.ownerDocument=ownerDocument;this.children=[];this._text='';this.parentNode=null;this.listeners={};this.dataset={};this.className='';this.checked=false;this.disabled=false;this.value='';}
+ get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
+ set textContent(v){this._text=v;this.children=[];}
+ get firstChild(){return this.children[0];}
+ get classList(){return {
+   remove:(v)=>{this.className=this.className.split(' ').filter(x=>x!==v).join(' ');},
+   add:(v)=>{this.className+=' '+v;},
+ };}
+ append(...items){this.children.push(...items);items.forEach(x=>x.parentNode=this);}
+ prepend(...items){this.children.unshift(...items);items.forEach(x=>x.parentNode=this);}
+ replaceChildren(...items){this.children.forEach(c=>c.parentNode=null);this.children=[];this.append(...items);}
+ setAttribute(k,v){this[k]=v;}
+ addEventListener(event,fn){this.listeners[event]=fn;}
+ dispatch(event){return this.listeners[event]?.({preventDefault(){}});}
+ remove(){if(this.parentNode){this.parentNode.children=this.parentNode.children.filter(e=>e!==this);this.parentNode=null;}}
+ focus(){}
+}
+class Doc {
+ constructor(){this.head=this.createElement('head');}
+ createElement(tag){return new Element(tag,this);}
+ querySelector(){return this.head.children.find(e=>e.tagName==='link');}
+}
+const all=(root,fn)=>[...(fn(root)?[root]:[]),...root.children.flatMap(c=>all(c,fn))];
+const first=(root,tag)=>all(root,e=>e.tagName===tag)[0];
+const button=(root,text)=>all(root,e=>e.tagName==='button'&&e.textContent===text)[0];
+const plan=(id,status)=>({id,name:'Example '+id,status,currency:'GBP',price_minor:1049,billing_interval:'monthly',features:['Library']});
+const list=[plan('active1','active'),plan('draft1','draft'),plan('archived1','archived')];
+test('minor amounts, UTC date clamp, exclusive bounds',()=>{
+ assert.equal(majorToMinor('10.49','GBP'),1049);
+ assert.equal(majorToMinor('10.400','KWD'),10400);
+ assert.equal(majorToMinor('250','JPY'),250);
+ assert.throws(()=>majorToMinor('10.499','GBP'));
+ assert.throws(()=>majorToMinor('-1','GBP'));
+ assert.equal(periodEnd('2028-01-31','monthly'),'2028-02-29');
+ assert.equal(periodEnd('2028-02-29','yearly'),'2029-02-28');
+ const a={starts_on:'2027-01-01',ends_on:'2027-02-01'};
+ assert.equal(overlapsAssignment([a],'2027-02-01','2027-04-01'),undefined);
+ assert.equal(overlapsAssignment([a],'2027-01-29','2027-02-09'),a);
+ assert.equal(assignmentState(a,'2027-02-01'),'Ended');
+});
+test('row modal binds only the selected school and excludes draft and archived plans',async()=>{
+ const doc=new Doc(),root=doc.createElement('div'),calls=[];
+ await mountMembershipPlans(root,{platform:true,schoolId:'tenant-A',schoolName:'Example Academy',schoolStatus:'active',assignmentOnly:true,
+  rpc:async (name,args)=>{
+   calls.push([name,args]);
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_list_plan_assignments')return [];
+   if(name==='schools_assign_plan')return 'saved';
+   throw Error('Unexpected RPC');
+  }});
+ assert.match(root.textContent,/Membership for Example Academy/);
+ assert.doesNotMatch(root.textContent,/Plan catalogue|Create a membership plan|Assignment history/);
+ const options=first(root,'select');
+ assert.deepEqual(options.children.map(o=>o.value),['','active1']);
+ options.value='active1';
+ const [start,end]=all(root,e=>e.tagName==='input'&&e.type==='date');
+ start.value='2028-01-31';
+ await options.dispatch('change');assert.equal(end.value,'2028-02-29');
+ await first(root,'form').dispatch('submit');
+ assert.deepEqual(calls.find(([name])=>name==='schools_assign_plan'),['schools_assign_plan',{
+  p_school_id:'tenant-A',p_plan_id:'active1',p_starts_on:'2028-01-31',p_ends_on:'2028-02-29',p_trial:false,
+ }]);
+ assert.match(root.textContent,/No payment was taken/);
+});
+test('assignment conflict preserves its form and rejected requests are not reported as success',async()=>{
+ const doc=new Doc(),root=doc.createElement('div');
+ await mountMembershipPlans(root,{platform:true,schoolId:'tenant-A',assignmentOnly:true,
+  rpc:async (name)=>{
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_list_plan_assignments')return [];
+   throw Error('Assignment overlaps existing entitlement');
+  }});
+ const select=first(root,'select');
+ select.value='active1';await select.dispatch('change');
+ await first(root,'form').dispatch('submit');
+ assert.match(root.textContent,/Your selections are still here/);
+ assert.doesNotMatch(root.textContent,/School membership saved/);
+ assert.equal(first(root,'select').value,'active1');
+ assert.equal(button(root,'Save school membership').disabled,false);
+});
+test('inactive school has no assign control; owner never fetches catalog or writes',async()=>{
+ const doc=new Doc(),a=doc.createElement('div'),b=doc.createElement('div'),calls=[];
+ await mountMembershipPlans(a,{platform:true,schoolId:'pending-school',schoolStatus:'pending',assignmentOnly:true,
+  rpc:async name=>name==='schools_list_plans'?list:[]});
+ assert.match(a.textContent,/only be assigned to active schools/);
+ assert.equal(first(a,'select'),undefined);
+ await mountMembershipPlans(b,{schoolId:'owner-school',
+  api:async path=>{calls.push(path);return [];},rpc:async (name,args)=>{calls.push([name,args]);return [];}});
+ assert.match(b.textContent,/Read-only/);
+ assert.equal(first(b,'form'),undefined);
+ assert.match(calls[0],/school_id=eq.owner-school/);
+ assert.deepEqual(calls[1],['schools_current_plan',{p_school_id:'owner-school'}]);
+});
+test('a tier only fills a local draft; store writes exactly the selected features and never activates',async()=>{
+ const doc=new Doc(),root=doc.createElement('div'),calls=[];
+ await mountMembershipPlans(root,{platform:true,rpc:async (name,args)=>{
+  calls.push([name,args]);return name==='schools_list_plans'?[]:'new-draft';
+ }});
+ await button(root,'Use Growth').dispatch('click');
+ assert.equal(calls.length,1);
+ const f=first(root,'form'), inputs=all(f,n=>n.tagName==='input');
+ assert.equal(inputs[0].value,'Growth');inputs[1].value='29.99';
+ await f.dispatch('submit');
+ const [_name,value]=calls.find(([name])=>name==='schools_save_plan');
+ assert.equal(value.p_name,'Growth');assert.equal(value.p_price_minor,2999);
+ assert.equal(value.p_plan_id,null);assert.ok(value.p_features.includes('Fees and bank payment slips'));
+ assert.ok(!calls.some(([name])=>name==='schools_assign_plan'||name==='schools_set_plan_status'));
+});

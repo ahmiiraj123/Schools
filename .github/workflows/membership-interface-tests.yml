@@ -1,0 +1,16 @@
+name: Membership interface fixtures
+on:
+  push:
+    branches: [schools-membership-design]
+  pull_request:
+    paths: [school-memberships.mjs, school-memberships.css, tests/school-memberships.test.mjs, .github/workflows/membership-interface-tests.yml]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node --test tests/school-memberships.test.mjs
