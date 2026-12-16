@@ -1043,6 +1043,36 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   if(active()&&panel)await module.mountPhysicalAssessments(panel,{school,branch,active,rpc,errorText:nameError});
   return;
  }
+ if(name==='Exams'){
+  const school=state.school.id,branch=state.branch?.id??null,editable=can.Exams();
+  const active=()=>still(run)&&state.school?.id===school&&state.screen===name&&(state.branch?.id??null)===branch;
+  const call=(method,values)=>{if(!active())throw new ApiError(403);return rpc(method,{p_school_id:school,...values});};
+  const all=async(table,columns,filters,order)=>{
+   const out=[];
+   for(let offset=0;offset<5000;offset+=250){
+    if(!active())throw new ApiError(403);
+    const rows=await records(table,columns,{school,filters,order,limit:250,offset});
+    if(!Array.isArray(rows))throw new ApiError(502);
+    out.push(...rows);if(rows.length<250)return out;
+   }
+   throw new ApiError(413);
+  };
+  screen.innerHTML=title(name,editable?'Create one exam per class, then manage results by subject.':'Open an exam to view results by subject.')+
+   '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=1'),panel=$('class-exams');
+  if(active()&&panel)await mountSchoolExams(panel,{active,editable,
+   errorText:e=>['22023','55000','23505'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
+   read:(limit,offset)=>call('schools_exam_groups',{p_branch_id:branch,p_limit:limit,p_offset:offset}),
+   write:(action,data)=>{if(!editable||!can.Exams())throw new ApiError(403);
+    return call('schools_manage_class_exam',{p_branch_id:branch,p_action:action,p_input:data});},
+   loadClasses:()=>all('school_classes','id,name',branch?{branch_id:branch}:{},'name.asc,id.asc'),
+   loadSubjects:async cls=>(await all('school_class_subjects','subject_id,school_subjects(name)',{class_id:cls},'subject_id.asc'))
+     .map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>r.name).sort((a,b)=>a.name.localeCompare(b.name)),
+   loadMarks:(id,limit,offset)=>call('schools_exam_paper_marks',{p_paper_id:id,p_limit:limit,p_offset:offset}),
+   loadStudents:cls=>all('school_students','id,display_name',{class_id:cls},'display_name.asc,id.asc')
+  });
+  return;
+ }
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
  const teacherLearning=name==='Learning'&&(teacherWorkspace()||(state.learningView==='quizzes'&&can.Learning()));

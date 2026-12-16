@@ -1,0 +1,41 @@
+set role authenticated;
+select set_config('qa.role','owner',false);
+do $$
+declare
+ t uuid:='10000000-0000-4000-8000-000000000001';c uuid:='20000000-0000-4000-8000-000000000001';
+ b uuid:='40000000-0000-4000-8000-000000000001'; other uuid:='40000000-0000-4000-8000-000000000002';
+ s uuid:='50000000-0000-4000-8000-000000000001'; s2 uuid:='50000000-0000-4000-8000-000000000002'; s3 uuid:='50000000-0000-4000-8000-000000000003';
+ u uuid:='30000000-0000-4000-8000-000000000001'; u2 uuid:='30000000-0000-4000-8000-000000000002'; u3 uuid:='30000000-0000-4000-8000-000000000003';
+ g uuid; p uuid; p2 uuid; old_exam uuid; q jsonb; data jsonb;
+begin
+ data:=jsonb_build_object('class_id',c,'name','Midterm','papers',jsonb_build_array(jsonb_build_object('subject_id',s,'scheduled_at','2027-01-20 09:00Z'),jsonb_build_object('subject_id',s2,'scheduled_at','2027-01-21 09:00Z')));
+ begin perform public.schools_manage_class_exam(t,other,'create',data);raise exception 'Cross-branch creation accepted';exception when insufficient_privilege then null;end;
+ begin perform public.schools_manage_class_exam(t,b,'create',jsonb_set(data,'{papers,1,subject_id}',to_jsonb(s3)));raise exception 'Unlinked subject accepted';exception when invalid_parameter_value then null;end;
+ if exists(select from public.school_exam_groups) then raise exception 'Partial group created';end if;
+ g:=public.schools_manage_class_exam(t,b,'create',data);
+ select id into p from public.school_exams where group_id=g and subject_id=s;
+ select id into p2 from public.school_exams where group_id=g and subject_id=s2;
+ q:=public.schools_exam_groups(t,b);
+ if jsonb_array_length(q)<>1 or jsonb_array_length(q->0->'papers')<>2 then raise exception 'Exam is not grouped: %',q;end if;
+ begin perform public.schools_manage_class_exam(t,b,'add_papers',jsonb_build_object('group_id',g,'papers',data->'papers'));raise exception 'Duplicate subjects accepted';exception when unique_violation then null;end;
+ begin perform public.schools_manage_class_exam(t,b,'save_mark',jsonb_build_object('paper_id',p,'student_id',u3,'score_percent',60));raise exception 'Other-class mark accepted';exception when invalid_parameter_value then null;end;
+ begin perform public.schools_manage_class_exam(t,b,'publish',jsonb_build_object('paper_id',p));raise exception 'Empty paper published';exception when invalid_parameter_value then null;end;
+ perform public.schools_manage_class_exam(t,b,'save_mark',jsonb_build_object('paper_id',p,'student_id',u,'score_percent',0));
+ perform public.schools_manage_class_exam(t,b,'save_mark',jsonb_build_object('paper_id',p,'student_id',u2,'score_percent',83.5));
+ perform public.schools_manage_class_exam(t,b,'save_mark',jsonb_build_object('paper_id',p2,'student_id',u,'score_percent',71));
+ perform set_config('qa.role','student',false);
+ if public.schools_exam_groups(t,b)<>'[]'::jsonb or exists(select from public.schools_exam_paper_marks(t,p)) then raise exception 'Draft result leaked';end if;
+ begin perform public.schools_manage_class_exam(t,b,'publish',jsonb_build_object('paper_id',p));raise exception 'Student published results';exception when insufficient_privilege then null;end;
+ perform set_config('qa.role','owner',false);
+ perform public.schools_manage_class_exam(t,b,'publish',jsonb_build_object('paper_id',p));
+ begin update public.school_exam_results set score_percent=50 where exam_id=p;raise exception 'Published marks edited';exception when sqlstate '55000' then null;end;
+ begin perform public.schools_manage_class_exam(gen_random_uuid(),b,'publish',jsonb_build_object('paper_id',p));raise exception 'Cross-school publication';exception when insufficient_privilege then null;end;
+ insert into public.school_exams(school_id,class_id,subject_id,name,scheduled_at,published) values(t,c,s,'Old exam','2026-12-01',true) returning id into old_exam;
+ if jsonb_array_length(public.schools_exam_groups(t,b))<>2 then raise exception 'Legacy exam hidden';end if;
+ perform set_config('qa.role','student',false);
+ q:=public.schools_exam_groups(t,b);
+ if jsonb_array_length(q->0->'papers')<>1 or q->0->'papers'->0->>'subject'<>'Maths' then raise exception 'Unpublished second subject visible';end if;
+ if (select count(*) from public.schools_exam_paper_marks(t,p))<>1 or (select score_percent from public.schools_exam_paper_marks(t,p))<>0 then raise exception 'Student isolation or zero score failed';end if;
+ if exists(select from public.schools_exam_paper_marks(t,p2)) then raise exception 'Unpublished mark visible';end if;
+end $$;
+reset role;
