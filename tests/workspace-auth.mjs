@@ -5,7 +5,7 @@ const app=readFileSync(new URL('../workspace.js',import.meta.url),'utf8');
 const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,isConnected:true,
   addEventListener(n,f){this.events[n]=f},setAttribute(){},focus(){},reset(){},
   replaceChildren(...children){this.innerHTML='';this.children=children},showModal(){this.open=true},close(){this.open=false;this.events.close?.({})},append(...children){(this.children??=[]).push(...children)},style:{},
-  querySelector(s){if(s==='form[data-family=meetingRequest]'&&!this.innerHTML.includes('data-family="meetingRequest"'))return null;return (this.lookup??={})[s]??=el()},classList:{toggle(){},contains(){return false}},
+  querySelectorAll(){return []},querySelector(s){if(s==='form[data-family=meetingRequest]'&&!this.innerHTML.includes('data-family="meetingRequest"'))return null;return (this.lookup??={})[s]??=el()},classList:{toggle(){},contains(){return false}},
   scrollIntoView(){},
 });
 const nodes={},$=id=>nodes[id]??=el(),document={events:{},addEventListener(n,f){this.events[n]=f},removeEventListener(n,f){if(this.events[n]===f)delete this.events[n];},getElementById:$,createElement:()=>el()};
@@ -21,6 +21,10 @@ const learningClass='00000000-0000-4000-8000-000000000504',otherLearningClass='0
 const learningSubject='00000000-0000-4000-8000-000000000506',otherLearningSubject='00000000-0000-4000-8000-000000000507';
 const createdAssignments=[];let quizResult=null;
 const quizId='00000000-0000-4000-8000-000000000510', physicalId='00000000-0000-4000-8000-000000000511';
+const timedId='00000000-0000-4000-8000-000000000512';
+let timedStarted=false,timedExpired=false,timedAnswers=[null,null],timedSaveHold=null,timedSaveFail=true,timedTick,timedRemaining=900000;
+const timedQuestions=[{prompt:'Timed question alpha',options:['Alpha','Beta']},{prompt:'Timed question gamma',options:['Gamma','Delta']}];
+const timedDetail=()=>({duration_minutes:15,server_now:new Date().toISOString(),started_at:timedStarted?'2026-01-01T00:00:00Z':null,expires_at:timedStarted?new Date(Date.now()+timedRemaining).toISOString():null,can_start:!timedStarted,can_submit:timedStarted&&!timedExpired,answers:timedStarted?timedAnswers:[],questions:timedStarted?timedQuestions:[],result:timedExpired?{score:1,total:2}:null});
 const quizChoices=[{prompt:'What is <2+2>?',options:['<4>','5']}];
 
 let classCountMode=false,scienceLinked=false,teacherClassMode=false,teacherClassAssigned=true;const countedClass='00000000-0000-4000-8000-000000000125';
@@ -97,6 +101,18 @@ const fetch=async (url,options)=>{
   if(path.endsWith('schools_assignment_choices'))return jsonResponse(200,[
    {class_id:learningClass,class_name:'Linked class',subject_id:learningSubject,subject_name:'Linked science'},
    {class_id:otherLearningClass,class_name:'Other linked class',subject_id:otherLearningSubject,subject_name:'Other linked maths'}]);
+  if(path.endsWith('schools_post_timed_quiz')){
+   const a=JSON.parse(options.body),item={id:timedId,submission_type:'quiz',class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at,duration_minutes:a.p_duration_minutes};
+   createdAssignments.push(item);return jsonResponse(200,item);
+  }
+  if(path.endsWith('schools_start_assignment_quiz')){timedStarted=true;return jsonResponse(200,timedDetail());}
+  if(path.endsWith('schools_save_assignment_quiz_answer')){
+   const {p_question_index:i,p_option_index:n}=JSON.parse(options.body);
+   if(timedSaveFail){timedSaveFail=false;return jsonResponse(422,{});}
+   if(timedSaveHold)await new Promise(resolve=>{timedSaveHold=resolve;});
+   timedAnswers[i]=n;return jsonResponse(200,timedDetail());
+  }
+  if(path.endsWith('schools_assignment_quiz')&&JSON.parse(options.body).p_assignment_id===timedId)return jsonResponse(200,timedDetail());
   if(path.endsWith('schools_post_assignment')){
    const a=JSON.parse(options.body),item={id:a.p_submission_type==='quiz'?quizId:a.p_submission_type==='physical'?physicalId:'00000000-0000-4000-8000-000000000508',submission_type:a.p_submission_type,class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at};
    createdAssignments.push(item);return jsonResponse(200,item);
@@ -218,7 +234,7 @@ const admissionsMock=async()=>({mountAdmissions:(_el,opts)=>{admissionsMount=opt
 const loginReviewMock=async()=>({mountStudentLoginReview:async (_el,opts)=>{loginReviewMount=opts}});
 const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule','reviewModule','createModule','loginReviewMock','teacherOverviewMock','todayTimetableMock','schoolsTabSession',
   app.replaceAll("import('./school-timetable-today.mjs?v=1')","todayTimetableMock()").replaceAll("import('./school-teacher-overview.mjs?v=1')","teacherOverviewMock()").replaceAll("import('./school-student-login-requests.mjs?v=1')","loginReviewMock()").replaceAll("import('./school-timetable-review.mjs?v=4')","reviewModule()").replaceAll("import('./school-timetable-planner.mjs?v=modern-settings-1')","createModule()").replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=today-past-attendance-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=simpler-result-details-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=student-records-1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js?v=student-records-1')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker,refreshWorkspaceSession,sessionTokenProvider,sessionOf:()=>authSession,restoreSessionFixture:session=>startSession(session,++requestEpoch,true)};'
-)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){this.data=form.data}[Symbol.iterator](){return Object.entries(this.data)[Symbol.iterator]()};getAll(key){return this.data[key]===undefined?[]:[this.data[key]].flat()}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock,async()=>({renderSchoolAdminOverview}),async()=>({
+)(document,window,fetch,()=>{},(cb,delay)=>{if(delay===250)timedTick=cb;return 0;},class Stub{constructor(form){this.data=form.data}[Symbol.iterator](){return Object.entries(this.data)[Symbol.iterator]()};getAll(key){return this.data[key]===undefined?[]:[this.data[key]].flat()}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock,async()=>({renderSchoolAdminOverview}),async()=>({
  mountDraftWorkbench:(_root,opts)=>{workbenchMount=opts;return ()=>{};},
  mountPublishedTimetable:(_root,opts)=>{publishedMount=opts;return ()=>{};}
 }),async()=>({mountTimetablePlanner:(_root,opts)=>{generatorMount=opts;return ()=>{};}}),loginReviewMock,teacherOverviewMock,todayTimetableMock,()=>familyStore);
@@ -269,6 +285,9 @@ assert.match(lessonSubjectChoice.innerHTML,/Linked science/);assert.doesNotMatch
 postingMode.value='schedule';postingMode.events.change();
 assert.equal(assignmentForm.querySelector('[name=schedule_at]').required,true);
 assert.equal(assignmentForm.querySelector('[data-assignment-schedule]').hidden,false);
+assert.match($('screen').innerHTML, /Assignment title.*name="title"/);
+assert.match($('screen').innerHTML, /<textarea name="instructions" rows="7" maxlength="6000"/);
+assert.doesNotMatch(readFileSync(new URL('../app.html',import.meta.url),'utf8'), /Design preview/);
 const teacherAssignment=el();teacherAssignment.dataset={form:'teacherAssignment'};
 teacherAssignment.data={class:learningClass,subject:otherLearningSubject,title:'Scheduled worksheet',instructions:'Practice',due:'2099-02-02T10:00',mode:'schedule',schedule_at:'2099-02-01T10:00'};
 const postedRows=()=>requests.filter(r=>r.path.endsWith('schools_post_assignment'));
@@ -300,6 +319,9 @@ teacherAssignment.data.quiz_0_correct='0';await ctx.submitRecord(teacherAssignme
 assert.deepEqual(JSON.parse(postedRows().at(-1).body).p_questions,[{...quizChoices[0],correct_option:0}]);
 assert.match($('screen').innerHTML,/Quiz posted/);assert.equal(ctx.state.learningView,'quizzes');
 await ctx.homeworkDetails(quizId);assert.match($('homework-details').innerHTML,/Correct answer: &lt;4&gt;/);
+teacherAssignment.data={...teacherAssignment.data,title:'Timed quiz example',duration_minutes:'15'};
+await ctx.submitRecord(teacherAssignment);
+assert.equal(JSON.parse(requests.find(r=>r.path.endsWith('schools_post_timed_quiz')).body).p_duration_minutes,15);
 ctx.resetSession();role='student';await signin();await ctx.openPage('Learning');await learningTab('quizzes');
 assert.doesNotMatch($('screen').innerHTML,/Create quiz/);
 await ctx.homeworkDetails(quizId);
@@ -313,6 +335,30 @@ assert.deepEqual(JSON.parse(quizSubmits().at(-1).body),{p_school_id:'tenant-a',p
 assert.match($('homework-details').innerHTML,/Score: 1 \/ 1/);assert.doesNotMatch($('homework-details').innerHTML,/Submit quiz/);
 await ctx.submitRecord(quizForm);assert.equal(quizSubmits().length,1);
 await ctx.homeworkDetails(quizId);assert.match($('homework-details').innerHTML,/Score: 1 \/ 1/);
+const timedPanel=$('homework-details');
+await ctx.homeworkDetails(timedId);
+assert.match(timedPanel.innerHTML,/Start quiz/);
+assert.doesNotMatch(timedPanel.innerHTML,/Timed question alpha/);
+assert.equal(timedStarted,false);
+await timedPanel.querySelector('[data-timed-start]').events.click();
+assert.match(timedPanel.innerHTML,/Timed question alpha/);
+const timedForm=timedPanel.querySelector('[data-timed-form]');
+const choice=(i,n)=>timedForm.events.change({target:{name:'quiz_answer_'+i,value:String(n)}});
+const micro=()=>new Promise(resolve=>setImmediate(resolve));
+choice(0,1);await micro();
+assert.match(timedForm.querySelector('[role=status]').textContent,/Only saved choices count/);
+timedSaveHold=true;
+timedPanel.querySelector('[data-timed-retry]').events.click();await micro();
+choice(1,0);choice(0,0);
+const resolveSave=timedSaveHold;timedSaveHold=null;resolveSave();await micro();
+assert.deepEqual(timedAnswers,[0,0]);
+timedRemaining=100;
+await ctx.homeworkDetails(timedId);
+assert.match(timedPanel.innerHTML,/name="quiz_answer_0" value="0" checked/);
+assert.match(timedPanel.innerHTML,/name="quiz_answer_1" value="0" checked/);
+timedExpired=true;
+await new Promise(resolve=>setTimeout(resolve,120));timedTick();await micro();
+assert.match(timedPanel.innerHTML,/Score: 1 \/ 2/);
 ctx.resetSession();role='parent';await signin();await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');assert.match($('homework-details').innerHTML,/Private feedback/);assert.doesNotMatch($('homework-details').innerHTML,/Give private feedback|Submit your response/);
 assert(!($('nav').innerHTML.includes('School membership')));
 ctx.resetSession();role='owner';await signin();await ctx.openPage('Learning');assert.match($('screen').innerHTML,/data-form="assignment"/);assert.doesNotMatch($('screen').innerHTML,/data-form="teacherAssignment"/);await learningTab('quizzes');assert.match($('screen').innerHTML,/Create quiz/);await ctx.openPage('School membership');assert.equal(membershipMount.schoolId,'tenant-a');assert.equal(membershipMount.platform,false);
