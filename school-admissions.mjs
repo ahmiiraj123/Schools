@@ -23,18 +23,20 @@ const date=v=>{const n=new Date(v);return Number.isFinite(+n)?n.toLocaleDateStri
 const contactFields=[['Applicant phone','tel','applicant_phone',40],['Applicant email','email','applicant_email',254],
  ['Parent or guardian name','text','guardian_name',120],['Parent or guardian phone','tel','guardian_phone',40],
  ['Parent or guardian email','email','guardian_email',254]];
-export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,active,errorText,requestInvite}){
+export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,active,errorText,requestInvite,branchId=null}){
  let offset=0,filter='',viewEpoch=0,listEpoch=0,disposed=false;
+ const selectedBranch=isId(branchId)?branchId:null;
+ const shownBranches=selectedBranch?branches.filter(b=>b.id===selectedBranch):branches;
  const size=25, can=()=>!disposed&&active()&&root.isConnected;
  root.replaceChildren();root.className='stack';
  const top=add(root,'section');top.className='card';
  const bar=add(top,'div');bar.className='row between';
  add(bar,'h2','Admissions');
  const newButton=button(bar,'New admission',()=>editor(null),'action');
- newButton.disabled=!branches.length;
+ newButton.disabled=!shownBranches.length;
  const filterField=labeled(bar,'Stage','select');option(filterField,'','All stages');
  for(const [key,label] of Object.entries(STAGES))option(filterField,key,label);
- const notice=info(top,branches.length?'':'Add a school branch before creating admissions.');
+ const notice=info(top,shownBranches.length?'':'This branch is unavailable, or no school branches are configured.');
  const results=add(top,'div');
  const panel=add(root,'section');panel.className='card';panel.hidden=true;
  filterField.addEventListener('change',()=>{filter=filterField.value;offset=0;void list()});
@@ -43,7 +45,7 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
   if(!can())return;
   const generation=++listEpoch;results.replaceChildren();info(results,'Loading applications…');
   try{
-   const rows=await rpc('schools_admissions_list',{p_limit:size+1,p_offset:offset,p_stage:filter||null});
+   const rows=await rpc('schools_admissions_list',{p_limit:size+1,p_offset:offset,p_stage:filter||null,p_branch_id:selectedBranch});
    if(!can()||generation!==listEpoch)return;
    if(!Array.isArray(rows))throw Error();
    results.replaceChildren();
@@ -51,7 +53,7 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    else{
     const grid=add(results,'div');grid.className='lookup-results';
     for(const r of rows.slice(0,size)){
-     if(!isId(r.id))continue;
+     if(!isId(r.id)||(selectedBranch&&r.branch_id!==selectedBranch))continue;
      const row=add(grid,'article');row.className='row between';
      const a=add(row,'div');add(a,'strong',r.applicant_name??'Unnamed applicant');
      const branch=branches.find(b=>b.id===r.branch_id);
@@ -72,7 +74,7 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
   const run=++viewEpoch;panel.replaceChildren();panel.hidden=false;info(panel,'Loading private application…');
   try{
    const row=await rpc('schools_admission_details',{p_admission_id:id});
-   if(can()&&run===viewEpoch&&row?.id===id)editor(row);else if(can()&&run===viewEpoch)throw Error();
+   if(can()&&run===viewEpoch&&row?.id===id&&(!selectedBranch||row.branch_id===selectedBranch))editor(row);else if(can()&&run===viewEpoch)throw Error();
   }catch(e){if(can()&&run===viewEpoch){panel.replaceChildren();info(panel,'Could not open this application. '+errorText(e));button(panel,'Close',close)}}
  }
  function editor(row,good=''){
@@ -93,8 +95,9 @@ export function mountAdmissions(root,{rpc,readClasses,branches,manager,owner,act
    const form=add(panel,'form');form.className='form-grid';
    const branch=labeled(form,'Branch','select');branch.required=true;
    option(branch,'','Choose a branch');
-   for(const b of branches)option(branch,b.id,b.name);
-   branch.value=row?.branch_id??(branches.length===1?branches[0].id:'');
+   for(const b of shownBranches)option(branch,b.id,b.name);
+   branch.value=selectedBranch??row?.branch_id??(shownBranches.length===1?shownBranches[0].id:'');
+   if(selectedBranch)branch.disabled=true;
    const name=textField(form,'Applicant name','text',row?.applicant_name,100,true);
    const chosen=labeled(form,'Stage','select');
    for(const k of row?[stage,...nextStages(stage,manager)]:['enquiry','applied'])option(chosen,k,displayStage(k));
