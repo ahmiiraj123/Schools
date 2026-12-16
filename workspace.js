@@ -6,9 +6,10 @@ const cfg=window.SCHOOLS_PILOT??{};
 let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const tabSession=typeof schoolsTabSession==='function'?schoolsTabSession(window,cfg.sessionOrigin,host):{save(){},restore(){return null},clear(){}};
-const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
+const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year,room_number',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
 const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},platformScope:null,features:null,featureLoad:null,documentArchived:false};
 let requestEpoch=0;let reportCleanup=null;
+let branchTools=null, branchRows=[], branchSequence=0; state.branch=null;
 const pickerState={sequence:0,timer:null,offset:0,more:false,rows:[]};
 let platformRequestCount=null, platformCountSequence=0, platformCountTimer=null, platformCountRunning=false;
 function releaseReports(){if(typeof reportCleanup==='function')reportCleanup();reportCleanup=null;}
@@ -20,7 +21,8 @@ function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
- tabSession.clear();stopPlatformRequests();closeSchoolPicker();
+ $('school-onboarding-invites')?.remove?.();
+ tabSession.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
  releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
@@ -49,11 +51,12 @@ function nameError(error){
  return 'The request could not be completed. Check your connection and try again.';
 }
 const rpc=(name,body)=>api('/rest/v1/rpc/'+name,{method:'POST',body});
-function records(table,columns,{school=state.school?.id,filters={},limit=50,offset=0,order}={}){
+function records(table,columns,{school=state.school?.id,filters={},limit=50,offset=0,order,allBranches=false}={}){
  const q=new URLSearchParams({select:columns,limit:String(limit),offset:String(offset)});
  if(school)q.set('school_id','eq.'+school);
  for(const [k,v] of Object.entries(filters))q.set(k,'eq.'+v);
  if(order)q.set('order',order);
+ if(!allBranches&&state.branch&&school===state.branch.schoolId)branchTools?.branchQuery(table,q,state.branch.id);
  return api('/rest/v1/'+table+'?'+q);
 }
 const controller=()=>state.epoch;
@@ -157,8 +160,28 @@ async function startSession(session,attempt){
  $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
  $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;
  renderSchoolPickerTrigger();
- if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. Ask your school administrator to attach an active membership to this account.');}
+ if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. If your school invited you, accept the invitation when it appears.');}
+ void showOnboardingInvites(attempt);
  }catch(error){if(attempt===requestEpoch){await revoke(state.token);resetSession(nameError(error));}}
+}
+async function showOnboardingInvites(attempt){
+ const account=state.account?.id, token=state.token;
+ const active=()=>attempt===requestEpoch&&state.account?.id===account&&state.token===token&&!!token;
+ try{
+  const items=await api('/rest/v1/rpc/schools_my_onboarding_invites',{method:'POST',body:{},token});
+  if(!active()||!Array.isArray(items)||!items.length)return;
+  const ui=await import('./school-staff-invites.mjs?v=1');if(!active())return;
+  $('school-onboarding-invites')?.remove?.();
+  const card=document.createElement('section');card.id='school-onboarding-invites';screen.before(card);
+  ui.mountPendingStaffInvites(card,{items,active,accept:p_invite_id=>api('/rest/v1/rpc/schools_accept_onboarding_invite',{method:'POST',body:{p_invite_id},token}),refresh:async preferred=>{
+   const [gate,members]=await Promise.all([api('/rest/v1/rpc/schools_membership_gate',{method:'POST',body:{},token}),records('school_memberships','school_id,role,active',{school:null,filters:{active:'true',user_id:account},limit:300})]);
+   if(!active())return;
+   if(!Array.isArray(gate)||!Array.isArray(members)||!gate.some(row=>row.school_id===preferred))throw Error('Schedule refresh not ready');
+   state.members=members;state.schools=gate.map(row=>({id:row.school_id,name:row.school_name,gate:row}));
+   $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
+   $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;renderSchoolPickerTrigger();switchTenant(preferred);
+  }});
+ }catch{ /* Invitation lookup must not block ordinary sign-in. */ }
 }
 const schoolPickerSize=25;
 function inPlatform(){return state.platform&&state.school?.id==='_platform'}
@@ -261,13 +284,54 @@ function renderNav(){
  paintPlatformCount();
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
 }
+function branchManager(){return !!state.token&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true&&role('owner','administrator');}
+function renderBranchTrigger(){
+ const trigger=$('choose-branch');if(!trigger)return;
+ trigger.hidden=!branchManager(); trigger.textContent=state.branch?.name??'Choose branch';
+ trigger.setAttribute('aria-label',state.branch?'Choose branch. Selected: '+state.branch.name:'Choose branch');
+}
+function clearBranchScope(){
+ state.branch=null;branchRows=[];branchSequence++;const d=$('branch-picker');if(d?.open)d.close();renderBranchTrigger();
+}
+function showBranchChoices(){
+ const list=$('branch-picker-list'),msg=$('branch-picker-status');if(!list||!msg)return;
+ const search=$('search-branches').value.trim().toLocaleLowerCase();
+ const choices=branchRows.filter(b=>b.name.toLocaleLowerCase().includes(search));
+ msg.textContent=choices.length?(choices.length===1?'One matching branch.':choices.length+' matching branches.'):'No matching branches.';
+ list.innerHTML='<button class="quiet" type="button" data-branch-id="">All branches</button>'+choices.map(b=>'<button class="quiet" type="button" data-branch-id="'+escapeText(b.id)+'">'+escapeText(b.name)+(b.id===state.branch?.id?' · Selected':'')+'</button>').join('');
+}
+async function openBranchPicker(){
+ if(!branchManager())return;
+ const d=$('branch-picker'), school=state.school.id, token=state.token, seq=++branchSequence;
+ if(!d)return;branchRows=[];$('search-branches').value='';$('branch-picker-list').replaceChildren();$('branch-picker-status').textContent='Loading branches…';
+ if(!d.open)d.showModal();$('search-branches').focus();
+ try{
+  const rows=await records('school_branches','id,name',{school,order:'name.asc,id.asc',limit:1000,allBranches:true});
+  if(seq!==branchSequence||state.school?.id!==school||state.token!==token||!d.open)return;
+  branchRows=Array.isArray(rows)?rows.filter(x=>uuid(x.id)&&typeof x.name==='string'):[];showBranchChoices();
+ }catch(error){if(seq===branchSequence&&d.open)$('branch-picker-status').textContent=nameError(error);}
+}
+async function selectBranchScope(id){
+ if(!branchManager())return;
+ const school=state.school.id, token=state.token, choice=branchRows.find(x=>x.id===id);
+ if(id&&!choice)return;
+ const seq=++branchSequence;
+ try{
+  branchTools??=await import('./school-branch-scope.mjs?v=1');
+  if(seq!==branchSequence||state.school?.id!==school||state.token!==token||!branchManager())return;
+  state.branch=choice?{...choice,schoolId:school}:null;
+  const d=$('branch-picker');if(d?.open)d.close();
+  releaseReports();state.cache={};state.page={};state.directoryQueries={};state.studentDetail=null;
+  renderBranchTrigger();void openPage(state.screen==='Student details'?'Students':state.screen);
+ }catch(error){if(seq===branchSequence)$('branch-picker-status').textContent='Unable to load the branch view. Try again.';}
+}
 function switchTenant(id){
  releaseReports();
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
- if(!target)return;state.school=target;$('tenant').value=id;
+ if(!target)return;if(state.school?.id!==id)clearBranchScope();state.school=target;$('tenant').value=id;
  state.screen=id==='_platform'?'Platform schools':target.gate?.access_allowed===true?'Overview':'Membership access';
  state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.studentDetail=null;state.documentArchived=false;
- closeSchoolPicker();renderSchoolPickerTrigger();
+ closeSchoolPicker();renderSchoolPickerTrigger();renderBranchTrigger();
  state.features=null;const featureLoad=state.featureLoad=Symbol();
  drawer(false);renderNav();void openPage(state.screen);
  if(id!=='_platform'&&target.gate?.access_allowed===true)void rpc('schools_feature_flags',{p_school_id:id}).then(value=>{if(state.featureLoad!==featureLoad||state.school?.id!==id||!state.token)return;state.features=value;renderNav();}).catch(()=>{});
@@ -288,6 +352,35 @@ async function openPage(name,notice=''){
  releaseReports();state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(state.branch&&name==='Overview'){
+  const branch=state.branch;
+  const stats=await rpc('schools_branch_overview',{p_school_id:branch.schoolId,p_branch_id:branch.id});
+  if(!still(run)||state.branch?.id!==branch.id)return;
+  screen.innerHTML=title(name,'Showing only '+branch.name+'.')+'<div class="stack">'+branchTools.renderBranchOverview(stats)+refreshButtons()+'</div>';
+  return;
+ }
+ if(state.branch&&branchTools&&!branchTools.scopedPages.has(name)){
+  screen.innerHTML=title(name,'Selected branch: '+state.branch.name)+
+   '<section class="card"><h2>School-wide view</h2><p>This page does not have a branch-specific view. To avoid mixing records, no school-wide data is shown while a branch is selected.</p><button type="button" class="quiet" id="branch-scope-settings">Choose a different view</button></section>';
+  $('branch-scope-settings')?.addEventListener('click',openBranchPicker);
+  return;
+ }
+ if(name==='Attendance'){
+  const schoolId=state.school.id,token=state.token,branch=state.branch?.id??null;
+  const active=()=>still(run)&&state.school?.id===schoolId&&state.screen===name&&(state.branch?.id??null)===branch;
+  const request=(path,options={})=>{if(!active())throw new ApiError(403);return api(path,{...options,token});};
+  const backend=(key,body)=>request('/rest/v1/rpc/'+key,{method:'POST',body});
+  const read=(table,columns,{limit=50,offset=0,order,filters={}}={})=>{
+   const params=new URLSearchParams({select:columns,school_id:'eq.'+schoolId,limit:String(limit),offset:String(offset),...filters});
+   if(order)params.set('order',order);
+   if(branch)branchTools.branchQuery(table,params,branch);
+   return request('/rest/v1/'+table+'?'+params);
+  };
+  const mod=await import('./school-attendance.mjs?v=lesson-register-1');if(!active())return;
+  screen.innerHTML=title(name,'School attendance registers.')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
+  const pane=document.createElement('section');pane.className='card';screen.append(pane);
+  await mod.mountSchoolsAttendance(pane,{school:schoolId,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),rpc:backend,records:read,live:active,branchId:branch});return;
+ }
  if(name==='Membership access'){
   const schoolId=state.school.id;
   const rows=await rpc('schools_membership_gate',{});if(!still(run))return;
@@ -313,6 +406,32 @@ async function openPage(name,notice=''){
   screen.innerHTML=title(name,descriptions[name]);const root=document.createElement('section');root.className='card platform-admin-card';screen.append(root);
   await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:routeCurrent,errorText:nameError,
     rpc:(route,body)=>{if(!routeCurrent())throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body,token});},inviteBlockedLabel:typeof cfg.sessionOrigin==='string'&&cfg.sessionOrigin===window.location?.origin?'New owner invitations need a verified school email sender. Until it is configured, link an existing confirmed Owner below.':'Use the dedicated Schools site to set up an invitation.',provisionOwner:cfg.firstOwnerInvitesReady===true&&cfg.sessionOrigin===window.location?.origin?body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token,timeoutMs:45000}):null});return;
+ }
+ if(name==='Admissions'){
+  const school=state.school?.id,branch=state.branch?.id??null,token=state.token;
+  const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name;
+  const [mod,branches]=await Promise.all([
+   import('./school-admissions.mjs'),
+   records('school_branches',core.school_branches,{school,limit:250,order:'name.asc'})
+  ]);
+  if(!current())return;
+  screen.innerHTML=title(name,'Collect private applications, review decisions and enrol into the selected branch.');
+  const pane=document.createElement('div');screen.append(pane);
+  const scopedRpc=(route,body)=>{
+   if(!current())throw new ApiError(403);
+   return api('/rest/v1/rpc/'+route,{method:'POST',body:{...body,p_school_id:school},token});
+  };
+  reportCleanup=mod.mountAdmissions(pane,{
+   rpc:scopedRpc,branches,branchId:branch,manager:role(...managers),owner:role('owner'),active:current,errorText:nameError,
+   readClasses:selected=>{if(!current()||(branch&&branch!==selected))throw new ApiError(403);
+    return records('school_classes',core.school_classes,{school,limit:250,order:'name.asc,academic_year.desc',filters:{branch_id:selected}});
+   },
+   requestInvite:cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin&&role('owner')
+    ?body=>{if(!current())throw new ApiError(403);
+      return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{...body,school_id:school},token,timeoutMs:45000});}
+    :null
+  });
+  return;
  }
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
@@ -425,7 +544,7 @@ async function openPage(name,notice=''){
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
  const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=school-picker-1')).schoolFeatureChecklist({}):'';
  if(!still(run))return;
- const [branches,classes,students,subjects,list,extra]=await Promise.all([
+ const [branches,classes,students,subjects,list,extra,teachers,classYear]=await Promise.all([
  base?q('school_branches',200):[],base?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],
  needsSubject?records('school_subjects','id,name',{limit:200,order:'name.asc'}):[],
  name==='Platform schools'?api('/rest/v1/rpc/schools_platform_schools?p_limit=51&p_offset='+offset):
@@ -434,12 +553,30 @@ async function openPage(name,notice=''){
  name==='Admissions'?q('school_admissions',51,offset):
  name==='Attendance'?records('school_students',core.school_students,{limit:51,offset,order:'student_number.asc,id.asc'}):
  external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order}):[],
- name==='Attendance'?q('school_attendance',2000,0,{day:state.date}):name==='Communications'?records('school_announcement_receipts','announcement_id',{limit:500}):[]
+ name==='Attendance'?q('school_attendance',2000,0,{day:state.date}):name==='Communications'?records('school_announcement_receipts','announcement_id',{limit:500}):[],
+ name==='Timetable'&&can.Timetable()?rpc('schools_timetable_teachers',{p_school_id:state.school.id}).catch(()=>null):[],
+ name==='Classes'&&can.Classes()?rpc('schools_current_class_year',{p_school_id:state.school.id}).catch(()=>null):null
  ]);
  if(!still(run))return;
- state.cache={branches,classes,students,subjects,list,extra,schoolSetup};
+ state.cache={branches,classes,students,subjects,list,extra,schoolSetup,teachers,classYear};
  screen.innerHTML=title(name,intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(name==='Overview'?'':showPagePager(list.length,offset))+refreshButtons()+'</div>';
+ if(name==='Timetable')setupLessonRoom();
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
+ if(name==='Staff access'&&role('owner')){
+  const token=state.token, id=state.school?.id, panel=$('staff-invite');
+  const active=()=>still(run)&&state.token===token&&state.school?.id===id&&state.screen===name&&role('owner')&&panel?.isConnected;
+  const ui=await import('./school-staff-invites.mjs?v=1');if(!active())return;
+  const ready=cfg.onboardingInvitesReady===true&&window.location?.origin==='https://schools-workspace-live.pages.dev'&&cfg.sessionOrigin===window.location.origin;
+  ui.mountStaffInvite(panel,{ready,active,send:body=>{
+   if(!active()||!ready)throw new ApiError(403);
+   return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{kind:'staff',school_id:id,...body},token,timeoutMs:45000});
+  }});
+  void rpc('schools_staff_onboarding_roster',{p_school_id:id}).then(roster=>{
+   if(!active()||!Array.isArray(roster))return;
+   const names=new Map(roster.map(row=>[row.user_id,row.display_name]));
+   for(const el of screen.querySelectorAll('[data-staff-label]')){const label=names.get(el.dataset.staffLabel);if(label)el.textContent=label;}
+  }).catch(()=>{});
+ }
  }catch(error){if(still(run)){if(error.status===401){resetSession('Session could not be verified. Please sign in again.');return}renderError(nameError(error));}}
 }
 const intros={
@@ -457,7 +594,7 @@ const intros={
  'Transport':'Manage or view assigned routes, stops and allocations. No live location tracking is used.',
  'Communications':'In-app announcements, restricted by school and audience. They do not send emails or texts.',
  'Staff & leave':'Staff directory and leave requests. Payroll is not enabled here.',
- 'Staff access':'Manage access for existing accounts. This does not create login credentials or send invitations.',
+ 'Staff access':'Invite staff by email and manage their access to this school.',
  'School settings':'Set each branch’s public display label and contact email.',
  'Academic settings':'Manage school identity, branch names, academic years and terms.',
  'Nurse follow-ups':'Scheduling only. Do not enter medical or safeguarding notes.',
@@ -475,7 +612,16 @@ const intros={
 };
 const lookup=(list,id,fallback='—')=>list.find(x=>x.id===id)?.name??fallback;
 const collection=(rows,key='name')=>'<option value="">Select…</option>'+rows.map(r=>option(r.id,r[key])).join('');
-function draw(name,{list,branches,classes,students,subjects,extra}){
+function teacherLabel(row,index=0){
+ return [row.display_name,row.email].filter(Boolean).join(' · ')||'Teacher '+(index+1);
+}
+function classForm(branches,row=null,year=null){
+ const input=(label,name,value,max)=>field(label,'text',name,'required maxlength="'+max+'" value="'+escapeText(value??'')+'"');
+ const branch='<label>Branch<select required name="branch">'+option('','Select a branch')+branches.map(b=>'<option value="'+escapeText(b.id)+'"'+(b.id===row?.branch_id?' selected':'')+'>'+escapeText(b.name)+'</option>').join('')+'</select></label>';
+ return form('class',row?'Edit class':'Add class',(row?hiddenField('id',row.id):'')+branch+input('Class name','name',row?.name,100)+input('Room number','room',row?.room_number,80)+
+ '<p class="span muted">'+(row?'Academic year stays '+escapeText(row.academic_year)+'.':(year?'Academic year: '+escapeText(year)+'. ':'The current academic year is set automatically. ')+'An academic year, such as 2026–27, is a school year spanning two calendar years.')+'</p>',row?'Save class':'Add class');
+}
+function draw(name,{list,branches,classes,students,subjects,extra,teachers,classYear}){
  const rows=list.slice(0,50), editable=can[name]?.()??false, text=escapeText;
  const branchesPicker=()=>select('Branch','branch',collection(branches));
  const classPicker=()=>select('Class','class',collection(classes));
@@ -486,8 +632,8 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  '<details class="platform-setup"><summary>Create a school</summary>'+form('createSchool','School details',field('School name','text','name','required maxlength="100"')+field('School slug','text','slug','required maxlength="63" pattern="[a-z0-9][a-z0-9-]+"')+field('First branch','text','branch','required maxlength="100"')+state.cache.schoolSetup,'Create school and continue')+'</details>'+
  '<section class="card platform-directory"><div class="platform-subhead"><h2>School directory</h2><button type="button" class="quiet" data-target="Membership plans">Manage plan catalogue</button></div>'+
  (rows.length?table(['School','Status','Management','Change status'],rows.slice(0,50).map(r=>['<div class="platform-school-cell"><strong>'+text(r.name)+'</strong><small>'+text(r.slug)+'</small></div>',status(r.status),'<div class="platform-actions"><button type="button" class="quiet" data-manage-school="'+text(r.id)+'">School access</button><button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button></div>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',['pending','active','suspended'].map(v=>'<option value="'+v+'"'+(v===r.status?' selected':'')+'>'+short(v)+'</option>').join(''))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'))+'</section>';
- case 'Classes':return (editable&&branches.length?form('class','Add class',branchesPicker()+field('Class name','text','name','required maxlength="100"')+field('Academic year','text','year','required maxlength="35"'),'Add class'):'')+
- (rows.length?table(['Class','Branch','Academic year',...(editable?['Teacher links']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="record-links" class="card" hidden></section>';
+ case 'Classes':return (editable&&branches.length?classForm(branches,null,classYear):'')+
+ (rows.length?table(['Class','Branch','Room','Academic year',...(editable?['Actions']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.room_number??'—'),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-edit-class="'+text(r.id)+'">Edit class</button> <button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="class-edit" class="card" hidden></section><section id="record-links" class="card" hidden></section>';
  case 'Admissions':return (editable&&branches.length?form('admission','New application',branchesPicker()+field('Applicant name','text','name','required maxlength="100"')+select('Stage','stage',option('enquiry','Enquiry')+option('applied','Applied')),'Create application'):'')+
  (rows.length?table(['Applicant','Branch','Stage','Actions'],rows.map(r=>{
  const next={enquiry:['applied','rejected'],applied:['interview','approved','rejected'],interview:['approved','rejected'],approved:['rejected']}[r.stage]??[];
@@ -501,9 +647,12 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  (rows.length?table(['Student number','Student','Class',...(manageStudentProfiles()?['Details']:[]),...(editable?['Account links']:[])],rows.map(r=>[text(r.student_number),text(r.display_name),text(lookup(classes,r.class_id)),...(manageStudentProfiles()?['<button type="button" class="quiet" data-student-details="'+text(r.id)+'">Student details</button>']:[]),...(editable?['<button type="button" class="quiet" data-link-kind="guardian" data-link-id="'+text(r.id)+'">Guardian / student links</button>']:[])])):empty('No accessible students yet.'))+'<section id="record-links" class="card" hidden></section>';
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
  (rows.length?table(['Student','Class','Recorded status',...(editable?['Update']:[])],rows.map(r=>[text(r.display_name),text(lookup(classes,r.class_id)),current.has(r.id)?status(current.get(r.id)):'Not recorded',...(editable?['<form class="row" data-form="attendance"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('Status','status',['present','late','absent','excused'].map(v=>option(v,short(v)).replace(' value="'+v+'"', ' value="'+v+'"'+(current.get(r.id)===v?' selected':''))).join(''))+'<button type="submit" class="quiet">Save</button><div role="status"></div></form>']:[])])):empty('No accessible students for the attendance register.'));}
- case 'Timetable':return (editable&&classes.length&&subjects.length?form('lesson','Schedule lesson',classPicker()+subjectPicker()+field('Teacher account UUID','text','teacher','required maxlength="36"')+field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"'),'Schedule lesson'):'')+
+ case 'Timetable':{const activeTeachers=(teachers??[]).filter(r=>r.membership_active===true&&uuid(r.user_id));return (editable&&classes.length&&subjects.length?(activeTeachers.length?
+ form('lesson','Schedule lesson',classPicker()+subjectPicker()+select('Teacher','teacher',option('','Choose an active teacher')+activeTeachers.map((r,i)=>option(r.user_id,teacherLabel(r,i))).join(''))+
+ field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"'),'Schedule lesson'):
+ empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):'')+
  (editable?form('subject','Add subject',field('Subject name','text','name','required maxlength="100"'),'Add subject'):'')+
- (rows.length?table(['Class','Subject','Begins','Ends','Room'],rows.map(r=>[text(lookup(classes,r.class_id)),text(lookup(subjects,r.subject_id)),text(displayDate(r.begins_at)),text(displayDate(r.ends_at)),text(r.room)])):empty('No accessible timetable lessons.'));
+ (rows.length?table(['Class','Subject','Begins','Ends','Room'],rows.map(r=>[text(lookup(classes,r.class_id)),text(lookup(subjects,r.subject_id)),text(displayDate(r.begins_at)),text(displayDate(r.ends_at)),text(r.room)])):empty('No accessible timetable lessons.'));}
  case 'Learning':return (editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'')+
  (rows.length?table(['Assignment','Class','Due','Status','Responses'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft'),'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>'+(editable&&!r.published?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'')])):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
@@ -516,8 +665,13 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  case 'Communications':{const readIds=new Set(extra.map(x=>x.announcement_id));const a=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','student','parent','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
  return (editable?form('announcement','Create an in-app announcement',field('Title','text','title','required maxlength="120"')+field('Message','text','body','required maxlength="1000"')+select('Audience','audience',option('_all','All school members')+a.map(x=>option(x,short(x))).join('')),'Post announcement'):'')+
  (rows.length?rows.map(r=>'<article class="card"><div class="row between"><h2>'+text(r.title)+'</h2>'+status(r.audience||'all')+'</div><p>'+text(r.body)+'</p>'+(readIds.has(r.id)?'<span class="badge green">Read</span>':'<form data-form="readAnnouncement"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Mark read</button><div role="status"></div></form>')+'</article>').join(''):empty('No announcements for this account.'));}
- case 'Staff access':{const a=['principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','student','parent','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
- return form('membership','Assign or update access',field('Existing account UUID','text','user','required maxlength="36"')+select('Role','role',a.map(x=>option(x,short(x))).join(''))+select('Access','active',option('true','Active')+option('false','Inactive')),'Save membership')+(rows.length?table(['Account','Role','Access'],rows.map(r=>[text(r.user_id),status(r.role),status(r.active?'active':'inactive')])):empty('No accessible school memberships.'));}
+ case 'Staff access':return '<section class="card" id="staff-invite"><p role="status">Loading invitations…</p></section>'+
+ '<section class="card"><h2>Staff timings</h2><p>Accepted staff can use Staff time after their staff directory record is set up.</p><div class="row">'+button('Set up staff records','Staff & leave')+button('Open staff timings','Staff time')+'</div></section>'+
+ '<section class="card"><h2>Current memberships</h2>'+(rows.length?table(['Account','Role','Access','Action'],rows.map(r=>{
+  const editable=!['owner','student','parent'].includes(r.role)&&uuid(r.user_id);
+  return ['<span data-staff-label="'+text(r.user_id)+'">'+(r.user_id===state.account?.id?'Your account':'School account')+'</span>',status(r.role),status(r.active?'active':'inactive'),
+   editable?'<form data-form="membership"><input type="hidden" name="user" value="'+text(r.user_id)+'"><input type="hidden" name="role" value="'+text(r.role)+'"><input type="hidden" name="active" value="'+(!r.active)+'"><button type="submit" class="quiet">'+(r.active?'Deactivate':'Reactivate')+'</button><div role="status"></div></form>':'—'];
+ })):empty('No accessible school memberships.'))+'</section>';
  case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Bank payment details</h2><p>Loading payment settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
 }
@@ -552,7 +706,11 @@ async function submitRecord(formEl){
  if(still(ver)){setPlatformSchool({id,name:a.name.trim(),status:'pending'},false);await openPage('School access','School created. Set up its first owner next.');}return;
  }
  case 'schoolStatus':await rpc('schools_set_status',{p_school_id:a.id,p_status:a.status});if(still(ver)&&state.platformScope?.id===a.id)state.platformScope={...state.platformScope,status:a.status};break;
- case 'class':await rpc('schools_save_class',{...schoolKey,p_branch_id:a.branch,p_name:a.name.trim(),p_academic_year:a.year.trim()});break;
+ case 'class':{
+ if(state.screen!=='Classes'||!state.cache.branches?.some(row=>row.id===a.branch)||(a.id&&!state.cache.list?.some(row=>row.id===a.id)))throw new ApiError(400);
+ const name=String(a.name??'').trim(),room=String(a.room??'').trim();
+ if(!name||!room)throw new ApiError(400);
+ await rpc('schools_save_class_room',{...schoolKey,p_branch_id:a.branch,p_name:name,p_room_number:room,...(a.id?{p_class_id:a.id}:{})});break;}
  case 'admission':await rpc('schools_save_admission',{...schoolKey,p_branch_id:a.branch,p_applicant_name:a.name.trim(),p_stage:a.stage});break;
  case 'admissionStage':{const prev=state.cache.list.find(r=>r.id===a.id);if(!prev)throw new ApiError(409);
  await rpc('schools_save_admission',{...schoolKey,p_branch_id:prev.branch_id,p_applicant_name:prev.applicant_name,p_stage:a.stage,p_admission_id:a.id});break;}
@@ -577,9 +735,9 @@ async function submitRecord(formEl){
  case 'attendance':await rpc('schools_set_attendance',{...schoolKey,p_student_id:a.id,p_day:state.date,p_status:a.status});break;
  case 'membership':if(!uuid(a.user))throw new ApiError(400);
  await rpc('schools_upsert_membership',{...schoolKey,p_user_id:a.user,p_role:a.role,p_active:a.active==='true'});break;
- case 'teacherLink':case 'guardianLink':case 'studentLink':{if(!uuid(a.user)||!uuid(a.target))throw new ApiError(400);if(key==='guardianLink'&&a.active==='true'&&a.verified!=='yes')throw new ApiError(400);const fn={teacherLink:'schools_set_teacher_assignment',guardianLink:'schools_set_guardian_link',studentLink:'schools_set_student_account'}[key];await rpc(fn,{...schoolKey,[key==='teacherLink'?'p_class_id':'p_student_id']:a.target,p_user_id:a.user,p_active:a.active==='true'});linkTarget=[key==='teacherLink'?'teacher':'guardian',a.target];break;}
+ case 'teacherLink':case 'guardianLink':case 'studentLink':{if(!uuid(a.user)||!uuid(a.target))throw new ApiError(400);if(key==='teacherLink'&&(state.screen!=='Classes'||state.cache.teacherLink?.id!==a.target||!state.cache.teacherLink?.teachers.some(row=>row.user_id===a.user&&(a.active==='true'?row.membership_active:row.assigned))))throw new ApiError(400);if(key==='guardianLink'&&a.active==='true'&&a.verified!=='yes')throw new ApiError(400);const fn={teacherLink:'schools_set_teacher_assignment',guardianLink:'schools_set_guardian_link',studentLink:'schools_set_student_account'}[key];await rpc(fn,{...schoolKey,[key==='teacherLink'?'p_class_id':'p_student_id']:a.target,p_user_id:a.user,p_active:a.active==='true'});linkTarget=[key==='teacherLink'?'teacher':'guardian',a.target];break;}
  case 'subject':await payload('school_subjects',{...scope,name:a.name.trim()});break;
- case 'lesson':if(!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
+ case 'lesson':if(state.screen!=='Timetable'||!state.cache.teachers?.some(row=>row.user_id===a.teacher&&row.membership_active===true)||!state.cache.classes.some(row=>row.id===a.class)||!state.cache.subjects.some(row=>row.id===a.subject)||!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
  await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:datetime(a.start),ends_at:datetime(a.end),room:a.room.trim().toLowerCase()});break;
  case 'assignment':if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
  case 'documentRegister':await rpc('schools_register_document',{...schoolKey,p_title:a.title.trim(),p_kind:a.kind,p_extension:a.extension});break;
@@ -742,6 +900,13 @@ $('school-picker-rows').addEventListener('click',e=>{
 });
 window.addEventListener?.('focus',()=>void refreshPlatformRequests());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshPlatformRequests();});
+$('choose-branch')?.addEventListener('click',openBranchPicker);
+$('close-branch-picker')?.addEventListener('click',()=>$('branch-picker')?.close());
+$('branch-picker')?.addEventListener('close',()=>{branchSequence++;});
+$('search-branches')?.addEventListener('input',showBranchChoices);
+$('branch-picker-list')?.addEventListener('click',event=>{
+ const b=event.target.closest('button[data-branch-id]');if(b)void selectBranchScope(b.dataset.branchId);
+});
 $('login').addEventListener('submit',submitLogin);
 $('mfa-form').addEventListener('submit',submitMfa);
 $('mfa-cancel').addEventListener('click',()=>$('mfa').close());
@@ -768,6 +933,11 @@ document.addEventListener('click',e=>{
  }
  if(b.hasAttribute('data-refresh')){void openPage(state.screen);return}
  if(b.dataset.page){state.page[state.screen]=Math.max(0,(state.page[state.screen]??0)+Number(b.dataset.page));void openPage(state.screen);return}
+ if(b.dataset.editClass&&state.screen==='Classes'&&can.Classes()){
+  const row=state.cache.list.find(r=>r.id===b.dataset.editClass),pane=$('class-edit');
+  if(row&&pane){pane.hidden=false;pane.innerHTML=classForm(state.cache.branches,row);pane.scrollIntoView({block:'nearest'});}
+  return;
+ }
  if(b.dataset.linkKind&&b.dataset.linkId)void recordLinks(b.dataset.linkKind,b.dataset.linkId);
  if(b.dataset.results)void details('results',b.dataset.results);
  if(b.dataset.receipts)void details('receipts',b.dataset.receipts);
@@ -803,19 +973,38 @@ function openWorkspace(){
 }
 openWorkspace();
 
+function setupLessonRoom(){
+ const f=screen.querySelector('form[data-form=lesson]');if(!f)return;
+ const classSelect=f.querySelector('[name=class]'),room=f.querySelector('[name=room]');
+ let automatic='';
+ classSelect.addEventListener('change',()=>{
+  if(room.value&&room.value!==automatic)return;
+  automatic=state.cache.classes?.find(row=>row.id===classSelect.value)?.room_number??'';
+  room.value=automatic;
+ });
+}
 async function recordLinks(kind,id){
  const ver=controller(),panel=$('record-links');
  if(!panel||!['teacher','guardian'].includes(kind)||!(kind==='teacher'?can.Classes():can.Students()))return;
  const row=state.cache.list.find(r=>r.id===id);if(!row)return;
  const latest=Symbol();panel._links=latest;panel.hidden=false;panel.textContent='Loading account links…';
  const teacher=kind==='teacher', hidden='<input type="hidden" name="target" value="'+escapeText(id)+'">';
- try{const links=await rpc(teacher?'schools_class_teacher_links':'schools_student_guardian_links',{p_school_id:state.school.id,[teacher?'p_class_id':'p_student_id']:id});
+ if(teacher)state.cache.teacherLink=null;
+ try{
+ const links=teacher?await rpc('schools_timetable_teachers',{p_school_id:state.school.id,p_class_id:id}):
+   await rpc('schools_student_guardian_links',{p_school_id:state.school.id,p_student_id:id});
  if(!still(ver)||panel._links!==latest)return;
  let content='<h2>'+escapeText(teacher?'Teacher links: '+row.name:'Account links: '+row.display_name)+'</h2>';
- if(links?.length){content+=table([teacher?'Teacher account':'Guardian account','Membership',...(!teacher?['Verified']:[])],links.map(x=>[escapeText(x.user_id),status(x.membership_active?'active':'inactive'),...(!teacher?[escapeText(displayDate(x.verified_at))]:[])]));}
+ const linked=teacher?links.filter(item=>item.assigned):links;
+ if(linked?.length){content+=table([teacher?'Teacher':'Guardian account','Membership',...(!teacher?['Verified']:[])],linked.map((x,i)=>[escapeText(teacher?teacherLabel(x,i):x.user_id),status(x.membership_active?'active':'inactive'),...(!teacher?[escapeText(displayDate(x.verified_at))]:[])]));}
  else content+=empty('No linked accounts yet.');
  content+='<p class="muted">Each account must already have the correct role in this school.</p>';
- content+=form(teacher?'teacherLink':'guardianLink',teacher?'Assign or detach teacher':'Link or detach a verified guardian',hidden+field('Existing school account UUID','text','user','required maxlength="36"')+select('Link status','active',option('true','Link')+option('false','Detach'))+(!teacher?'<label><input style="width:auto;min-height:auto" type="checkbox" name="verified" value="yes"> I verified the guardian’s relationship and access rights before linking.</label>':''),'Save link');
+ const action=select('Link status','active',option('true','Link')+option('false','Detach'));
+ if(teacher){
+  const choices=links.filter(item=>uuid(item.user_id)&&(item.membership_active||item.assigned));
+  state.cache.teacherLink={id,teachers:choices};
+  content+=choices.length?form('teacherLink','Assign or detach teacher',hidden+select('Teacher','user',option('','Choose a teacher')+choices.map((item,i)=>option(item.user_id,teacherLabel(item,i)+(item.membership_active?'':' (inactive)'))).join(''))+action,'Save link'):empty('No eligible teachers were found.');
+ }else content+=form('guardianLink','Link or detach a verified guardian',hidden+field('Existing school account UUID','text','user','required maxlength="36"')+action+'<label><input style="width:auto;min-height:auto" type="checkbox" name="verified" value="yes"> I verified the guardian’s relationship and access rights before linking.</label>','Save link');
  if(!teacher){content+='<p class="muted">Student login link: '+escapeText(row.user_id||'Not linked')+'</p>'+form('studentLink','Link or detach the student login',hidden+field('Existing student account UUID','text','user','required maxlength="36" value="'+escapeText(row.user_id??'')+'"')+select('Link status','active',option('true','Link')+option('false','Detach')),'Save student login link')}
  panel.innerHTML=content;panel.scrollIntoView({block:'nearest'});
  }catch(error){if(still(ver)&&panel._links===latest)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(error))+'</div>'}
@@ -1129,7 +1318,7 @@ function drawTimetableDraft(classes,subjects){
  if(!classes.length||!subjects.length)return empty('Create at least one class and one subject in the timetable workspace before generating a draft.')+button('Open timetable','Timetable');
  const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,i)=>'<label><input style="width:auto;min-height:auto" type="checkbox" name="weekday_'+(i+1)+'" value="yes"'+(i<5?' checked':'')+'> '+d+'</label>').join('');
  const inputs=select('Class','class',collection(classes))+select('Subject','subject',collection(subjects))+
- select('Assigned teacher account','teacher',option('','Select a class first'))+
+ select('Assigned teacher','teacher',option('','Select a class first'))+
  '<p class="span muted" data-draft-teachers role="status"></p><button type="button" class="quiet" data-draft-retry hidden>Retry teacher lookup</button>'+
  field('Room','text','room','required maxlength="80"')+
  field('First date (UTC)','date','from')+field('Last date (UTC)','date','to')+
@@ -1152,11 +1341,11 @@ function setupDraftClass(){
   if(!classId||!state.cache.classes.some(row=>row.id===classId))return;
   teacher.innerHTML=option('','Loading teacher assignments…');feedback.textContent='Loading teacher assignments…';
   try{
-   const rows=await rpc('schools_class_teacher_links',{p_school_id:state.school.id,p_class_id:classId});
+   const rows=await rpc('schools_timetable_teachers',{p_school_id:state.school.id,p_class_id:classId});
    if(!still(ver)||seq!==counter||!controls.isConnected)return;
-   const allowed=rows.filter(r=>r.membership_active&&uuid(r.user_id));
+   const allowed=rows.filter(r=>r.assigned&&r.membership_active&&uuid(r.user_id));
    if(!allowed.length){teacher.innerHTML=option('','No assigned active teachers');feedback.textContent='Link an active teacher in Classes before generating a draft.';return;}
-   teacher.innerHTML=option('','Choose an assigned teacher')+allowed.map((r,i)=>option(r.user_id,(r.display_name||'Assigned teacher '+(i+1))+' · '+r.user_id)).join('');
+   teacher.innerHTML=option('','Choose an assigned teacher')+allowed.map((r,i)=>option(r.user_id,teacherLabel(r,i))).join('');
    state.cache.teachers=new Set(allowed.map(r=>r.user_id));state.cache.activeClass=classId;
    teacher.disabled=false;btn.disabled=false;feedback.textContent='Choose an active teacher assigned to this class.';
   }catch(error){

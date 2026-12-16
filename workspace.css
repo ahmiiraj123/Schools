@@ -29,3 +29,10 @@
 .student-profile-identifiers input{min-height:44px;width:100%;min-width:0;margin:0}
 .student-profile-row{display:grid;gap:.5rem;margin-block:.65rem;overflow-wrap:anywhere}
 .student-profile .quiet{min-height:44px}
+
+.branch-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(113px,1fr));gap:.75rem;margin-top:1rem}
+.branch-metrics article{display:grid;gap:.3rem;padding:1rem;background:#edf4f0;border-radius:.8rem}.branch-metrics strong{font-size:1.55rem}.branch-metrics span,.branch-bar-row small{color:#42564e}
+.branch-bars{display:grid;gap:.75rem;margin-top:1rem}.branch-bar-row{display:grid;grid-template-columns:2.6rem minmax(55px,1fr) minmax(115px,14rem);align-items:center;gap:.7rem}
+.branch-bar{background:#edf2ef;min-height:1rem;border-radius:1rem;display:flex;overflow:hidden}.branch-bar.blank{border:1px dashed #b0beb7}.branch-bar-part.part-0{background:#286149}.branch-bar-part.part-1{background:#d39b3b}.branch-bar-part.part-2{background:#a43e4a}.branch-bar-part.part-3{background:#668aa6}
+.branch-absent{list-style:none;padding:0;display:grid;gap:.55rem}.branch-absent li{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;padding:.65rem 0;border-bottom:1px solid #e2e9e5}.branch-absent span{color:#42564e}
+@media(max-width:560px){.branch-bar-row{grid-template-columns:2.3rem minmax(65px,1fr)}.branch-bar-row small{grid-column:2}}

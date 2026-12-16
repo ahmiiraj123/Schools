@@ -1,0 +1,18 @@
+# Owner invitations for school staff and enrolled students
+
+This branch does not send real email, deploy the Edge Function, or enable it.
+
+- The Owner invokes `POST /functions/v1/schools-onboarding-invites` from `https://schools-workspace-live.pages.dev` with their own Auth access token. Only an MFA-verified Owner of an active school can reserve an invite. The role is an explicit staff allowlist (no Owner, Platform, Parent or Student) or the fixed Student role for a selected enrolled student. Student email must exactly match the currently recorded student contact email, not a guardian's address. The student must be unlinked when invited; no user may be linked to a second student in that same school.
+- The Edge Function uses the already established Supabase Auth SMTP pattern. New emails receive the normal Supabase admin invitation, while existing accounts receive passwordless mail with public account creation explicitly disabled. The only destination returned from Auth email is the exact Cloudflare `/account` route; no invite UUID, raw token, or recipient info is returned to the school Owner. Sending means the provider accepted the request, not confirmed inbox delivery. A timeout is held in review, without automatic resend.
+- At account handoff, recipients sign in and explicitly accept an invitation from `schools_my_onboarding_invites()` using `schools_accept_onboarding_invite(p_invite_id)`. The UUID alone is not a credential. Match against canonical Auth user ID and confirmed email; re-check school status, inviter current authority, existing suspended roles, and for students the exact contact email and roster binding. The invitation and role/student binding are committed transactionally. Neither email preparation nor SMTP submission grants any school access.
+- Protect invite metadata; retain operational audit IDs but never log user email or provider responses. Accepted emails are immediately redacted. Add a scheduled privacy cleanup before full rollout; the migration redacts expired addresses on the next invitation for that school, but does not install automated retention or a revoke/resend console.
+
+## Deployment prerequisites, in order
+
+1. Apply all prerequisites including the protected student contact migration and admission/student handoff, then the onboarding migration. Resolve any older draft migration conflicts before production.
+2. Deploy the Edge Function with JWT verification on and keep both gates disabled. Supabase project-management service secrets must remain server-only.
+3. Verify that Auth's SMTP sender, Invite and Magic Link templates and redirect allowlist include the exact Cloudflare `/account`. Existing account mail requires a magic-link-compatible route; new accounts use the existing invite/setup process. Disable click tracking in Auth mail and avoid response logging of credentials.
+4. Ship the workspace recipient picker and callback alongside Staff/Admissions buttons; never route tokens through URL query parameters or expose global Auth lookups. Validate with synthetic school roles, a disposable inbox for both Auth templates, verified recipient consent, wrong-account rejection, and access after reload. Obtain permission before sending any real invites.
+5. Enable `SCHOOLS_ONBOARDING_CALLBACK_READY` only after those callbacks are proven, then `SCHOOLS_ONBOARDING_INVITES_ENABLED` only once both actual SMTP paths are confirmed. No password is collected by the invite handler.
+
+The CI PostgreSQL fixture tests actual schema function code against synthetic data. The Mailpit fixture exercises request routing and captures mail from a fake Auth adapter, not a live Supabase Auth mail delivery.

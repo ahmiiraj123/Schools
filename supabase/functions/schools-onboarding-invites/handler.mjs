@@ -1,0 +1,86 @@
+const ORIGIN='https://schools-workspace-live.pages.dev';
+const RETURN=ORIGIN+'/account';
+const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+const staff=new Set(['principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse']);
+const errors={invalid_request:400,not_authorized:403,mail_not_configured:503,invite_in_progress:409,invite_needs_review:409,temporarily_unavailable:503};
+const fixed={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','vary':'Origin'};
+const cors={...fixed,'access-control-allow-origin':ORIGIN,'access-control-allow-headers':'authorization, apikey, content-type','access-control-allow-methods':'POST, OPTIONS'};
+
+async function read(req){
+ if(!req.body||!/^application\/json(?:\s*;.*)?$/i.test(req.headers.get('content-type')??'')||Number(req.headers.get('content-length'))>2048)throw Error();
+ const source=req.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let len=0,text='';
+ try{
+   for(;;){const {done,value}=await source.read();if(done)break;len+=value.byteLength;
+     if(len>2048)throw Error();text+=decoder.decode(value,{stream:true});}
+   return JSON.parse(text+decoder.decode());
+ }finally{void source.cancel().catch(()=>{});source.releaseLock();}
+}
+export function createOnboardingInviteHandler({supabaseUrl,anonKey,serviceKey,sendingEnabled=false,authCallbackReady=false,fetcher=fetch}={}){
+ const validProject=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseUrl??'');
+ const response=(code,headers=cors)=>Response.json({code},{status:errors[code]??503,headers});
+ async function backend(path,{key=serviceKey,token=serviceKey,body}={}){
+   const r=await fetcher(supabaseUrl+path,{method:'POST',headers:{apikey:key,authorization:'Bearer '+token,'content-type':'application/json'},
+    body:JSON.stringify(body??{}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+   const data=r.ok?await r.json():null;return {ok:r.ok,status:r.status,data};
+ }
+ return async req=>{
+   if(req.headers.get('origin')!==ORIGIN)return response('not_authorized',fixed);
+   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+   if(req.method!=='POST')return response('invalid_request');
+   if(sendingEnabled!==true||authCallbackReady!==true||!validProject||!anonKey||!serviceKey)return response('mail_not_configured');
+   const authorization=req.headers.get('authorization')??'';
+   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization)||authorization.length>6000)return response('not_authorized');
+   let p;
+   try{p=await read(req);}catch{return response('invalid_request');}
+   if(!p||typeof p!=='object'||Array.isArray(p))return response('invalid_request');
+   const email=typeof p.email==='string'?p.email.trim().toLowerCase():'';
+   const kind=p.kind, school=p.school_id, student=kind==='student'?p.student_id:null;
+   const role=kind==='student'?'student':p.role;
+   const keys=Object.keys(p).sort().join(',');
+   if(!UUID.test(school??'')||!EMAIL.test(email)||email.length>254||/[\x00-\x1f\x7f]/.test(email)||
+      (kind==='student'&&(!UUID.test(student??'')||keys!=='email,kind,school_id,student_id'))||
+      (kind==='staff'&&(!staff.has(role)||keys!=='email,kind,role,school_id'))||
+      (kind!=='staff'&&kind!=='student'))return response('invalid_request');
+   let actor;
+   try{
+     const who=await backend('/rest/v1/rpc/schools_onboarding_invite_actor',
+        {key:anonKey,token:authorization.slice(7),body:{p_school_id:school}});
+     if([401,403].includes(who.status))return response('not_authorized');
+     if(!who.ok||!UUID.test(who.data??''))return response('temporarily_unavailable');
+     actor=who.data;
+   }catch{return response('temporarily_unavailable');}
+   let claim;
+   try{
+     const reservation=await backend('/rest/v1/rpc/schools_onboarding_invite_reserve',{body:{
+       p_actor_id:actor,p_school_id:school,p_kind:kind,p_email:email,p_role:role,p_student_id:student,
+     }});
+     if(!reservation.ok)return response('temporarily_unavailable');
+     claim=reservation.data;
+     if(claim?.code!=='reserved'||!UUID.test(claim?.invite_id??'')||!['new','existing'].includes(claim?.mail_kind))
+       return response(Object.hasOwn(errors,claim?.code)?claim.code:'temporarily_unavailable');
+   }catch{return response('temporarily_unavailable');}
+   let authId=null, submitted=false;
+   try{
+     if(claim.mail_kind==='existing'){
+       const sent=await backend('/auth/v1/otp?redirect_to='+encodeURIComponent(RETURN),
+         {key:anonKey,token:anonKey,body:{email,create_user:false}});
+       submitted=sent.ok;
+     }else{
+       const sent=await backend('/auth/v1/invite?redirect_to='+encodeURIComponent(RETURN),{body:{email}});
+       const user=sent.data?.user??sent.data;
+       if(sent.ok&&UUID.test(user?.id??'')&&String(user.email??'').trim().toLowerCase()===email){
+         authId=user.id;submitted=true;
+       }
+     }
+   }catch{ /* Keep ambiguous results in review; never retry sending automatically. */ }
+   try{
+     const finish=await backend('/rest/v1/rpc/schools_onboarding_invite_finish',{body:{
+       p_invite_id:claim.invite_id,p_auth_user_id:authId,p_provider_submitted:submitted,
+     }});
+     if(submitted&&finish.ok&&finish.data===true)
+       return Response.json({status:'invite_requested'},{status:201,headers:cors});
+   }catch{ /* Reserved or review state remains fail-closed. */ }
+   return response('invite_needs_review');
+ };
+}
