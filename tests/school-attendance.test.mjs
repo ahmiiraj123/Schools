@@ -12,21 +12,30 @@ const doc={createElement(tag){return {tag,ownerDocument:doc,kids:[],event:{},val
 function find(root,pred){if(pred(root))return root;for(const x of root.kids){const found=find(x,pred);if(found)return found}}
 const child=(root,txt)=>find(root,n=>n.textContent===txt);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function fixture(roles,scheduled=periods,accessible=classes){
+async function fixture(roles,scheduled=periods,accessible=classes,publicationOverrides={},rosterOverride=null){
  const root=doc.createElement('div'),calls=[];
  await mountSchoolsAttendance(root,{school,roles,branchId:branch,rpc:async(fn,args)=>{
   calls.push([fn,args]);switch(fn){
    case 'schools_attendance_subject_dashboard':return {classes:accessible,summary:data.summary};
    case 'schools_attendance_lessons':return scheduled;
-   case 'schools_attendance_lesson_workspace':return {...data,roster:data.roster.map(r=>({...r,status:args.p_status||r.status}))};
+   case 'schools_attendance_lesson_workspace':{
+    const period=periods.find(item=>item.id===args.p_lesson_id)??periods[0];
+    const start=Date.parse(period.begins_at);
+    return {...data,roster:(rosterOverride??data.roster).map(r=>({...r,status:args.p_status||r.status})),publication:{
+     status:'draft',phase:'ongoing',server_now:new Date(start+300000).toISOString(),starts_at:period.begins_at,ends_at:period.ends_at,
+     can_mark:roles.includes('teacher'),can_publish:false,can_correct:false,remaining:1,...publicationOverrides
+    }};
+   }
+   case 'schools_publish_lesson_attendance':return {published:true,published_at:'2026-12-16T11:00:00Z'};
+   case 'schools_correct_lesson_attendance':return {corrected:true};
    case 'schools_attendance_family_rollup':return {roster:data.roster,has_more:false};
    default:return student;
   }
  }});
  return {root,calls};
 }
-assert.deepEqual(attendanceMode(['teacher']),{admin:false,staff:true});
-assert.deepEqual(attendanceMode(['owner']),{admin:true,staff:true});
+assert.deepEqual(attendanceMode(['teacher']),{admin:false,staff:true,teacher:true,corrector:false});
+assert.deepEqual(attendanceMode(['owner']),{admin:true,staff:true,teacher:false,corrector:true});
 assert.equal(matchingLessons(periods,two).length,0);
 assert.equal(lessonMark(school,lesson,student,'missing'),null);
 const teacher=await fixture(['teacher']);
@@ -72,7 +81,7 @@ const lockedFixture=doc.createElement('div');
 await mountSchoolsAttendance(lockedFixture,{school,roles:['teacher'],rpc:async(fn)=>{
  if(fn==='schools_attendance_subject_dashboard')return {classes,summary:data.summary};
  if(fn==='schools_attendance_lessons')return periods;
- if(fn==='schools_attendance_lesson_workspace')return {...data,roster:[{student_id:student,display_name:'Approved pupil',status:'excused',leave_locked:true}]};
+ if(fn==='schools_attendance_lesson_workspace')return {...data,roster:[{student_id:student,display_name:'Approved pupil',status:'excused',leave_locked:true}],publication:{status:'draft',phase:'ongoing',can_mark:true,server_now:'2026-12-16T09:15:00Z',remaining:0}};
  throw Error('Unexpected write');
 }});
 child(lockedFixture,'Year 7A').event.click();await tick();child(lockedFixture,'Maths').event.click();await tick();
@@ -80,3 +89,35 @@ assert.ok(child(lockedFixture,'Approved leave'));
 assert.equal(find(lockedFixture,x=>x.className==='attendance-chip').textContent,'Excused');
 assert.equal(find(lockedFixture,x=>x.tag==='form'),undefined);
 console.log('One Attendance view: scope, summaries, actual period marks, no fabricated marks, and family read-only passed.');
+
+async function drill(fixture){
+ child(fixture.root,'Year 7A').event.click();await tick();child(fixture.root,'Maths').event.click();await tick();return fixture;
+}
+const early=await drill(await fixture(['teacher'],periods,classes,{status:'not_started',phase:'upcoming',server_now:'2026-12-16T08:55:00Z',remaining:1}));
+assert.equal(child(early.root,'Save draft mark'),undefined);
+assert.equal(child(early.root,'Publish attendance'),undefined);
+assert.ok(find(early.root,n=>n.textContent?.startsWith('Upcoming')));
+const ended=await drill(await fixture(['teacher'],periods,classes,{phase:'ended',server_now:'2026-12-16T10:05:00Z',can_publish:true,remaining:0}));
+assert.equal(child(ended.root,'Save draft mark'),undefined);
+assert.ok(child(ended.root,'Publish attendance'));
+await find(ended.root,n=>n.tag==='form'&&child(n,'Publish attendance')).event.submit({preventDefault:opt});
+assert.deepEqual(ended.calls.find(r=>r[0]==='schools_publish_lesson_attendance')[1],{p_school_id:school,p_lesson_id:lesson});
+const closed=await drill(await fixture(['teacher'],periods,classes,{status:'published',phase:'ongoing',remaining:0,can_publish:true}));
+assert.equal(child(closed.root,'Save draft mark'),undefined);assert.equal(child(closed.root,'Publish attendance'),undefined);
+const inherited=await drill(await fixture(['teacher'],periods,classes,{},[{student_id:student,display_name:'Legacy pupil',status:'present',mark_locked:true,legacy_locked:true}]));
+assert.ok(child(inherited.root,'Existing mark locked'));assert.equal(child(inherited.root,'Save draft mark'),undefined);
+const admin=await drill(await fixture(['administrator'],periods,classes,{status:'published',phase:'ended',can_correct:true},[{student_id:student,display_name:'Fixture pupil',status:'excused',leave_locked:true,mark_locked:true}]));
+assert.equal(child(admin.root,'Save draft mark'),undefined);assert.ok(child(admin.root,'Make an audited correction'));
+find(admin.root,n=>n.id==='attendance-correction-'+student).value='late';
+const correction=find(admin.root,n=>n.tag==='form'&&child(n,'Save audited correction'));
+await correction.event.submit({preventDefault:opt});assert.equal(admin.calls.some(r=>r[0]==='schools_correct_lesson_attendance'),false);
+find(admin.root,n=>n.id==='attendance-reason-'+student).value='Verified the student arrived after the bell.';
+await correction.event.submit({preventDefault:opt});
+assert.deepEqual(admin.calls.find(r=>r[0]==='schools_correct_lesson_attendance')[1],{p_school_id:school,p_lesson_id:lesson,p_student_id:student,p_status:'late',p_reason:'Verified the student arrived after the bell.'});
+const principal=await drill(await fixture(['principal'],periods,classes,{can_correct:true}));
+assert.equal(child(principal.root,'Make an audited correction'),undefined);
+
+const mixed=await drill(await fixture(['owner','teacher'],periods,classes,{can_mark:true,can_correct:true}));
+assert.ok(child(mixed.root,'Save draft mark'));assert.ok(child(mixed.root,'Make an audited correction'));
+const otherTeacher=await drill(await fixture(['owner','teacher'],periods,classes,{can_mark:false,can_publish:false,can_correct:true}));
+assert.equal(child(otherTeacher.root,'Save draft mark'),undefined);assert.equal(child(otherTeacher.root,'Publish attendance'),undefined);

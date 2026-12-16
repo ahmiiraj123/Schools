@@ -11,3 +11,9 @@ Historical records are retained. Families see only their own authorized pupil re
 Students open **Leave** and select today or a future date. A request for today needs a start time in the school's time zone. A future request is for that full school date. The school's owner or administrator can approve or reject the request in **Leave**.
 
 Only lessons starting at or after the approved cutoff and before the end of that school date are covered. Covered attendance is locked: an absence or a missing mark becomes **Excused**, and an existing Present or Late mark is preserved. Earlier lessons and the original attendance records are not rewritten. Newly scheduled periods on an approved date follow the same rule.
+
+## Marking and publishing a register
+
+An assigned teacher can save draft marks only between the scheduled start and end of that period, as measured by the server. Unmarked students are not filled in automatically. Publish after all pupils have a mark or approved leave. If every mark is already complete, the assigned teacher can still publish after the period ends; they cannot add or edit marks then.
+
+Publishing locks the register and makes the teacher's marks available in the broader summaries. Approved leave applied before publication is preserved in the published register. An owner or administrator can record an explicit correction to an existing period with a reason; the reason is kept for authorized auditing and the leave request itself is not rewritten.

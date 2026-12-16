@@ -4,7 +4,7 @@ const name=value=>String(value??'');
 const label=value=>value?name(value).replace(/^./,x=>x.toUpperCase()):'Unmarked';
 export function attendanceMode(roles){
  const admin=roles.some(r=>['owner','administrator','principal','vice_principal'].includes(r));
- return {admin,staff:admin||roles.includes('teacher')};
+ return {admin,staff:admin||roles.includes('teacher'),teacher:roles.includes('teacher'),corrector:roles.some(r=>r==='owner'||r==='administrator')};
 }
 export function matchingLessons(rows,classId='',subjectId=''){
  return rows.filter(r=>(!classId||r.class_id===classId)&&(!subjectId||r.subject_id===subjectId));
@@ -29,6 +29,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   classId=uuid(initialClass)?initialClass:'',subjectId='',lessonId='',statusFilter='',offset=0,lessons=[],lessonKey='',dashboard=null,dashboardDay='',generation=0;
  const settings=el('div',undefined,'row attendance-settings'), output=el('div',undefined,'stack');
  const p=el('p',undefined,'muted');root.replaceChildren(settings,p,output);
+ let boundaryTimer=null;
  const active=serial=>live()&&serial===generation;
  const scope=()=>({p_school_id:school});
  const option=(value,text)=>{const o=el('option',text);o.value=value;return o;};
@@ -51,7 +52,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   date.addEventListener('change',()=>{if(!date.value)return;day=date.value;clearSelection();void load();});
   settings.replaceChildren(field('Register date (UTC)','date',date));
   settings.append(button('Refresh attendance',()=>{invalidate();void load();}));
-  p.textContent=caps.staff?(caps.admin?'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.':'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
+  p.textContent=caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
 
  }
  function summary(title,stats){
@@ -90,7 +91,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   }
   return panel;
  }
- function renderStudents({rows,has_more,title,editable,serial,lesson=null,allowFilter=true}){
+ function renderStudents({rows,has_more,title,editable,correctable=false,markAllowed=()=>false,serial,lesson=null,allowFilter=true}){
   const panel=el('section',undefined,'card attendance-students'), head=el('div',undefined,'row between'), grid=el('div',undefined,'attendance-student-grid');
   const report=message('');
   head.append(el('h2',title));
@@ -107,22 +108,52 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
    const title=el('div',undefined,'attendance-student-title');
    title.append(el('strong',name(row.display_name)),el('small',name(row.student_number)),el('span',label(state),'attendance-chip'));
    if(locked)title.append(el('span','Approved leave','muted'));
+   if(row.legacy_locked===true)title.append(el('span','Existing mark locked','muted'));
+   if(row.draft===true)title.append(el('span','Draft mark','muted'));
+   if(row.correction_applied===true)title.append(el('span','Corrected by school admin','muted'));
    profile.append(title);
-   if(editable&&!locked){
-    const form=el('form',undefined,'attendance-mark-form'), pick=el('select'), save=el('button','Save','quiet'), feedback=message('');
+   if(editable&&!locked&&row.mark_locked!==true){
+    const form=el('form',undefined,'attendance-mark-form'), pick=el('select'), save=el('button','Save draft mark','quiet'), feedback=message('');
     pick.append(option('','Select status'),...marks.map(value=>option(value,label(value))));pick.value=state==='unmarked'?'':state;
     save.type='submit';form.append(field('Status for '+name(row.display_name),'mark-'+row.student_id,pick),save,feedback);
     form.addEventListener('submit',async e=>{
      e.preventDefault();if(!active(serial)||save.disabled||!marks.includes(pick.value))return;
+     if(!markAllowed()){void load();return;}
      const next=pick.value;save.disabled=true;feedback.textContent='Saving…';
      try{
       const args=lessonMark(school,lesson,row.student_id,next);if(!args)return;
       await rpc('schools_mark_lesson_attendance',args);
-      if(active(serial)){invalidate();await load('Attendance saved.');}
-     }catch{if(active(serial))feedback.textContent='Not saved. Check your access and try again.';}
+      if(active(serial)){invalidate();await load('Draft mark saved. Publish the register when all students are marked.');}
+     }catch(e){
+      if(active(serial)&&(e?.code==='P0019'||e?.code==='P0020'||e?.code==='P0018'))await load('This mark was not saved: the register window, publication, or approved leave changed.');
+      else if(active(serial))feedback.textContent='Not saved. Check your access and try again.';
+     }
      finally{if(active(serial))save.disabled=false;}
     });
     profile.append(form);
+   }
+   if(correctable){
+    const details=el('details'),summary=el('summary','Make an audited correction');
+    const form=el('form',undefined,'attendance-mark-form'),pick=el('select'),reason=el('textarea'),submit=el('button','Save audited correction','quiet'),feedback=message('');
+    pick.append(option('','Select correction status'),...marks.map(value=>option(value,label(value))));
+    pick.required=true;reason.required=true;reason.maxLength=500;reason.rows=2;submit.type='submit';
+    form.append(message(locked?'This correction overrides approved leave for this period. The reason is recorded in the private audit trail.':'This correction is recorded in the private audit trail. Do not include sensitive personal or medical details.'),
+     field('Corrected status for '+name(row.display_name),'correction-'+row.student_id,pick),
+     field('Reason for correction (required)','reason-'+row.student_id,reason),submit,feedback);
+    form.addEventListener('submit',async e=>{
+     e.preventDefault();
+     if(!active(serial)||submit.disabled||!marks.includes(pick.value))return;
+     const explanation=String(reason.value??'').trim();
+     if(!explanation||explanation.length>500){feedback.textContent='Enter a reason of 1–500 characters.';return;}
+     const args=lessonMark(school,lesson,row.student_id,pick.value);if(!args)return;
+     submit.disabled=true;feedback.textContent='Saving audited correction…';
+     try{const result=await rpc('schools_correct_lesson_attendance',{...args,p_reason:explanation});
+      if(result?.corrected!==true)throw Error('Correction unconfirmed');
+      if(active(serial)){invalidate();await load('Attendance correction saved and audited.');}
+     }catch{if(active(serial))feedback.textContent='Correction not confirmed. Refresh the register and check your access before trying again.';}
+     finally{if(active(serial))submit.disabled=false;}
+    });
+    details.append(summary,form);profile.append(details);
    }
    grid.append(profile);
   }
@@ -132,8 +163,45 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   if(has_more)pages.append(button('Next students',()=>{offset+=pageSize;void load();}));
   panel.append(pages);return panel;
  }
+ function periodPublication(meta,lesson,serial){
+  const panel=el('section',undefined,'card attendance-publication');
+  const status=meta?.status,phase=meta?.phase;
+  const observed=globalThis.performance?.now()??0, serverNow=Date.parse(meta?.server_now), start=Date.parse(meta?.starts_at??lesson.begins_at),end=Date.parse(meta?.ends_at??lesson.ends_at);
+  const markAllowed=()=>status==='draft'&&phase==='ongoing'&&meta?.can_mark===true&&Number.isFinite(serverNow)&&Number.isFinite(start)&&Number.isFinite(end)&&serverNow>=start&&serverNow+((globalThis.performance?.now()??observed)-observed)<end;
+  panel.append(el('h2','Attendance register'));
+  if(status==='published')panel.append(message('Published · teacher marks are locked.'));
+  else if(phase==='upcoming')panel.append(message('Upcoming · teachers can mark attendance once this period starts.'));
+  else if(phase==='ongoing')panel.append(message('In progress · teacher marks are saved as drafts until published.'));
+  else if(phase==='ended')panel.append(message('Period ended · teacher marks are locked. A complete draft can still be published.'));
+  else panel.append(message('Register availability could not be confirmed. Refresh attendance before making changes.'));
+  const remaining=meta?.remaining;
+  if(status!=='published'&&Number.isSafeInteger(remaining)&&remaining>=0)panel.append(message(remaining===0?'All pupils are marked or covered by approved leave.':remaining+' '+(remaining===1?'pupil still needs':'pupils still need')+' a mark or approved leave.'));
+  if(caps.teacher&&status==='draft'&&['ongoing','ended'].includes(phase)&&meta?.can_publish===true&&remaining===0){
+   const form=el('form',undefined,'attendance-mark-form'),publish=el('button','Publish attendance','action'),note=message('');
+   publish.type='submit';form.append(message('Publishing locks teacher marks for this period.'),publish,note);panel.append(form);
+   form.addEventListener('submit',async e=>{
+    e.preventDefault();if(!active(serial)||publish.disabled)return;
+    publish.disabled=true;note.textContent='Publishing attendance…';
+    try{
+     const outcome=await rpc('schools_publish_lesson_attendance',{...scope(),p_lesson_id:lesson.id});
+     if(outcome?.published!==true)throw Error('Publication unconfirmed');
+     if(active(serial)){invalidate();await load('Attendance published and locked.');}
+    }catch(e){
+     if(active(serial)&&(e?.code==='P0019'||e?.code==='P0020'))await load('Attendance was not published. The register changed or some pupils still need a mark.');
+     else if(active(serial))note.textContent='Publication not confirmed. Refresh the register before trying again.';
+    }finally{if(active(serial))publish.disabled=false;}
+   });
+  }
+  const boundary=phase==='upcoming'?start:phase==='ongoing'?end:NaN;
+  const delay=boundary-serverNow;
+  if(status!=='published'&&Number.isFinite(delay)&&delay>=0&&delay<=86400000){
+   boundaryTimer=setTimeout(()=>{if(active(serial))void load();},Math.max(250,delay+150));
+   boundaryTimer?.unref?.();
+  }
+  return {panel,editable:caps.teacher&&markAllowed(),markAllowed,correctable:caps.corrector&&meta?.can_correct===true};
+ }
  async function load(confirmation=''){
-  const serial=++generation;output.replaceChildren(message('Loading attendance…'));
+  const serial=++generation;clearTimeout(boundaryTimer);boundaryTimer=null;output.replaceChildren(message('Loading attendance…'));
   const chosenClass=classId, chosenLesson=lessonId, chosenDate=day, chosenSubject=subjectId;
   try{
    let panels=[];
@@ -181,7 +249,8 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
       const outcome=await rpc('schools_attendance_lesson_workspace',{...scope(),p_lesson_id:lesson.id,p_status:statusFilter||null,p_limit:pageSize,p_offset:offset});
       if(!active(serial))return;
       if(!Array.isArray(outcome?.roster))throw Error();
-      panels.push(summary('Selected period attendance',outcome.summary),renderStudents({rows:outcome.roster,has_more:outcome.has_more,title:'Students · '+name(subject.name),editable:!caps.admin,serial,lesson:lesson.id}));
+      const register=periodPublication(outcome.publication,lesson,serial);
+      panels.push(register.panel,summary('Selected period attendance',outcome.summary),renderStudents({rows:outcome.roster,has_more:outcome.has_more,title:'Students · '+name(subject.name),editable:register.editable,correctable:register.correctable,markAllowed:register.markAllowed,serial,lesson:lesson.id}));
      }
     }
    }else{

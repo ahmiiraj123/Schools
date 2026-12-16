@@ -678,7 +678,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    if(branch)branchTools.branchQuery(table,params,branch);
    return request('/rest/v1/'+table+'?'+params);
   };
-  const mod=await import('./school-attendance.mjs?v=student-leave-1');if(!active())return;
+  const mod=await import('./school-attendance.mjs?v=period-publication-1');if(!active())return;
   screen.innerHTML=title(name,'Attendance by class, subject and scheduled period.')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
   const pane=document.createElement('section');pane.className='card';screen.append(pane);
   await mod.mountSchoolsAttendance(pane,{school:schoolId,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),rpc:backend,records:read,live:active,branchId:branch,initialClass:classId});return;
