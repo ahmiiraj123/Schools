@@ -44,5 +44,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/private_documents.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/policy_files_stub.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216000100_schools_policy_files.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216000437_schools_policy_file_statuses.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/policy_files.sql
           node supabase/tests/policy_files_edge.test.mjs
