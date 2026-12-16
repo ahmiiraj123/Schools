@@ -48,7 +48,7 @@ begin
  return query select m.user_id, a.email::text, m.role, m.active
  from public.school_memberships m join auth.users a on a.id=m.user_id
  where m.school_id=p_school_id and m.role not in ('student','parent')
- order by case when m.role='owner' then 0 else 1 end,m.user_id,m.role
+ order by case when m.role='owner' and m.active then 0 when m.role='owner' then 1 else 2 end,m.user_id,m.role
  limit p_limit offset p_offset;
 end;
 $$;
@@ -69,7 +69,7 @@ begin
  if not found then raise exception 'Staff membership not found at this school' using errcode='P0002'; end if;
  if current_membership is distinct from p_active then
   if p_active and not exists (select 1 from auth.users a where a.id=p_user_id and a.email_confirmed_at is not null
-   and a.deleted_at is null and (a.banned_until is null or a.banned_until<=now())) then
+   and a.deleted_at is null and (a.banned_until is null or a.banned_until<=now()) for share) then
    raise exception 'Staff account must be confirmed and enabled before activation' using errcode='42501';
   end if;
   update public.school_memberships m set active=p_active
