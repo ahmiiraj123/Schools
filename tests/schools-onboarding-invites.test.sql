@@ -69,6 +69,7 @@ begin
  if public.schools_onboarding_invite_reserve(owner_id,tenant,'staff','staff@example.invalid','owner',null)->>'code' is distinct from 'invalid_request' then raise exception 'Owner privilege escalation'; end if;
  q:=public.schools_onboarding_invite_reserve(owner_id,tenant,'staff','new@example.invalid','teacher',null);
  if q->>'mail_kind' is distinct from 'new' then raise exception 'Unregistered branch not detected'; end if;
+ perform set_config('fixture.review_invite',q->>'invite_id',true);
  if public.schools_onboarding_invite_finish((q->>'invite_id')::uuid,null,false) then raise exception 'Ambiguous delivery finalized'; end if;
  q:=public.schools_onboarding_invite_reserve(owner_id,tenant,'student','Student@example.invalid','student',student);
  if q->>'mail_kind' is distinct from 'existing' then raise exception 'Existing branch not detected'; end if;
@@ -87,8 +88,14 @@ end $$;
 set local role authenticated;
 do $$
 declare sid uuid:=current_setting('fixture.student_invite')::uuid; staff uuid:=current_setting('fixture.staff_invite')::uuid; j jsonb;
+ tenant uuid:='10000000-0000-0000-0000-000000000001'; review_id uuid:=current_setting('fixture.review_invite')::uuid;
 begin
+ if (select status from public.schools_list_onboarding_invites(tenant) where invite_id=review_id) is distinct from 'review'
+    or public.schools_revoke_onboarding_invite(tenant,review_id) is distinct from true
+ then raise exception 'Owner could not list or revoke review'; end if;
  perform set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000002',true);
+ begin perform public.schools_revoke_onboarding_invite(tenant,sid);
+ raise exception 'Invitee can revoke another acceptance'; exception when insufficient_privilege then null; end;
  if exists(select 1 from public.schools_my_onboarding_invites()) then raise exception 'Unverified email could list'; end if;
  begin perform public.schools_accept_onboarding_invite(sid);
  raise exception 'Unverified email accepted'; exception when insufficient_privilege then null; end;
