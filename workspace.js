@@ -1044,8 +1044,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   return;
  }
  if(name==='Exams'){
-  const school=state.school.id,branch=state.branch?.id??null,editable=can.Exams();
-  const active=()=>still(run)&&state.school?.id===school&&state.screen===name&&(state.branch?.id??null)===branch;
+  const school=state.school.id,branch=state.branch?.id??null,editable=can.Exams(),teacher=!can.Exams()&&role('teacher'),owner=role('owner');
+  const active=()=>still(run)&&state.school?.id===school&&state.screen===name&&(state.branch?.id??null)===branch&&teacherPanelAllowed('Exams');
   const call=(method,values)=>{if(!active())throw new ApiError(403);return rpc(method,{p_school_id:school,...values});};
   const all=async(table,columns,filters,order)=>{
    const out=[];
@@ -1057,12 +1057,15 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    }
    throw new ApiError(413);
   };
-  screen.innerHTML=title(name,editable?'Create one exam per class, then manage results by subject.':'Open an exam to view results by subject.')+
+  screen.innerHTML=title(name,editable?'Manage exam dates and results separately.':teacher?'Enter marks for your assigned subjects and submit them for owner approval.':'See your exam dates and published results.')+
    '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
-  const {mountSchoolExams}=await import('./school-exams.mjs?v=1'),panel=$('class-exams');
-  if(active()&&panel)await mountSchoolExams(panel,{active,editable,
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=schedule-results-1'),panel=$('class-exams');
+  if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,
    errorText:e=>['22023','55000','23505'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
-   read:(limit,offset)=>call('schools_exam_groups',{p_branch_id:branch,p_limit:limit,p_offset:offset}),
+   read:(view,limit,offset)=>call('schools_exam_feed',{p_branch_id:branch,p_view:view,p_limit:limit,p_offset:offset}),
+   publishDates:(id,legacy)=>{if(!editable||!can.Exams())throw new ApiError(403);
+    return call('schools_publish_exam_dates',{p_branch_id:branch,p_exam_id:id,p_legacy:legacy});},
+   review:(id,action,data)=>call('schools_exam_review_action',{p_branch_id:branch,p_paper_id:id,p_action:action,p_input:data}),
    write:(action,data)=>{if(!editable||!can.Exams())throw new ApiError(403);
     return call('schools_manage_class_exam',{p_branch_id:branch,p_action:action,p_input:data});},
    loadClasses:()=>all('school_classes','id,name',branch?{branch_id:branch}:{},'name.asc,id.asc'),

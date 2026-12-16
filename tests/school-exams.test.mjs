@@ -9,3 +9,12 @@ test('list shows a single class exam for multiple papers and escapes labels',()=
  assert.doesNotMatch(markup,/<Midterm>/);
  assert.match(examListMarkup([]),/No exams to show/);
 });
+test('only the first results page highlights its newest result, and dates have their own entry point',()=>{
+ const entries=[{id:'first',name:'Final',papers:[{}]},{id:'second',name:'Midterm',papers:[{}]}];
+ assert.equal((examListMarkup(entries,{view:'results'}).match(/Latest result/g)||[]).length,1);
+ assert.doesNotMatch(examListMarkup(entries,{view:'results',firstPage:false}),/Latest result/);
+ const upcoming=examListMarkup([{...entries[0],phase:'ongoing'}],{view:'upcoming'});
+ assert.match(upcoming,/Ongoing/);
+ assert.match(upcoming,/View dates/);
+ assert.doesNotMatch(upcoming,/View results/);
+});
