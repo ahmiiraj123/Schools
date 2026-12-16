@@ -20,13 +20,13 @@ const units=[['total','Total students'],['present','Present'],['absent','Absent'
 const markKey=value=>marks.includes(value)?value:'unmarked';
 const order=(a,b)=>name(a.name).localeCompare(name(b.name),undefined,{numeric:true,sensitivity:'base'});
 
-export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>true,branchId=null,initialClass=null}){
+export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>true,branchId=null,initialClass=null,onReturnToClass=null}){
  const doc=root.ownerDocument;
  const el=(tag,txt,cls)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
  const caps=attendanceMode(roles);
- const pageSize=50;
+ const pageSize=50, lockedClass=uuid(initialClass)?initialClass:'';
  let day=new Date().toISOString().slice(0,10),
-  classId=uuid(initialClass)?initialClass:'',subjectId='',lessonId='',statusFilter='',offset=0,lessons=[],lessonKey='',dashboard=null,dashboardDay='',generation=0;
+  classId=lockedClass,subjectId='',lessonId='',statusFilter='',offset=0,lessons=[],lessonKey='',dashboard=null,dashboardDay='',generation=0;
  const settings=el('div',undefined,'row attendance-settings'), output=el('div',undefined,'stack');
  const p=el('p',undefined,'muted');root.replaceChildren(settings,p,output);
  let boundaryTimer=null;
@@ -43,16 +43,18 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   const b=el('button',txt,cls);b.type='button';b.addEventListener('click',onClick);return b;
  }
  function message(txt,cls='muted'){const n=el('p',txt,cls);n.setAttribute('role',cls==='note warn'?'alert':'status');return n;}
- function clearSelection(){classId='';subjectId='';lessonId='';statusFilter='';offset=0;}
+ function clearSelection(){classId=lockedClass;subjectId='';lessonId='';statusFilter='';offset=0;}
  function resetFilter(){statusFilter='';offset=0;}
  function goList(){clearSelection();void load();}
+ const back=()=>lockedClass&&typeof onReturnToClass==='function'?button('Back to class',onReturnToClass):null;
  function goSubjects(){subjectId='';lessonId='';resetFilter();void load();}
  function renderSettings(){
   const date=el('input');date.type='date';date.value=day;
   date.addEventListener('change',()=>{if(!date.value)return;day=date.value;clearSelection();void load();});
-  settings.replaceChildren(field('Register date (UTC)','date',date));
+  const returnLink=back();
+  settings.replaceChildren(...(returnLink?[returnLink]:[]),field('Register date (UTC)','date',date));
   settings.append(button('Refresh attendance',()=>{invalidate();void load();}));
-  p.textContent=caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
+  p.textContent=lockedClass?'Showing attendance for the selected class only.':caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
 
  }
  function summary(title,stats){
@@ -213,12 +215,13 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
      dashboard=data;dashboardDay=chosenDate;
     }
     const c=dashboard.classes.find(r=>r.id===chosenClass);
+    if(lockedClass&&!c){output.replaceChildren(message('Attendance for this class is not available in the selected branch and date.'));return;}
     if(chosenClass&&!c){goList();return;}
     if(!c){
      panels=[summary('Overall attendance',dashboard.summary),message('Each student counts once. With multiple periods, the first applicable status is Present, Late, Unmarked, Absent, then Excused.'),classCards(dashboard.classes)];
      if(!dashboard.classes.length)panels.push(message(caps.admin?'No classes are available in this date and branch view.':'No lessons are assigned to you on this date in this branch. Choose another date or ask your school administrator to check the timetable.'));
     }else if(!chosenSubject){
-     panels=[button('Back to classes',goList),summary(name(c.name)+' attendance summary',c.summary),subjectCards(c)];
+     panels=[...(lockedClass?[]:[button('Back to classes',goList)]),summary(name(c.name)+' attendance summary',c.summary),subjectCards(c)];
     }else{
      const subject=c.subjects?.find(r=>r.id===chosenSubject);
      if(!subject){goSubjects();return;}

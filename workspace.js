@@ -537,7 +537,7 @@ async function selectBranchScope(id){
   state.branch=choice?{...choice,schoolId:school}:null;
   const d=$('branch-picker');if(d?.open)d.close();
   releaseReports();state.cache={};state.page={};state.directoryQueries={};state.studentDetail=null;
-  renderBranchTrigger();void openPage(state.screen==='Student details'?'Students':state.screen);
+  renderBranchTrigger();void openPage(state.screen==='Student details'?'Students':state.screen,'',null,state.screen==='Attendance'?state.classDetail:null);
  }catch(error){if(seq===branchSequence)$('branch-picker-status').textContent='Unable to load the branch view. Try again.';}
 }
 function switchTenant(id){
@@ -569,7 +569,7 @@ function tokenForSchoolPage(current){
 async function openPage(name,notice='',admissionStudent=null,classId=null,plannerBranch=null){
  const planner=['Timetable settings','Create timetable','Timetable draft'].includes(name)&&state.school?.gate?.access_allowed===true&&can.Classes();
  if(!entries().includes(name)&&!planner&&!(name==='Student details'&&state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true))return;
- releaseReports();state.screen=name;state.classDetail=name==='Classes'&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
+ releaseReports();state.screen=name;state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
  if(name==='Overview'&&branchManager()){
@@ -678,10 +678,10 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    if(branch)branchTools.branchQuery(table,params,branch);
    return request('/rest/v1/'+table+'?'+params);
   };
-  const mod=await import('./school-attendance.mjs?v=period-publication-1');if(!active())return;
-  screen.innerHTML=title(name,'Attendance by class, subject and scheduled period.')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
+  const mod=await import('./school-attendance.mjs?v=class-attendance-scope-1');if(!active())return;
+  screen.innerHTML=title(name,classId?'Attendance for the selected class only.':'Attendance by class, subject and scheduled period.')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
   const pane=document.createElement('section');pane.className='card';screen.append(pane);
-  await mod.mountSchoolsAttendance(pane,{school:schoolId,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),rpc:backend,records:read,live:active,branchId:branch,initialClass:classId});return;
+  await mod.mountSchoolsAttendance(pane,{school:schoolId,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),rpc:backend,records:read,live:active,branchId:branch,initialClass:classId,onReturnToClass:classId?()=>{if(active())void openPage('Classes','',null,classId);}:null});return;
  }
  if(name==='Membership access'){
   const schoolId=state.school.id;
@@ -1021,7 +1021,7 @@ async function classDirectoryPage(run,notice,classId,offset){
  const zone=settings===null?null:periodZone(settings[0]?.timezone??'UTC'), teacherNames=canManage?new Map(teachers.map((r,i)=>[r.user_id,teacherLabel(r,i)])):null;
  const classSubjects=Array.isArray(subjects)?subjects.map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>r.name):[];
  state.cache.classSubjects={rows:classSubjects,edges:subjectEdges,teachers};
- const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'">Assign subjects</button>':'')+
+ const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'" aria-haspopup="dialog">Assign subjects</button>':'')+
   (canManage?'<button type="button" class="quiet" data-class-attendance>View attendance</button> ':'')+
   (canEnrol?'<button type="button" class="action" data-class-add-student>Add student</button> <button type="button" class="quiet" data-promote-batch>Promote batch</button>':'');
  const total=counts.get(classId);
@@ -1042,7 +1042,7 @@ async function classDirectoryPage(run,notice,classId,offset){
   '<div><dt>Branch</dt><dd>'+text(lookup(branches,row.branch_id))+'</dd></div><div><dt>Room</dt><dd>'+text(row.room_number||'—')+'</dd></div>'+
   '<div><dt>Academic year</dt><dd>'+text(row.academic_year||'—')+'</dd></div></dl>'+
   (acts?'<div class="class-actions">'+acts+'</div>':'')+'</section>'+
-  '<section id="class-edit" class="card class-work-pane" hidden></section><section id="class-subject-editor" class="card class-work-pane" hidden></section>'+
+  '<section id="class-edit" class="card class-work-pane" hidden></section><dialog id="class-subject-editor" class="class-subject-assign-dialog" aria-labelledby="class-subject-assign-title"></dialog>'+
   '<dialog id="record-links" class="class-subject-link-dialog" aria-labelledby="class-subject-link-title"></dialog><section id="class-add-student" class="card class-work-pane" hidden></section>'+
   '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
   '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):classSubjectSummary(classSubjects,subjectEdges,teachers,canManage))+'</div></section>'+
@@ -1081,7 +1081,7 @@ function classSubjectSummary(subjects,edges,teachers,manage){
  }).join('')+'</ul>';
 }
 function showClassPane(id){
- for(const name of ['class-add-student','class-edit','class-subject-editor']){
+ for(const name of ['class-add-student','class-edit']){
   const pane=$(name);if(pane&&name!==id){pane.hidden=true;pane.innerHTML='';if(pane._links)pane._links=null;}
  }
  const pane=$(id);if(pane)pane.hidden=false;return pane;
@@ -1522,7 +1522,7 @@ document.addEventListener('click',e=>{
   if(pane){pane.innerHTML=form('enrolStudent','Add student',hiddenField('class',state.classDetail)+field('Student name','text','name','required maxlength="100"')+'<p class="span muted">This creates a student record and number in this class, not a login.</p>','Add student');pane.scrollIntoView({block:'nearest'});}
   return;
  }
- if(b.dataset.classSubjects&&state.classDetail===b.dataset.classSubjects){showClassPane('class-subject-editor');void editClassSubjects(b.dataset.classSubjects);return}
+ if(b.dataset.classSubjects&&state.classDetail===b.dataset.classSubjects){void editClassSubjects(b.dataset.classSubjects);return}
  if(b.dataset.editClass&&state.screen==='Classes'&&can.Classes()){
   if(state.classDetail!==b.dataset.editClass)return;
   const row=state.cache.list.find(r=>r.id===b.dataset.editClass),pane=showClassPane('class-edit');
@@ -1654,9 +1654,9 @@ async function openSubjectProfile(id){
 let subjectEditorSequence=0;
 async function editClassSubjects(classId){
  const pane=$('class-subject-editor'), row=state.cache.list?.find(r=>r.id===classId);
- if(!pane||!row||!uuid(classId)||state.screen!=='Classes'||!can.Classes())return;
+ if(!pane||pane.open||!row||!uuid(classId)||state.screen!=='Classes'||!can.Classes())return;
  const epoch=controller(),seq=++subjectEditorSequence,school=state.school.id,branch=state.branch?.id??null;
- const active=()=>still(epoch)&&seq===subjectEditorSequence&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Classes'&&pane.isConnected&&!pane.hidden&&can.Classes();
+ const active=()=>still(epoch)&&seq===subjectEditorSequence&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Classes'&&pane.isConnected&&pane.open&&can.Classes();
  const all=async(table,columns,order,filters={})=>{
   const result=[];
   for(let offset=0;offset<=1000;offset+=200){
@@ -1669,8 +1669,14 @@ async function editClassSubjects(classId){
   }
   return result;
  };
- pane.hidden=false;pane.innerHTML='<h2>'+escapeText(row.name)+' · Subjects</h2><p role="status">Loading subjects…</p>';
- pane.scrollIntoView({block:'nearest'});
+ const header='<div class="class-subject-link-header"><h2 id="class-subject-assign-title">Assign subjects · '+escapeText(row.name)+'</h2><button type="button" class="quiet" data-close-subject-editor autofocus>Close</button></div>';
+ let saving=false;
+ function close(){if(!saving)pane.close();}
+ function cancel(e){if(saving)e.preventDefault();}
+ pane.addEventListener('cancel',cancel);
+ pane.addEventListener('close',()=>pane.removeEventListener?.('cancel',cancel),{once:true});
+ function render(content){pane.innerHTML=header+content;pane.querySelector('[data-close-subject-editor]').addEventListener('click',close);}
+ render('<p role="status">Loading subjects…</p>');pane.showModal();
  try{
   const [subjects,links]=await Promise.all([
    all('school_subjects','id,name','name.asc,id.asc'),
@@ -1680,26 +1686,24 @@ async function editClassSubjects(classId){
   let previous=links.map(r=>r.subject_id);
   const assigned=new Set(previous);
   if(previous.some(id=>!subjects.some(s=>s.id===id)))throw new ApiError(409);
-  const heading='<h2>'+escapeText(row.name)+' · Subjects</h2>';
-  if(!subjects.length){pane.innerHTML=heading+empty('Add subjects to the school list first.')+button('Open subjects','Subjects');return;}
-  pane.innerHTML=heading+'<p>Choose the subjects taught in this class. Timetable entries stay unchanged.</p>'+
+  if(!subjects.length){render(empty('Add subjects to the school list first.')+button('Open subjects','Subjects'));return;}
+  render('<p>Choose the subjects taught in this class. Timetable entries stay unchanged.</p>'+
    '<label>Find a subject<input type="search" data-class-subject-search placeholder="Search subjects"></label>'+
    '<form data-class-subject-form><fieldset><legend>Subjects taught</legend><div class="stack">'+
    subjects.map(r=>'<label data-subject-choice style="display:flex;align-items:center;gap:.55rem"><input style="width:auto;min-height:auto" type="checkbox" name="subject" value="'+escapeText(r.id)+'"'+(assigned.has(r.id)?' checked':'')+'> <span>'+escapeText(r.name)+'</span></label>').join('')+
-   '</div></fieldset><p data-subject-count class="muted"></p><button type="submit">Save subjects</button> <button type="button" class="quiet" data-close-subject-editor>Close</button><p role="status"></p></form>';
+   '</div></fieldset><p data-subject-count class="muted"></p><button type="submit">Save subjects</button><p role="status"></p></form>');
   const form=pane.querySelector('form'),search=pane.querySelector('[data-class-subject-search]'),message=form.querySelector('[role=status]'),submit=form.querySelector('button[type=submit]'),field=form.querySelector('fieldset');
   const choices=()=>new FormData(form).getAll('subject');
   function count(){form.querySelector('[data-subject-count]').textContent=choices().length+' selected';}
-  count();
+  count();search.focus();
   search.addEventListener('input',()=>{
    const query=search.value.trim().toLocaleLowerCase();
    for(const label of form.querySelectorAll('[data-subject-choice]'))label.style.display=label.textContent.toLocaleLowerCase().includes(query)?'flex':'none';
   });
   form.addEventListener('change',count);
-  form.querySelector('[data-close-subject-editor]').addEventListener('click',()=>{if(active()){++subjectEditorSequence;clear(pane);}});
   form.addEventListener('submit',async e=>{
    e.preventDefault();if(!active()||submit.disabled)return;
-   const selected=choices();submit.disabled=true;field.disabled=true;message.textContent='Saving…';
+   const selected=choices();saving=true;submit.disabled=true;field.disabled=true;message.textContent='Saving…';
    try{
     const saved=await rpc('schools_set_class_subjects',{p_school_id:school,p_class_id:classId,p_expected:previous,p_subject_ids:selected});
     if(!active())return;
@@ -1708,9 +1712,9 @@ async function editClassSubjects(classId){
     const cached=state.cache.classSubjects;
     if(cached){cached.rows=subjects.filter(r=>saved.includes(r.id));const summary=$('class-subject-summary');if(summary)summary.innerHTML=classSubjectSummary(cached.rows,cached.edges,cached.teachers,can.Classes());}
    }catch(error){if(active())message.textContent=error.code==='40001'?'Someone changed these subjects. Reopen this class before saving again.':nameError(error);}
-   finally{if(active()){submit.disabled=false;field.disabled=false;}}
+   finally{saving=false;if(active()){submit.disabled=false;field.disabled=false;}}
   });
- }catch(error){if(active())pane.innerHTML='<h2>'+escapeText(row.name)+' · Subjects</h2><p role="alert">'+escapeText(nameError(error))+'</p>';}
+ }catch(error){if(active())render('<p role="alert">'+escapeText(nameError(error))+'</p>');}
 }
 async function recordLinks(kind,id,subjectId){
  const ver=controller(),panel=$('record-links'),school=state.school?.id;

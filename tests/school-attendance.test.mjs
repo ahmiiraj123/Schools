@@ -12,9 +12,9 @@ const doc={createElement(tag){return {tag,ownerDocument:doc,kids:[],event:{},val
 function find(root,pred){if(pred(root))return root;for(const x of root.kids){const found=find(x,pred);if(found)return found}}
 const child=(root,txt)=>find(root,n=>n.textContent===txt);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function fixture(roles,scheduled=periods,accessible=classes,publicationOverrides={},rosterOverride=null){
+async function fixture(roles,scheduled=periods,accessible=classes,publicationOverrides={},rosterOverride=null,scopeOptions={}){
  const root=doc.createElement('div'),calls=[];
- await mountSchoolsAttendance(root,{school,roles,branchId:branch,rpc:async(fn,args)=>{
+ await mountSchoolsAttendance(root,{school,roles,branchId:branch,...scopeOptions,rpc:async(fn,args)=>{
   calls.push([fn,args]);switch(fn){
    case 'schools_attendance_subject_dashboard':return {classes:accessible,summary:data.summary};
    case 'schools_attendance_lessons':return scheduled;
@@ -72,6 +72,18 @@ child(owner.root,'Back to subjects').event.click();await tick();child(owner.root
 const status=find(owner.root,x=>x.id==='attendance-status');status.value='absent';status.event.change();await tick();
 assert.equal(owner.calls.at(-1)[1].p_status,'absent');assert.equal(owner.calls.at(-1)[1].p_lesson_id,scienceLesson);
 assert.equal(find(owner.root,x=>x.tag==='form'),undefined);
+let returned=false;
+const classOnly=await fixture(['owner'],periods,[...classes,{id:two,name:'Year 9A',summary:emptyStats,subjects:[]}],{},null,{initialClass:one,onReturnToClass:()=>{returned=true;}});
+assert.ok(child(classOnly.root,'Year 7A attendance summary'));
+assert.ok(!child(classOnly.root,'Year 9A')&&!child(classOnly.root,'Overall attendance')&&!child(classOnly.root,'Back to classes'));
+child(classOnly.root,'Maths').event.click();await tick();
+assert.equal(classOnly.calls.findLast(r=>r[0]==='schools_attendance_lessons')[1].p_class_id,one);
+const scopedDate=find(classOnly.root,x=>x.id==='attendance-date');scopedDate.value='2026-12-15';scopedDate.event.change();await tick();
+assert.ok(child(classOnly.root,'Year 7A attendance summary')&&!child(classOnly.root,'Year 9A'));
+child(classOnly.root,'Back to class').event.click();assert.equal(returned,true);
+const unavailable=await fixture(['owner'],periods,[{id:two,name:'Year 9A',summary:emptyStats,subjects:[]}],{},null,{initialClass:one});
+assert.ok(child(unavailable.root,'Attendance for this class is not available in the selected branch and date.'));
+assert.ok(!child(unavailable.root,'Year 9A')&&!child(unavailable.root,'Overall attendance'));
 const noLessons=await fixture(['teacher'],[],[]);
 assert.ok(find(noLessons.root,x=>x.textContent?.startsWith('No lessons are assigned to you')));
 const parent=await fixture(['parent']);assert.equal(find(parent.root,x=>x.tag==='form'),undefined);
