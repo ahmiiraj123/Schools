@@ -51,6 +51,7 @@ function nameError(error){
  if(error.code==='P0006')return error.serverMessage||'Check the month and any active rolling timetable.';
  if(error.code==='P0003')return 'That break overlaps a scheduled period, or the chosen period overlaps a branch break. Choose a different time.';
  if(error.code==='P0014')return error.serverMessage||'The class could not be promoted.';
+ if(error.code==='P0016')return error.serverMessage||'Link this teacher to the class subject in Teachers before scheduling.';
  if(error.code==='P0015')return error.serverMessage||'This subject already has a teacher in this class. Remove the old subject link first.';
  if(error.code==='23505'&&error.serverMessage?.includes('schools_one_teacher_per_subject'))return 'This subject already has a teacher in this class. Remove the old subject link first.';
  if(error.code==='P0013')return 'This subject is linked to a class, timetable, assignment or exam. No records were deleted.';
@@ -386,10 +387,10 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, scoped=state.branch?.id??null, token=state.token;
   const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===scoped&&state.screen===name&&can.Classes();
   const call=(route,values)=>{if(!active()||(scoped&&values.p_branch_id!==scoped))throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body:{...values,p_school_id:school},token});};
-  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=3'):import('./school-timetable-planner.mjs?v=4'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
+  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=3'):import('./school-timetable-planner.mjs?v=5'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
   if(!active())return;
   const allowed=branches.filter(b=>!scoped||scoped===b.id);
-  screen.innerHTML=title(name,name==='Timetable settings'?'Configure teacher qualifications, weekly lessons and a branch break.':name==='Timetable draft'?'Review and adjust the saved draft for this branch.':'Generate a timetable and review it in Timetable draft before publishing.')+
+  screen.innerHTML=title(name,name==='Timetable settings'?'Configure weekly lessons and a branch break. Teacher links come from Teachers and Classes.':name==='Timetable draft'?'Review and adjust the saved draft for this branch.':'Generate a timetable and review it in Timetable draft before publishing.')+
    '<div class="row tenant-actions">'+button('Back to timetable','Timetable')+'</div><div id="timetable-planner" class="stack"></div>';
   const all=async(table,columns,order,filters={})=>{
    const result=[];for(let offset=0;offset<=3000;offset+=250){
@@ -439,7 +440,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
   const active=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&can.Classes();
-  const mod=await import('./school-teachers.mjs?v=2');if(!active())return;
+  const mod=await import('./school-teachers.mjs?v=3');if(!active())return;
   screen.innerHTML=title(name,intros[name])+'<div id="teachers-panel" class="stack"></div>'+refreshButtons();
   await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:nameError,call:values=>{
    if(!active())throw new ApiError(403);
@@ -850,8 +851,8 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
  (rows.length?table(['Student','Class','Recorded status',...(editable?['Update']:[])],rows.map(r=>[text(r.display_name),text(lookup(classes,r.class_id)),current.has(r.id)?status(current.get(r.id)):'Not recorded',...(editable?['<form class="row" data-form="attendance"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('Status','status',['present','late','absent','excused'].map(v=>option(v,short(v)).replace(' value="'+v+'"', ' value="'+v+'"'+(current.get(r.id)===v?' selected':''))).join(''))+'<button type="submit" class="quiet">Save</button><div role="status"></div></form>']:[])])):empty('No accessible students for the attendance register.'));}
  case 'Timetable':{const activeTeachers=(teachers??[]).filter(r=>r.membership_active===true&&uuid(r.user_id));return (can.Classes()?'<div class="planner-timetable-actions">'+button('Timetable settings','Timetable settings')+button('Timetable draft','Timetable draft')+'<button type="button" class="action" data-target="Create timetable">Manage Rolling Monthly</button></div>':'')+(editable&&classes.length&&subjects.length?(activeTeachers.length?
- form('lesson','Schedule lesson','<p class="span muted">Add a one-off extra or makeup class without changing the rolling timetable.</p>'+classPicker()+subjectPicker()+select('Teacher','teacher',option('','Choose an active teacher')+activeTeachers.map((r,i)=>option(r.user_id,teacherLabel(r,i))).join(''))+
- field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"'),'Schedule lesson'):
+ form('lesson','Schedule lesson','<p class="span muted">Add a one-off extra or makeup class without changing the rolling timetable.</p>'+classPicker()+subjectPicker()+select('Teacher','teacher',option('','Choose class and subject first'))+
+ field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"')+'<p class="span muted" data-lesson-teacher-hint></p>','Schedule lesson'):
  empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):'')+
  '<div id="published-timetable"></div>';}
  case 'Learning':return (editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'')+
@@ -970,7 +971,7 @@ async function submitRecord(formEl){
   if(done!==true)throw new ApiError(502);
   if(still(ver))await openPage('Subjects',remove?'Subject deleted.':'Subject name updated.');
   return;}
- case 'lesson':if(state.screen!=='Timetable'||!state.cache.teachers?.some(row=>row.user_id===a.teacher&&row.membership_active===true)||!state.cache.classes.some(row=>row.id===a.class)||!state.cache.subjects.some(row=>row.id===a.subject)||!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
+ case 'lesson':if(state.screen!=='Timetable'||!state.cache.lessonChoices?.some(row=>row.class_id===a.class&&row.subject_id===a.subject&&row.teacher_user_id===a.teacher)||!state.cache.classes.some(row=>row.id===a.class)||!state.cache.subjects.some(row=>row.id===a.subject)||!uuid(a.teacher)||datetime(a.end)<=datetime(a.start))throw new ApiError(400);
  await payload('school_lessons',{...scope,class_id:a.class,subject_id:a.subject,teacher_user_id:a.teacher,begins_at:datetime(a.start),ends_at:datetime(a.end),room:a.room.trim().toLowerCase()});break;
  case 'assignment':if(a.publish==='true'&&(!a.due||Date.parse(a.due)<=Date.now()))throw new ApiError(400);await payload('school_assignments',{...scope,class_id:a.class,subject_id:a.subject,title:a.title.trim(),instructions:a.instructions.trim(),due_at:datetime(a.due),published:a.publish==='true'});break;
  case 'documentRegister':await rpc('schools_register_document',{...schoolKey,p_title:a.title.trim(),p_kind:a.kind,p_extension:a.extension});break;
@@ -1255,13 +1256,33 @@ async function setupPublishedSchedule(run,label){
 }
 function setupLessonRoom(){
  const f=screen.querySelector('form[data-form=lesson]');if(!f)return;
- const classSelect=f.querySelector('[name=class]'),room=f.querySelector('[name=room]');
- let automatic='';
+ const classSelect=f.querySelector('[name=class]'),subject=f.querySelector('[name=subject]'),teacher=f.querySelector('[name=teacher]'),
+  room=f.querySelector('[name=room]'),hint=f.querySelector('[data-lesson-teacher-hint]'),submit=f.querySelector('button[type=submit]');
+ if(!classSelect||!subject||!teacher||!room||!hint||!submit)return;
+ const run=controller(),school=state.school.id;let automatic='',seq=0;
+ async function load(){
+  const version=++seq,cid=classSelect.value,sid=subject.value,active=()=>still(run)&&version===seq&&f.isConnected;
+  teacher.innerHTML=option('','Choose class and subject first');teacher.disabled=true;submit.disabled=true;state.cache.lessonChoices=[];hint.textContent='';
+  if(!state.cache.classes.some(c=>c.id===cid)||!state.cache.subjects.some(s=>s.id===sid))return;
+  hint.textContent='Checking the linked teacher…';
+  try{
+   const matches=await records('school_teacher_subjects','class_id,subject_id,teacher_user_id',{school,limit:200,filters:{class_id:cid,subject_id:sid}});
+   if(!active())return;
+   const teachers=state.cache.teachers.filter(r=>r.membership_active===true&&matches.some(x=>x.teacher_user_id===r.user_id));
+   if(teachers.length!==1){hint.textContent=teachers.length?'More than one teacher is linked. Resolve this in Teachers before scheduling.':'Link a teacher to this class subject in Teachers first.';return;}
+   const t=teachers[0];
+   state.cache.lessonChoices=matches.filter(x=>x.teacher_user_id===t.user_id&&x.class_id===cid&&x.subject_id===sid);
+   teacher.innerHTML=option(t.user_id,teacherLabel(t));teacher.value=t.user_id;teacher.disabled=false;submit.disabled=false;hint.textContent='';
+  }catch(error){if(active())hint.textContent=nameError(error);}
+ }
  classSelect.addEventListener('change',()=>{
-  if(room.value&&room.value!==automatic)return;
-  automatic=state.cache.classes?.find(row=>row.id===classSelect.value)?.room_number??'';
-  room.value=automatic;
+  if(!room.value||room.value===automatic){
+   automatic=state.cache.classes?.find(row=>row.id===classSelect.value)?.room_number??'';
+   room.value=automatic;
+  }
+  void load();
  });
+ subject.addEventListener('change',()=>void load());void load();
 }
 let subjectEditorSequence=0;
 async function editClassSubjects(classId){
@@ -1366,8 +1387,7 @@ async function recordLinks(kind,id){
    if(edges.length)content+='<details><summary>Remove a subject from a teacher</summary>'+form('teacherSubject','Remove subject',
     hidden+hiddenField('active','false')+select('Teacher','user',options(assigned.filter(item=>edges.some(edge=>edge.teacher_user_id===item.user_id))))+selected,'Remove subject')+'</details>';
   }
-  if(assigned.length)content+='<details><summary>Detach teacher from this class</summary><p class="muted">Detaching also removes their subject links for this class. Scheduled lessons may prevent detaching.</p>'+form('teacherLink','Detach teacher',
-   hidden+hiddenField('active','false')+select('Teacher','user',options(assigned)),'Detach teacher')+'</details>';
+  content+='<p class="muted">A teacher is linked to this class while at least one subject is assigned.</p>'+button('Open Teachers','Teachers');
  }else content+=form('guardianLink','Link or detach a verified guardian',hidden+field('Existing school account UUID','text','user','required maxlength="36"')+action+'<label><input style="width:auto;min-height:auto" type="checkbox" name="verified" value="yes"> I verified the guardian’s relationship and access rights before linking.</label>','Save link');
  if(!teacher){content+='<p class="muted">Student login link: '+escapeText(row.user_id||'Not linked')+'</p>'+form('studentLink','Link or detach the student login',hidden+field('Existing student account UUID','text','user','required maxlength="36" value="'+escapeText(row.user_id??'')+'"')+select('Link status','active',option('true','Link')+option('false','Detach')),'Save student login link')}
  panel.innerHTML=content;panel.scrollIntoView({block:'nearest'});
