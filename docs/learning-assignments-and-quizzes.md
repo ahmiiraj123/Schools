@@ -15,3 +15,13 @@ The teacher sets one correct option for every quiz question. The answer key is h
 Set **Time limit (minutes)** when creating a quiz. The countdown starts only when the student selects **Start quiz**, not when they first open the quiz. Their answers are saved as they select them. The same attempt and end time are restored after a refresh; the timer keeps running while the tab is closed or the device is offline.
 
 When the timer or the quiz deadline expires, whichever is earlier, the server submits the answers it has saved and scores them. Unanswered questions receive no marks. The student can see the score after returning online. Previously published untimed quizzes keep their existing submission flow.
+
+## Choosing a quiz deadline
+
+The **Quiz deadline** is the last date and time students can submit. With **Post now**, pick a time in the future. With **Schedule**, the deadline must be later than **Post at**, which is when the quiz first becomes available. The optional time limit is separate: it starts when each student chooses **Start quiz** and cannot extend beyond the deadline.
+
+For newly published quizzes, **Fail · Not attempted** is a separate Learning outcome that appears after the deadline for eligible students who did not attempt the quiz. A completed or automatically graded attempt keeps its score. This outcome does not change exam marks or previously published quizzes.
+
+## Passing marks
+
+The teacher can set **Passing marks** out of the number of questions, for example 6 out of 10. An attempted quiz passes at that score or above and fails below it. It still shows the exact score. Leaving passing marks blank keeps the quiz score-only for attempted quizzes; **Fail · Not attempted** remains separate.
