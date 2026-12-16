@@ -70,3 +70,29 @@ test('latest panels take one record; past pages exclude it without hiding the se
  assert.match(examNavigationMarkup({panel:'exams',view:'latest'}).secondary,/Latest exam.*Past exams.*Upcoming/);
  assert.match(examNavigationMarkup({panel:'results',view:'latest-result'}).secondary,/Latest result.*Past results/);
 });
+
+test('only subject results already published are labelled Result released',async()=>{
+ const {mountSchoolExams}=await import('../school-exams.mjs');
+ const children=new Map();
+ const root={classList:{add(){}},querySelector(k){
+  if(!children.has(k))children.set(k,{innerHTML:'',querySelector:()=>null});
+  return children.get(k);
+ },addEventListener(type,callback){this[type]=callback;}};
+ const exam={id:'g',name:'Midterm',class_name:'8A',papers:[
+  {id:'p',subject:'Maths',published:true,schedule_published:true},
+  {id:'q',subject:'English',published:false,schedule_published:true,review_state:'pending'},
+  {id:'r',subject:'Science',published:true,schedule_published:true,correction_state:'pending'}]};
+ await mountSchoolExams(root,{active:()=>true,editable:false,teacher:true,owner:false,read:async()=>[exam],errorText:String});
+ const click=(examAction,id)=>root.click({target:{closest:()=>({dataset:{examAction,id}})}});
+ const rows=()=>[...children.get('[data-exam-list]').innerHTML.matchAll(/<tr><td[\s\S]*?<\/tr>/g)].map(m=>m[0]);
+ await click('open','g');
+ assert.match(rows()[0],/Maths<\/strong>.*Result released/);
+ assert.match(rows()[1],/English.*Published/);
+ assert.doesNotMatch(rows()[1],/Result released/);
+ assert.match(rows()[2],/Science<\/strong>.*Result released/);
+ await click('panel','results');await click('view','work');await click('open','g');
+ assert.equal((rows()[0].match(/Result released/g)||[]).length,1);
+ assert.match(rows()[1],/Awaiting owner approval/);
+ assert.doesNotMatch(rows()[1],/Result released/);
+ assert.match(rows()[2],/Result released.*Correction waiting approval/);
+});

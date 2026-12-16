@@ -52,7 +52,8 @@ export function examListMarkup(exams,{view='latest',firstPage=true}={}){
  }).join(''):'<p class="empty exam-empty">'+emptyIcon+'<span>'+esc(empty[view]??empty.latest)+'</span></p>';
 }
 
-function paperStatus(p){return p.correction_state==='pending'?'Correction waiting approval':p.published?'Published':p.review_state==='pending'?'Awaiting owner approval':'Draft';}
+const releasedResult=p=>p.published===true?badge('Result released','success'):'';
+function paperStatus(p){return p.correction_state==='pending'?'Correction waiting approval':p.published?'Result released':p.review_state==='pending'?'Awaiting owner approval':'Draft';}
 function paperTone(p){return p.correction_state==='pending'||p.review_state==='pending'?'warning':p.published?'success':'neutral';}
 function paperListMarkup(exam,editable,view){
  const dates=scheduleView(view),manage=editable&&['latest','past-exams'].includes(view),canEditDates=dates&&editable;
@@ -62,9 +63,9 @@ function paperListMarkup(exam,editable,view){
   (manage&&exam.has_unpublished_dates?'<form class="exam-date-publish" data-publish-dates><p class="muted">Publish future and ongoing exam dates without releasing any marks.</p>'+
    '<button type="submit" class="action">Publish exam dates</button></form>':'')+
   '<div class="scroll exam-table-wrap"><table class="table exam-table"><thead><tr>'+cols+'</tr></thead><tbody>'+
-  array(exam.papers).map(p=>'<tr><td data-label="Subject"><strong>'+esc(p.subject)+'</strong></td><td data-label="Scheduled">'+esc(dateText(p.scheduled_at,exam.time_zone))+'</td>'+
+  array(exam.papers).map(p=>'<tr><td data-label="Subject"><strong>'+esc(p.subject)+'</strong>'+(dates&&p.published===true?'<br>'+releasedResult(p):'')+'</td><td data-label="Scheduled">'+esc(dateText(p.scheduled_at,exam.time_zone))+'</td>'+
    (dates?'<td data-label="Exam dates">'+badge(p.schedule_published?'Published':'Draft',p.schedule_published?'success':'neutral')+'</td>'+
-   (canEditDates?'<td class="exam-table-action">'+(!p.published?button('edit-date','Edit date',p.id):'<span class="muted">Date locked</span>')+'</td>':''):'<td data-label="Status">'+badge(paperStatus(p),paperTone(p))+'</td><td class="exam-table-action">'+button('paper',
+   (canEditDates?'<td class="exam-table-action">'+(!p.published?button('edit-date','Edit date',p.id):'<span class="muted">Date locked</span>')+'</td>':''):'<td data-label="Status">'+(p.correction_state==='pending'&&p.published===true?releasedResult(p)+' ':'')+badge(paperStatus(p),paperTone(p))+'</td><td class="exam-table-action">'+button('paper',
     view==='review'?(p.correction_state==='pending'?'Review correction':'Review marks'):
     view==='work'&&p.published&&p.teacher_can_mark?'View or correct marks':
     view==='work'&&!p.published&&p.review_state!=='pending'&&(editable||p.teacher_can_mark)?'Record marks':'View results',p.id)+'</td>')+'</tr>').join('')+
