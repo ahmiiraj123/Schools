@@ -37,25 +37,28 @@ function ownsSessionToken(token){return !!token&&(token===state.token||tokenHist
 function noteOnline(session=authSession){
  if(!session||session!==authSession)return;
  session.lastOnline=Date.now();
- if(session.verified)tabSession.save(session);
+ if(session.verified&&!session.family)tabSession.save(session);
 }
 function scheduleSessionRefresh(retry=false){
  clearTimeout(state.timer);const session=authSession;if(!session)return;
- const now=Date.now(),idle=session.lastOnline+ONLINE_IDLE_MS-now;
+ const now=Date.now(),idle=session.familyEligible?Infinity:session.lastOnline+ONLINE_IDLE_MS-now;
  const wait=session.refresh_token?Math.max(1000,retry?30000:session.expiresAt-now-REFRESH_MARGIN_MS):Math.max(1000,session.expiresAt-now);
  state.timer=setTimeout(()=>{if(authSession!==session)return;if($('screen').hidden&&session.verified){void resumeWorkspaceConnection();return;}void refreshWorkspaceSession().catch(()=>{});},Math.max(0,Math.min(wait,idle)));
 }
 function expiry(session,restored=false){
  const lastOnline=restored?session.lastOnline:Date.now();
  authSession={access_token:session.access_token,refresh_token:typeof session.refresh_token==='string'?session.refresh_token:'',
-  expiresAt:restored?session.expiresAt:expiryAt(session),lastOnline,verified:restored};
+  expiresAt:restored?session.expiresAt:expiryAt(session),lastOnline,verified:restored,family:restored&&session.family===true,familyEligible:restored&&(session.family===true||session.familyEligible===true),familyId:restored?session.familyId:null};
  tokenHistory.clear();
  scheduleSessionRefresh();
 }
 async function refreshWorkspaceSession(force=false){
  const session=authSession;if(!session)return state.token;
  const now=Date.now();
- if(now-session.lastOnline>=ONLINE_IDLE_MS){resetSession('Schools was offline for 24 hours. Sign in again.');throw new ApiError(401,'session_expired');}
+ if(session.family&&tabSession.readFamily?.()?.familyId!==session.familyId){
+  resetSession('This Schools session was signed out in another tab.',false);throw new ApiError(401,'family_session_removed');
+ }
+ if(!session.familyEligible&&now-session.lastOnline>=ONLINE_IDLE_MS){resetSession('Schools was offline for 24 hours. Sign in again.');throw new ApiError(401,'session_expired');}
  if(!force&&session.expiresAt-now>REFRESH_MARGIN_MS)return session.access_token;
  if(!session.refresh_token){
   if(session.expiresAt>now)return session.access_token;
@@ -64,8 +67,21 @@ async function refreshWorkspaceSession(force=false){
  if(refreshRun?.session===session)return refreshRun.promise;
  const attempt=requestEpoch;
  const run={session,promise:null};refreshRun=run;
- run.promise=(async()=>{
+ const rotate=async()=>{
   try{
+   if(authSession!==session||attempt!==requestEpoch)throw new ApiError(401,'session_changed');
+   if(session.family){
+    const shared=tabSession.readFamily?.(),before=claims(session.access_token),candidate=claims(shared?.access_token);
+    if(!shared||shared.familyId!==session.familyId||candidate?.sub!==before?.sub||candidate?.session_id!==before?.session_id||candidate?.aal!==before?.aal)
+     throw new ApiError(401,'family_session_removed');
+    if(shared.refresh_token!==session.refresh_token){
+     tokenHistory.add(session.access_token);
+     state.token=session.access_token=shared.access_token;session.refresh_token=shared.refresh_token;session.expiresAt=shared.expiresAt;
+     session.lastOnline=shared.lastOnline;
+     if(session.expiresAt-Date.now()>REFRESH_MARGIN_MS){await verifyFamilyEligibility(session,attempt);scheduleSessionRefresh();return state.token;}
+    }
+   }
+   const previousRefresh=session.refresh_token;
    const result=await apiRaw('/auth/v1/token?grant_type=refresh_token',{method:'POST',token:'',body:{refresh_token:session.refresh_token}});
    if(authSession!==session||attempt!==requestEpoch)throw new ApiError(401,'session_changed');
    const previous=claims(session.access_token),next=claims(result?.access_token);
@@ -74,19 +90,28 @@ async function refreshWorkspaceSession(force=false){
     ||expiryAt(result)<=Date.now())throw new ApiError(401,'refresh_identity_changed');
    tokenHistory.add(session.access_token);if(tokenHistory.size>72)tokenHistory.delete(tokenHistory.values().next().value);
    state.token=session.access_token=result.access_token;session.refresh_token=result.refresh_token;session.expiresAt=expiryAt(result);
-   noteOnline(session);scheduleSessionRefresh();return state.token;
+   noteOnline(session);
+   if(session.family){
+    if(!tabSession.saveFamily?.(session,previousRefresh))throw new ApiError(401,'family_session_removed');
+   }
+   if(session.familyEligible)await verifyFamilyEligibility(session,attempt);
+   scheduleSessionRefresh();return state.token;
   }catch(error){
    if(authSession===session&&attempt===requestEpoch){
-    if(error.code==='refresh_identity_changed'||[400,401,403].includes(error.status)&&error.code!=='over_request_rate_limit')
+    if(error.code==='family_session_removed')resetSession('This Schools session was signed out in another tab.',false);
+    else if(error.code==='family_role_changed')resetSession('Your Schools access changed. Sign in again.');
+    else if(error.code==='refresh_identity_changed'||[400,401,403].includes(error.status)&&error.code!=='over_request_rate_limit')
      resetSession('Session expired or was revoked. Sign in again.');
     else scheduleSessionRefresh(true);
    }
    throw error;
   }finally{if(refreshRun===run)refreshRun=null;}
- })();
+ };
+ run.promise=session.family&&tabSession.familyLock?tabSession.familyLock(rotate):rotate();
  return run.promise;
 }
-function resetSession(reason=''){
+function resetSession(reason='',clearRemembered=true){
+ if(clearRemembered&&authSession?.family)tabSession.clearFamily?.(authSession.familyId);
  $('school-onboarding-invites')?.remove?.();
  $('student-login-notice')?.remove?.();
  tabSession.clear();authSession=null;refreshRun=null;tokenHistory.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
@@ -264,7 +289,14 @@ function startPlatformRequests(){
  void refreshPlatformRequests(true);
  if(typeof window.setInterval==='function')platformCountTimer=window.setInterval(()=>void refreshPlatformRequests(),30000);
 }
+async function verifyFamilyEligibility(session,attempt){
+ const eligible=await apiRaw('/rest/v1/rpc/schools_can_remember_family_session',{method:'POST',body:{},token:session.access_token});
+ if(session!==authSession||attempt!==requestEpoch)throw new ApiError(401,'session_changed');
+ if(eligible!==true)throw new ApiError(409,'family_role_changed');
+ return true;
+}
 async function startSession(session,attempt,restored=false){
+ if(!restored)tabSession.clearFamily?.();
  state.token=session.access_token;expiry(session,restored);const openingSession=authSession;
  try{
  const user=await api('/auth/v1/user');
@@ -278,6 +310,22 @@ async function startSession(session,attempt,restored=false){
  ]);
  if(attempt!==requestEpoch)return;
  if(!Array.isArray(gate))throw new ApiError(502);
+ const hasOnlyFamily=Array.isArray(members)&&members.length>0&&members.every(m=>m.role==='student'||m.role==='parent')&&!Array.isArray(platform);
+ if(openingSession.familyEligible){
+  if(!hasOnlyFamily)throw new ApiError(409,'family_role_changed');
+  await verifyFamilyEligibility(openingSession,attempt);
+ }else if(hasOnlyFamily&&openingSession.refresh_token){
+  let eligible=false;
+  try{eligible=await verifyFamilyEligibility(openingSession,attempt);}catch{}
+  if(attempt!==requestEpoch||authSession!==openingSession)return;
+  const sessionId=claims(openingSession.access_token)?.session_id;
+  if(eligible){
+   openingSession.familyEligible=true;
+   if(sessionId&&tabSession.familyAvailable?.()){openingSession.familyId=sessionId;openingSession.family=tabSession.saveFamily?.(openingSession)===true;}
+   scheduleSessionRefresh();
+  }
+ }
+ if(attempt!==requestEpoch||authSession!==openingSession)return;
  state.members=Array.isArray(members)?members:[];
  state.schools=gate.map(row=>({id:row.school_id,name:row.school_name,gate:row}));
  state.platform=Array.isArray(platform);startPlatformRequests();
@@ -293,7 +341,7 @@ async function startSession(session,attempt,restored=false){
  }catch(error){if(attempt===requestEpoch){
   if(restored&&authSession===openingSession&&(error.status===undefined||error.status===429||error.status>=500)){
    scheduleSessionRefresh(true);const opening=$('session-opening')?.querySelector('[role=status]');if(opening)opening.textContent='Schools is reconnecting to restore your session…';
-  }else{const token=state.token;resetSession(nameError(error));void revoke(token);}
+  }else{const token=state.token;resetSession(error.code==='family_role_changed'?'Your Schools access changed. Sign in again.':nameError(error));void revoke(token);}
  }}
 }
 async function showOnboardingInvites(attempt){
@@ -924,41 +972,65 @@ async function classDirectoryPage(run,notice,classId,offset){
  if(classId&&!result.some(r=>r.id===classId)){void openPage('Classes','That class is not available in the selected branch.');return;}
  const list=Array.isArray(result)?result:[];
  state.cache={branches,list,classes:list,classYear:year};
+ const mayCount=canManage||role('teacher');
+ const classIds=list.slice(0,50).map(c=>c.id).filter(uuid);
+ const countRequest=(mayCount&&classIds.length?rpc('schools_class_roster_counts',{p_school_id:school,p_class_ids:classIds,p_branch_id:branch}):Promise.resolve([]))
+  .then(rows=>new Map((Array.isArray(rows)?rows:[]).filter(x=>classIds.includes(x.class_id)&&Number.isInteger(x.student_count)&&x.student_count>=0).map(x=>[x.class_id,x.student_count]))).catch(()=>new Map());
+ const labelCount=n=>n+' '+(n===1?'student':'students');
+ const chevron='<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
  if(!classId){
+  const counts=await countRequest;if(!current())return;
   const canAdd=canManage&&branches.length>0;
-  screen.innerHTML='<div class="class-directory-heading">'+title('Classes',branch?'Select a class in '+lookup(branches,branch)+'.':'Select a class to open its details.')+
+  screen.innerHTML='<div class="class-directory-heading">'+title('Classes',branch?'Classes in '+lookup(branches,branch):'Choose a class to see its students, subjects and schedule.')+
    (canAdd?'<button type="button" class="action" data-class-add>Add class</button>':'')+'</div>'+note+
-   (list.length?'<ul class="class-directory">'+list.slice(0,50).map(r=>'<li><button type="button" data-open-class="'+text(r.id)+'"><span>'+text(r.name)+'</span><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>').join('')+'</ul>':empty('No classes found.'))+
+   (list.length?'<ul class="class-directory class-directory-grid">'+list.slice(0,50).map(r=>{
+    const total=counts.get(r.id);
+    return '<li><button class="class-directory-card" type="button" data-open-class="'+text(r.id)+'">'+
+     '<span class="class-directory-card-top"><small>'+text(lookup(branches,r.branch_id,'Branch'))+'</small>'+chevron+'</span>'+
+     '<strong>'+text(r.name)+'</strong><span class="class-directory-card-meta"><span>'+text(r.room_number?'Room '+r.room_number:'Room not assigned')+'</span><span>'+text(r.academic_year||'')+'</span></span>'+
+     (Number.isInteger(total)?'<span class="class-directory-count">'+labelCount(total)+'</span>':'')+'</button></li>';
+   }).join('')+'</ul>':empty('No classes found.'))+
    showPagePager(list.length,offset)+
    (canAdd?'<dialog id="class-create-dialog" aria-label="Add class"><div class="class-dialog-top"><button type="button" class="quiet" data-close-add-class aria-label="Close add class form">Cancel</button></div>'+classForm(branches,null,year)+'</dialog>':'');
   return;
  }
  const row=list[0], rosterKey='class-roster:'+classId, rosterOffset=state.page[rosterKey]??0;
  const rosterAllowed=canManage||role('teacher','receptionist','exam_officer');
- const [roster,subjects,settings,periods,teachers]=await Promise.all([
+ const [roster,subjects,settings,periods,teachers,counts]=await Promise.all([
   rosterAllowed?records('school_students','id,student_number,display_name',{school,filters:{class_id:classId},limit:51,offset:rosterOffset,order:'display_name.asc,id.asc'}).catch(()=>null):[],
   records('school_class_subjects','school_subjects(name)',{school,filters:{class_id:classId},limit:1000}).catch(()=>null),
   records('school_settings','timezone',{school,limit:1}).catch(()=>null),classPeriodRows(school,classId).catch(()=>null),
-  canManage?rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:classId}).catch(()=>[]):[]
+  canManage?rpc('schools_timetable_teachers',{p_school_id:school,p_class_id:classId}).catch(()=>[]):[],countRequest
  ]);
  if(!current())return;
  const zone=settings===null?null:periodZone(settings[0]?.timezone??'UTC'), teacherNames=canManage?new Map(teachers.map((r,i)=>[r.user_id,teacherLabel(r,i)])):null;
  const subjectNames=Array.isArray(subjects)?subjects.map(r=>r.school_subjects?.name).filter(Boolean).sort((a,b)=>a.localeCompare(b)):[];
  const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'">Assign subjects</button> <button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(classId)+'">Teacher links</button>':'')+
   (canEnrol?'<button type="button" class="action" data-class-add-student>Add student</button> <button type="button" class="quiet" data-promote-batch>Promote batch</button>':'');
- screen.innerHTML='<div class="row tenant-actions"><button type="button" class="quiet" data-target="Classes">Back to classes</button></div>'+
-  title(row.name,'Class details')+note+'<section class="card"><dl class="class-metadata">'+
+ const total=counts.get(classId);
+ const studentsSection=rosterAllowed?'<section class="card class-detail-roster"><div class="class-section-header"><h2>Students</h2>'+
+  (Number.isInteger(total)?'<span class="class-directory-count">'+labelCount(total)+'</span>':'')+'</div>'+
+  (roster===null?empty('The student list could not load.'):roster.length?
+   '<ul class="class-student-list">'+roster.slice(0,50).map(s=>{
+    const display=String(s.display_name??'Student'),initials=display.trim().split(/\s+/u).slice(0,2).map(part=>[...part][0]?.toLocaleUpperCase()||'').join('')||'?';
+    const summary='<span class="class-student-avatar" aria-hidden="true">'+text(initials)+'</span><span><strong>'+text(display)+'</strong><small>'+text(s.student_number)+'</small></span>';
+    return '<li>'+(canEnrol&&uuid(s.id)?'<button type="button" class="quiet class-student-row" data-class-student="'+text(s.id)+'">'+summary+chevron+'</button>':'<div class="class-student-row">'+summary+'</div>')+'</li>';
+   }).join('')+'</ul>':empty('No students in this class.'))+
+  '<div class="class-actions">'+(rosterOffset?'<button type="button" class="quiet" data-class-roster-page="-50">Previous students</button>':'')+
+  (roster?.length===51?'<button type="button" class="quiet" data-class-roster-page="50">Next students</button>':'')+'</div></section>':'';
+ state.cache.classRoster=Array.isArray(roster)?roster:[];
+ screen.innerHTML='<div class="row tenant-actions"><button type="button" class="quiet" data-target="Classes">Back to classes</button></div>'+note+
+  '<section class="card class-detail-hero"><div class="class-detail-head"><div><p class="eyebrow">Class overview</p><h1>'+text(row.name)+'</h1></div>'+
+  (Number.isInteger(total)?'<div class="class-detail-total"><strong>'+total+'</strong><span>Total students</span></div>':'')+'</div><dl class="class-metadata">'+
   '<div><dt>Branch</dt><dd>'+text(lookup(branches,row.branch_id))+'</dd></div><div><dt>Room</dt><dd>'+text(row.room_number||'—')+'</dd></div>'+
   '<div><dt>Academic year</dt><dd>'+text(row.academic_year||'—')+'</dd></div></dl>'+
   (acts?'<div class="class-actions">'+acts+'</div>':'')+'</section>'+
   '<section id="class-edit" class="card class-work-pane" hidden></section><section id="class-subject-editor" class="card class-work-pane" hidden></section>'+
   '<section id="record-links" class="card class-work-pane" hidden></section><section id="class-add-student" class="card class-work-pane" hidden></section>'+
-
-  '<section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):classSubjectSummary(subjectNames))+'</div>'+
-  '<h3>Subject timings</h3><p class="muted">From the timetable'+(zone?' · '+text(zone):'')+'</p>'+
-  (periods===null||zone===null?empty('Subject timings could not load.'):renderClassPeriods(periods,zone,teacherNames))+'</section>'+
-  (rosterAllowed?'<section class="card"><h2>Students</h2>'+(roster===null?empty('The student list could not load.'):roster.length?table(['Student','Student number'],roster.slice(0,50).map(s=>[text(s.display_name),text(s.student_number)])):empty('No students in this class.'))+
-   '<div class="class-actions">'+(rosterOffset?'<button class="quiet" type="button" data-class-roster-page="-50">Previous students</button>':'')+(roster?.length===51?'<button class="quiet" type="button" data-class-roster-page="50">Next students</button>':'')+'</div></section>':'')+refreshButtons();
+  '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
+  '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):classSubjectSummary(subjectNames))+'</div></section>'+
+  '<section class="card"><h2>Subject timings</h2><p class="muted">From the timetable'+(zone?' · '+text(zone):'')+'</p>'+
+  (periods===null||zone===null?empty('Subject timings could not load.'):renderClassPeriods(periods,zone,teacherNames))+'</section></div></div>'+refreshButtons();
 }
 function periodZone(zone){try{new Intl.DateTimeFormat('en',{timeZone:zone});return zone;}catch{return null}}
 function classClockParts(when,zone){
@@ -1406,6 +1478,11 @@ document.addEventListener('click',e=>{
   const key='class-roster:'+state.classDetail;state.page[key]=Math.max(0,(state.page[key]??0)+Number(b.dataset.classRosterPage));
   void openPage('Classes','',null,state.classDetail);return;
  }
+ if(b.dataset.classStudent&&state.screen==='Classes'&&state.classDetail&&manageStudentProfiles()){
+  const id=b.dataset.classStudent;
+  if(uuid(id)&&state.cache.classRoster?.some(row=>row.id===id)){state.studentDetail=id;void openPage('Student details');}
+  return;
+ }
  if(b.hasAttribute('data-promote-batch')&&state.screen==='Classes'&&uuid(state.classDetail)&&manageStudentProfiles()){
   const run=controller(),school=state.school?.id,cid=state.classDetail;
   const active=()=>still(run)&&state.screen==='Classes'&&state.school?.id===school&&state.classDetail===cid&&manageStudentProfiles();
@@ -1457,7 +1534,7 @@ function openWorkspace(){
   authMessage('The secure workspace is not configured. You can still use the fictional design preview.');
   finishOpening(false);return;
  }
- const restored=tabSession.restore();
+ const restored=tabSession.restore()??tabSession.readFamily?.();
  if(!restored){finishOpening(false);return;}
  const attempt=++requestEpoch;
  state.pending=true;submit.disabled=true;
@@ -1471,8 +1548,16 @@ async function resumeWorkspaceConnection(){
   finally{if(attempt===requestEpoch){state.pending=false;$('login').querySelector('button[type=submit]').disabled=!!authSession&&$('screen').hidden;}}
   return;
  }
- try{if(await refreshWorkspaceSession())await api('/auth/v1/user');}catch{}
+ try{if(await refreshWorkspaceSession()){
+  if(session.familyEligible)await verifyFamilyEligibility(session,requestEpoch);
+  await api('/auth/v1/user');
+ }}catch(error){if(authSession===session&&error.code==='family_role_changed')resetSession('Your Schools access changed. Sign in again.');}
 }
+window.addEventListener?.('storage',event=>{
+ const session=authSession;
+ if(session?.family&&tabSession.familyChanged?.(event)&&tabSession.readFamily?.()?.familyId!==session.familyId)
+  resetSession('This Schools session was signed out in another tab.',false);
+});
 window.addEventListener?.('online',()=>void resumeWorkspaceConnection());
 window.addEventListener?.('focus',()=>void resumeWorkspaceConnection());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void resumeWorkspaceConnection()});
