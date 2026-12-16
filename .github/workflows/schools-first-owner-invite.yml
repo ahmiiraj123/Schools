@@ -4,6 +4,9 @@ on:
     branches: [schools-first-owner-invite]
   pull_request:
     paths: ['supabase/migrations/*schools_first_owner_invites.sql','supabase/functions/schools-first-owner/**','tests/schools-first-owner*','.github/workflows/schools-first-owner-invite.yml']
+concurrency:
+  group: schools-owner-invite-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
