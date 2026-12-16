@@ -189,7 +189,16 @@ async function openPage(name,notice=''){
  if(name==='Documents'){
  const row=await loadDocumentIndex(offset);if(!still(run))return;
  state.cache=row;
- screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawDocuments(row,offset)+refreshButtons()+'</div>';return;
+ screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawDocuments(row,offset)+'<section id="policyTransfer" class="card" hidden></section>'+refreshButtons()+'</div>';
+ const origin=window.location?.origin, configured=window.SCHOOLS_POLICY_FILE_ORIGIN, schoolId=state.school?.id;
+ const isCurrent=()=>still(run)&&state.screen===name&&state.school?.id===schoolId&&role('owner','administrator');
+ if(configured&&origin===configured&&host&&isCurrent()){
+  try {
+   const policy=await import('./school-policy-transfer.mjs');
+   if(isCurrent()&&policy.allowed(origin,configured))reportCleanup=policy.mount($('policyTransfer'),{rpc,rows:row.docs,origin,configured,host,key,token:state.token,schoolId,isCurrent});
+  } catch { /* Preserve the metadata register when transfers are unavailable. */ }
+ }
+ return;
  }
  if(['Inventory','Visitors','Payroll','Academic reports','Family services','Calendar & progression','Canteen','Hostel','Nurse follow-ups'].includes(name)){
  const token=state.token, schoolId=state.school?.id;
