@@ -5,12 +5,12 @@ const noScore=new Set(['missed','not_attempted','not_recorded','pending','submit
 const toNumber=value=>typeof value==='number'||typeof value==='string'&&value.trim()!==''?Number(value):NaN;
 const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:2});
 const kind=row=>row.source==='online'?'Online quiz':row.source==='physical'?'In-class test':row.source==='exam'?'Exam':null;
-export async function mountStudentPerformance(root,{call,current,studentId,branchId=null,studentName='',errorText=()=>''}){
+export async function mountStudentPerformance(root,{call,current,studentId,branchId=null,studentName='',view='performance',errorText=()=>''}){
  const doc=root.ownerDocument;
  const el=(tag,text='',className='')=>{const n=doc.createElement(tag);n.textContent=text;if(className)n.className=className;return n;};
  const button=label=>{const n=el('button',label,'quiet');n.type='button';return n;};
  let revision=0,offset=0,verifiedStudentId=studentId??null,latest=null,firstPage=null;
- const request='schools_assessment_performance';
+ const inClass=view==='in_class',request=inClass?'schools_my_in_class_results':'schools_assessment_performance';
  const status=row=>Object.hasOwn(statuses,row.status)?statuses[row.status]:'Not recorded';
  const name=row=>row.title||'Assessment';
  const date=row=>typeof row.assessment_date==='string'&&/^\d{4}-\d{2}-\d{2}/.test(row.assessment_date)?row.assessment_date.slice(0,10):'Date not recorded';
@@ -32,14 +32,15 @@ export async function mountStudentPerformance(root,{call,current,studentId,branc
   return card;
  }
  function history(records){
-  const card=el('section','','card stack');card.append(el('h3','Assessment history'));
+  const card=el('section','','card stack');card.append(el('h3',inClass?'In-class test results':'Assessment history'));
   for(const row of records){
    const item=el('article','','row');
    const summary=el('div');
    summary.append(el('strong',name(row)),el('div',[
-    date(row),kind(row),row.class_name,row.subject_name
+    date(row),inClass?null:kind(row),row.class_name,row.subject_name
    ].filter(Boolean).join(' · '),'muted'));
    const score=marks(row);
+   if(inClass&&toNumber(row.passing_marks)>0)summary.append(el('div','Passing marks: '+number.format(toNumber(row.passing_marks)),'muted'));
    const result=[status(row),score?number.format(score.points)+' / '+number.format(score.max):null].filter(Boolean).join(' · ');
    item.append(summary,el('span',result,'badge'));card.append(item);
   }
@@ -51,9 +52,9 @@ export async function mountStudentPerformance(root,{call,current,studentId,branc
   const loading=el('p','Loading performance…','muted');loading.setAttribute('role','status');root.replaceChildren(loading);
   let data;
   try{
-   data=nextOffset===0&&firstPage?firstPage:await call(request,{p_student_id:studentId??null,p_branch_id:branchId,p_limit:nextOffset===0?100:pageSize+1,p_offset:nextOffset});
+   data=nextOffset===0&&firstPage?firstPage:await call(request,inClass?{p_limit:pageSize+1,p_offset:nextOffset}:{p_student_id:studentId??null,p_branch_id:branchId,p_limit:nextOffset===0?100:pageSize+1,p_offset:nextOffset});
    const candidate=verifiedStudentId??data?.[0]?.student_id;
-   if(!Array.isArray(data)||data.some(row=>typeof candidate!=='string'||row?.student_id!==candidate))throw Error('Unverified student records');
+   if(!Array.isArray(data)||data.some(row=>typeof candidate!=='string'||row?.student_id!==candidate||(inClass&&row.source!=='physical')))throw Error('Unverified student records');
    if(active()){
     if(candidate)verifiedStudentId=candidate;
     if(nextOffset===0){firstPage=data;latest=data;}
@@ -69,9 +70,10 @@ export async function mountStudentPerformance(root,{call,current,studentId,branc
   offset=nextOffset;
   const wrap=el('div','','stack');
   if(studentName)wrap.append(el('p',studentName,'eyebrow'));
-  if(!data.length)wrap.append(el('p','No assessment results are available for this student yet.','note'));
+  if(!data.length)wrap.append(el('p',inClass?'No in-class test results have been published for you yet.':'No assessment results are available for this student yet.','note'));
   else{
-   wrap.append(graph(latest??data),history(data.slice(0,pageSize)));
+   if(!inClass)wrap.append(graph(latest??data));
+   wrap.append(history(data.slice(0,pageSize)));
    if(offset>0||data.length>pageSize){
     const pages=el('div','','row');
     if(offset>0){const prev=button('Previous results');prev.addEventListener('click',()=>{if(active())void load(offset-pageSize);});pages.append(prev);}

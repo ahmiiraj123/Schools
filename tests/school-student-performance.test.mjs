@@ -41,3 +41,11 @@ test('own profile resolves student scope server-side',async()=>{
  await mountStudentPerformance(root,{current:()=>true,call:async(_,args)=>{params=args;return [row];}});
  assert.equal(params.p_student_id,null);assert.ok(find(root,'Maths quiz'));
 });
+test('student Learning shows published physical results without a graph or another pupil selector',async()=>{
+ const root=new N('main'),requests=[];
+ await mountStudentPerformance(root,{view:'in_class',current:()=>true,call:async(...args)=>{
+  requests.push(args);return [{...row,source:'physical',status:'pass',passing_marks:5,marks:5}];}});
+ assert.deepEqual(requests,[['schools_my_in_class_results',{p_limit:11,p_offset:0}]]);
+ assert.ok(find(root,'In-class test results'));assert.ok(find(root,'Pass · 5 / 10'));assert.ok(find(root,'Passing marks: 5'));
+ assert.equal(all(root).filter(n=>n.tag==='progress').length,0);
+});
