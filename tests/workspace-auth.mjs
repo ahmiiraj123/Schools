@@ -21,10 +21,11 @@ const learningClass='00000000-0000-4000-8000-000000000504',otherLearningClass='0
 const learningSubject='00000000-0000-4000-8000-000000000506',otherLearningSubject='00000000-0000-4000-8000-000000000507';
 const createdAssignments=[];let quizResult=null;
 const quizId='00000000-0000-4000-8000-000000000510', physicalId='00000000-0000-4000-8000-000000000511';
+let timedNoAttempt=false;const noAttempt={status:'not_attempted',score:null,total:2};
 const timedId='00000000-0000-4000-8000-000000000512';
 let timedStarted=false,timedExpired=false,timedAnswers=[null,null],timedSaveHold=null,timedSaveFail=true,timedTick,timedRemaining=900000;
 const timedQuestions=[{prompt:'Timed question alpha',options:['Alpha','Beta']},{prompt:'Timed question gamma',options:['Gamma','Delta']}];
-const timedDetail=()=>({duration_minutes:15,server_now:new Date().toISOString(),started_at:timedStarted?'2026-01-01T00:00:00Z':null,expires_at:timedStarted?new Date(Date.now()+timedRemaining).toISOString():null,can_start:!timedStarted,can_submit:timedStarted&&!timedExpired,answers:timedStarted?timedAnswers:[],questions:timedStarted?timedQuestions:[],result:timedExpired?{score:1,total:2}:null});
+const timedDetail=()=>({duration_minutes:15,server_now:new Date().toISOString(),started_at:timedStarted?'2026-01-01T00:00:00Z':null,expires_at:timedStarted?new Date(Date.now()+timedRemaining).toISOString():null,can_start:!timedStarted,can_submit:timedStarted&&!timedExpired,answers:timedStarted?timedAnswers:[],questions:timedStarted?timedQuestions:[],result:timedExpired?{score:1,total:2,status:'fail',passing_marks:2}:null});
 const quizChoices=[{prompt:'What is <2+2>?',options:['<4>','5']}];
 
 let classCountMode=false,scienceLinked=false,teacherClassMode=false,teacherClassAssigned=true;const countedClass='00000000-0000-4000-8000-000000000125';
@@ -101,8 +102,8 @@ const fetch=async (url,options)=>{
   if(path.endsWith('schools_assignment_choices'))return jsonResponse(200,[
    {class_id:learningClass,class_name:'Linked class',subject_id:learningSubject,subject_name:'Linked science'},
    {class_id:otherLearningClass,class_name:'Other linked class',subject_id:otherLearningSubject,subject_name:'Other linked maths'}]);
-  if(path.endsWith('schools_post_timed_quiz')){
-   const a=JSON.parse(options.body),item={id:timedId,submission_type:'quiz',class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at,duration_minutes:a.p_duration_minutes};
+  if(path.endsWith('schools_post_timed_quiz')||path.endsWith('schools_post_quiz_with_rules')){
+   const a=JSON.parse(options.body),item={id:a.p_duration_minutes?timedId:'00000000-0000-4000-8000-000000000515',submission_type:'quiz',class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at,duration_minutes:a.p_duration_minutes,passing_marks:a.p_passing_marks};
    createdAssignments.push(item);return jsonResponse(200,item);
   }
   if(path.endsWith('schools_start_assignment_quiz')){timedStarted=true;return jsonResponse(200,timedDetail());}
@@ -112,12 +113,12 @@ const fetch=async (url,options)=>{
    if(timedSaveHold)await new Promise(resolve=>{timedSaveHold=resolve;});
    timedAnswers[i]=n;return jsonResponse(200,timedDetail());
   }
-  if(path.endsWith('schools_assignment_quiz')&&JSON.parse(options.body).p_assignment_id===timedId)return jsonResponse(200,timedDetail());
+  if(path.endsWith('schools_assignment_quiz')&&JSON.parse(options.body).p_assignment_id===timedId)return jsonResponse(200,timedNoAttempt?{...timedDetail(),questions:[],result:noAttempt}:timedDetail());
   if(path.endsWith('schools_post_assignment')){
    const a=JSON.parse(options.body),item={id:a.p_submission_type==='quiz'?quizId:a.p_submission_type==='physical'?physicalId:'00000000-0000-4000-8000-000000000508',submission_type:a.p_submission_type,class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at};
    createdAssignments.push(item);return jsonResponse(200,item);
   }
-  if(path.endsWith('schools_assignment_quiz_review'))return jsonResponse(200,{questions:quizChoices.map(q=>({...q,correct_option:0})),results:quizResult?[{student_name:'Student example',...quizResult}]:[]});
+  if(path.endsWith('schools_assignment_quiz_review'))return jsonResponse(200,{questions:quizChoices.map(q=>({...q,correct_option:0})),results:[{student_name:'Missed student',...noAttempt},{student_name:'Passed student',status:'pass',score:1,total:1,passing_marks:1},...(quizResult?[{student_name:'Student example',...quizResult}]:[])]});
   if(path.endsWith('schools_assignment_quiz'))return jsonResponse(200,{questions:quizChoices,result:quizResult,can_submit:!quizResult});
   if(path.endsWith('schools_submit_assignment_quiz')){quizResult={score:1,total:1};return jsonResponse(200,quizResult);}
   if(path.includes('school_assignments')){
@@ -314,14 +315,34 @@ await learningTab('quizzes');
 assert.match($('screen').innerHTML,/Create quiz/);assert.doesNotMatch($('screen').innerHTML,/Physical worksheet|Physical submission|Online submission/);
 const quizDraft={...teacherAssignment.data,submission_type:'quiz',title:'Quiz example',quiz_count:'1',quiz_0_prompt:'What is <2+2>?',quiz_0_count:'2',quiz_0_option_0:'<4>',quiz_0_option_1:'5',quiz_0_correct:''};
 teacherAssignment.data=quizDraft;const postedBeforeQuiz=postedRows().length;
+const deadlineMarkup=$('screen').innerHTML;
+assert.match(deadlineMarkup,/Quiz deadline \(your local time\)[\s\S]*?name="due"[\s\S]*?required[\s\S]*?data-quiz-composer/);
+const focusDue=teacherAssignment.querySelector('[name=due]');let focused=false;focusDue.focus=()=>{focused=true;};
+teacherAssignment.data={...quizDraft,due:''};await ctx.submitRecord(teacherAssignment);
+assert.equal(postedRows().length,postedBeforeQuiz);assert(focused);
+assert.match(teacherAssignment.querySelector('[role=status]').textContent,/Enter a date and time in Quiz deadline/);
+teacherAssignment.data={...quizDraft,mode:'schedule',due:'2098-01-01T10:00',schedule_at:'2099-01-01T10:00'};
+await ctx.submitRecord(teacherAssignment);
+assert.equal(postedRows().length,postedBeforeQuiz);assert.match(teacherAssignment.querySelector('[role=status]').textContent,/Quiz deadline must be later than Post at/);
+teacherAssignment.data=quizDraft;
 await ctx.submitRecord(teacherAssignment);assert.equal(postedRows().length,postedBeforeQuiz);
 teacherAssignment.data.quiz_0_correct='0';await ctx.submitRecord(teacherAssignment);
 assert.deepEqual(JSON.parse(postedRows().at(-1).body).p_questions,[{...quizChoices[0],correct_option:0}]);
 assert.match($('screen').innerHTML,/Quiz posted/);assert.equal(ctx.state.learningView,'quizzes');
-await ctx.homeworkDetails(quizId);assert.match($('homework-details').innerHTML,/Correct answer: &lt;4&gt;/);
-teacherAssignment.data={...teacherAssignment.data,title:'Timed quiz example',duration_minutes:'15'};
+await ctx.homeworkDetails(quizId);assert.match($('homework-details').innerHTML,/Correct answer: &lt;4&gt;/);assert.match($('homework-details').innerHTML,/Missed student[\s\S]*?Fail · Not attempted/);
+assert.match($('homework-details').innerHTML,/Passed student[\s\S]*?Pass/);
+assert.match($('screen').innerHTML,/Passing marks \(optional\)/);
+const rulesPosts=()=>requests.filter(r=>r.path.endsWith('schools_post_quiz_with_rules'));
+teacherAssignment.data={...teacherAssignment.data,title:'Quiz with passing marks',passing_marks:'2'};
 await ctx.submitRecord(teacherAssignment);
-assert.equal(JSON.parse(requests.find(r=>r.path.endsWith('schools_post_timed_quiz')).body).p_duration_minutes,15);
+assert.equal(rulesPosts().length,0);assert.match(teacherAssignment.querySelector('[role=status]').textContent,/whole number/);
+teacherAssignment.data.passing_marks='1';await ctx.submitRecord(teacherAssignment);
+assert.equal(JSON.parse(rulesPosts().at(-1).body).p_duration_minutes,null);
+assert.equal(JSON.parse(rulesPosts().at(-1).body).p_passing_marks,1);
+teacherAssignment.data={...teacherAssignment.data,title:'Timed quiz example',duration_minutes:'15',passing_marks:'2',quiz_count:'2',quiz_1_prompt:'Question 2',quiz_1_count:'2',quiz_1_option_0:'A',quiz_1_option_1:'B',quiz_1_correct:'1'};
+await ctx.submitRecord(teacherAssignment);
+assert.equal(JSON.parse(rulesPosts().at(-1).body).p_duration_minutes,15);
+assert.equal(JSON.parse(rulesPosts().at(-1).body).p_passing_marks,2);
 ctx.resetSession();role='student';await signin();await ctx.openPage('Learning');await learningTab('quizzes');
 assert.doesNotMatch($('screen').innerHTML,/Create quiz/);
 await ctx.homeworkDetails(quizId);
@@ -358,7 +379,8 @@ assert.match(timedPanel.innerHTML,/name="quiz_answer_0" value="0" checked/);
 assert.match(timedPanel.innerHTML,/name="quiz_answer_1" value="0" checked/);
 timedExpired=true;
 await new Promise(resolve=>setTimeout(resolve,120));timedTick();await micro();
-assert.match(timedPanel.innerHTML,/Score: 1 \/ 2/);
+assert.match(timedPanel.innerHTML,/<strong>Fail\.<\/strong> Score: 1 \/ 2/);
+timedNoAttempt=true;await ctx.homeworkDetails(timedId);assert.match(timedPanel.innerHTML,/Fail · Not attempted/);assert.doesNotMatch(timedPanel.innerHTML,/Score:|Start quiz|Timed question alpha/);
 ctx.resetSession();role='parent';await signin();await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');assert.match($('homework-details').innerHTML,/Private feedback/);assert.doesNotMatch($('homework-details').innerHTML,/Give private feedback|Submit your response/);
 assert(!($('nav').innerHTML.includes('School membership')));
 ctx.resetSession();role='owner';await signin();await ctx.openPage('Learning');assert.match($('screen').innerHTML,/data-form="assignment"/);assert.doesNotMatch($('screen').innerHTML,/data-form="teacherAssignment"/);await learningTab('quizzes');assert.match($('screen').innerHTML,/Create quiz/);await ctx.openPage('School membership');assert.equal(membershipMount.schoolId,'tenant-a');assert.equal(membershipMount.platform,false);
