@@ -25,3 +25,9 @@ For newly published quizzes, **Fail · Not attempted** is a separate Learning ou
 ## Passing marks
 
 The teacher can set **Passing marks** out of the number of questions, for example 6 out of 10. An attempted quiz passes at that score or above and fails below it. It still shows the exact score. Leaving passing marks blank keeps the quiz score-only for attempted quizzes; **Fail · Not attempted** remains separate.
+
+## In-class tests and student performance
+
+Open **Learning → In-class tests** to record a test or quiz held in class. Choose the class and subject, give the assessment a title and date, and set its maximum and passing marks. Record the marks for participating students and explicitly choose **Missed** when appropriate. A blank entry is not a zero or a missed test. Publish only when the results are ready to share.
+
+**Student performance** combines published in-class results and online quiz results for one pupil. The graph compares scored assessments as percentages even when their maximum marks differ. Missed assessments are listed separately and are not plotted as zero. Teachers see only authorized class subjects, students see their own results, and guardians see only their linked children.
