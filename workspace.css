@@ -318,3 +318,4 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .class-fee-control{display:flex;gap:.55rem;align-items:stretch}
 .class-fee-control input{min-width:0;max-width:13rem}
 .class-fee-control button{white-space:nowrap}
+.class-fee-in-dialog{border-top:1px solid rgba(127,127,127,.24);padding-top:1rem;margin-bottom:0}

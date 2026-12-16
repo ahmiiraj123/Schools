@@ -1231,15 +1231,13 @@ async function classDirectoryPage(run,notice,classId,offset){
   '<div><dt>Branch</dt><dd>'+text(lookup(branches,row.branch_id))+'</dd></div>'+
   '<div><dt>Academic year</dt><dd>'+text(row.academic_year||'—')+'</dd></div></dl>'+
   (acts?'<div class="class-actions">'+acts+'</div>':'')+'</section>'+
-  (role('owner','administrator')?'<section id="class-monthly-fee" class="card class-fee-card"><p role="status">Loading class fee…</p></section>':'')+
   '<dialog id="class-edit" aria-label="Edit class"></dialog><dialog id="class-subject-editor" class="class-subject-assign-dialog" aria-labelledby="class-subject-assign-title"></dialog>'+
   '<dialog id="record-links" class="class-subject-link-dialog" aria-labelledby="class-subject-link-title"></dialog><section id="class-add-student" class="card class-work-pane" hidden></section>'+
   '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
   '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):(teacherWorkspace()?teacherClassSubjectSummary(classSubjects,teacherSubjects,subjectRooms):classSubjectSummary(classSubjects,subjectEdges,teachers,canManage,subjectRooms)))+'</div></section>'+
   '<section class="card"><h2>Subject timings</h2><p class="muted">From the timetable'+(zone?' · '+text(zone):'')+'</p>'+
   (periods===null||zone===null?empty('Subject timings could not load.'):renderClassPeriods(periods,zone,teacherNames))+'</section></div></div>'+
- (role('owner','administrator')?'<section id="class-monthly-fee" class="card"><p role="status">Loading class fee…</p></section>':'')+refreshButtons();
- if(role('owner','administrator'))void setupClassMonthlyFee(school,classId,current);
+ refreshButtons();
 }
 function periodZone(zone){try{new Intl.DateTimeFormat('en',{timeZone:zone});return zone;}catch{return null}}
 function classClockParts(when,zone){
@@ -1779,8 +1777,8 @@ async function setupMonthlyFeeReport(run,students){
   });
  }catch(error){if(active())panel.textContent=nameError(error);}
 }
-async function setupClassMonthlyFee(school,classId,active){
- const panel=$('class-monthly-fee');if(!panel)return;
+async function setupClassMonthlyFee(school,classId,panel,active){
+ if(!panel)return;
  try{
   const ui=await import('./school-monthly-fees.mjs?v=simple-class-fee-1');if(!active())return;
   await ui.mountClassMonthlyFee(panel,{active,
@@ -1959,8 +1957,16 @@ document.addEventListener('click',e=>{
   if(state.classDetail!==b.dataset.editClass)return;
   const row=state.cache.list.find(r=>r.id===b.dataset.editClass),pane=$('class-edit');
   if(row&&pane&&!pane.open){
-   pane.innerHTML='<div class="class-dialog-top"><button type="button" class="quiet" data-close-edit-class aria-label="Close edit class form">Cancel</button></div>'+classForm(state.cache.branches,row);
+   const mayEditFee=role('owner','administrator'),school=state.school.id,run=controller(),classId=row.id;
+   pane.innerHTML='<div class="class-dialog-top"><button type="button" class="quiet" data-close-edit-class aria-label="Close edit class form">Close</button></div>'+
+    classForm(state.cache.branches,row)+(mayEditFee?'<section id="class-monthly-fee" class="class-fee-card class-fee-in-dialog"><p role="status">Loading class fee…</p></section>':'');
    pane.showModal();
+   if(mayEditFee){
+    const feePanel=pane.querySelector('#class-monthly-fee');
+    const feeActive=()=>still(run)&&state.school?.id===school&&state.screen==='Classes'&&state.classDetail===classId&&
+     pane.open&&pane.querySelector('#class-monthly-fee')===feePanel&&role('owner','administrator');
+    void setupClassMonthlyFee(school,classId,feePanel,feeActive);
+   }
   }
   return;
  }
