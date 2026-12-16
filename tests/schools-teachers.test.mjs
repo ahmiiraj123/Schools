@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import {mountSchoolTeachers,filterTeachers,teacherAvatar,teacherInitials} from '../school-teachers.mjs';
 class Element{
  constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.value='';this.disabled=false;}
- append(e){this.children.push(e);}
+ append(e){e.parent=this;this.children.push(e);}
+ showModal(){this.open=true;}
+ close(){this.open=false;this.fire('close');}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);}
  replaceChildren(){this.children=[];}
  setAttribute(k,v){this[k]=v;}
  addEventListener(k,f){this.listeners[k]=f;}
@@ -46,3 +49,29 @@ click('Back to classes');click('Back to teachers');click('Bilal');await tick();c
 assert.equal(byText(root,'Save assignments'),undefined);
 assert.ok(by(root,e=>e.type==='checkbox').disabled);
 console.log('Teacher profile cards, trusted avatar, navigation, conflict lock, review, unlink and inactive access passed.');
+
+assert.equal(byText(root,'Edit access'),undefined);
+const directory=new Element('div'),accessCalls=[];
+await mountSchoolTeachers(directory,{active:()=>true,call:async q=>q.p_teacher_id?{active:q.p_teacher_id==='t1',classes:[]}:{teachers},
+ errorText:()=> 'Unavailable',panelAccess:{
+  read:async id=>{accessCalls.push(['read',id]);return {panels:['attendance','classes'],can_mark_attendance:true};},
+  save:async (id,panels,mark)=>{accessCalls.push(['save',id,panels,mark]);return {panels,can_mark_attendance:mark};}
+ }});
+byText(directory,'Ayesha').parent.fire('click');await tick();
+assert.equal(byText(directory,'Edit access')['aria-haspopup'],'dialog');
+byText(directory,'Edit access').fire('click');await tick();
+const dialog=by(directory,e=>e.tag==='dialog');assert.equal(dialog.open,true);
+assert.ok(byText(dialog,'Edit access · Ayesha'));
+assert.equal(by(dialog,e=>e.value==='attendance').checked,true);
+assert.equal(by(dialog,e=>e.value==='timetable').checked,false);
+assert.equal(byText(dialog,'Save access').disabled,true);
+const mark=byText(dialog,'Mark and publish attendance').parent.children[0];
+mark.checked=false;mark.fire('change');
+await by(dialog,e=>e.tag==='form').fire('submit');
+assert.deepEqual(accessCalls,[['read','t1'],['save','t1',['classes','attendance'],false]]);
+assert.equal(byText(dialog,'Save access').disabled,true);
+assert.ok(byText(dialog,'Teacher access saved.'));
+byText(dialog,'Close').fire('click');assert.equal(by(directory,e=>e.tag==='dialog'),undefined);
+byText(directory,'Back to teachers').fire('click');byText(directory,'Bilal').parent.fire('click');await tick();
+assert.equal(byText(directory,'Edit access'),undefined);
+console.log('Teacher access native popup and attendance capability save passed.');

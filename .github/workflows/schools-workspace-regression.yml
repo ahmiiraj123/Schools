@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node tests/workspace-auth.mjs
-      - run: node --test tests/school-attendance.test.mjs tests/school-student-leave.test.mjs tests/school-student-details.test.mjs
+      - run: node --test tests/school-attendance.test.mjs tests/school-student-leave.test.mjs tests/school-student-details.test.mjs tests/school-teacher-overview.test.mjs tests/schools-teachers.test.mjs
       - run: node tests/account-recovery.mjs
       - run: node tests/pwa-safety.test.mjs
       - run: node tests/policy-file-browser.test.mjs
