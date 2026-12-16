@@ -1,20 +1,11 @@
 
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const iso=n=>n.toISOString().slice(0,10);
 const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const list=x=>Array.isArray(x)?x:[];
 const choice=(value,name)=>'<option value="'+esc(value)+'">'+esc(name)+'</option>';
 const key=(c,s,t='')=>[c,s,t].join('/');
 const clock=(value,zone)=>{try{return new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(value))}catch{return '—'}};
 const table=(header,rows)=>'<div class="scroll"><table class="table"><thead><tr>'+header.map(v=>'<th scope="col">'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
-function schoolMonday(zone,now=new Date()){
- const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
- const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
- const date=new Date(p.year+'-'+p.month+'-'+p.day+'T00:00:00Z');
- date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);
- return iso(date);
-}
-
 export function roomSettingsMarkup(rooms){
  return '<section class="card"><h2>Rooms</h2><p class="muted">Only available rooms in this branch are used for new periods. Changing a room’s status does not remove existing periods.</p>'+
   '<form data-add-room class="planner-fields"><label>Room name<input type="text" name="label" required maxlength="80" placeholder="e.g. Room 12"></label><label>Availability<select name="available"><option value="true">Available</option><option value="false">Unavailable</option></select></label><button class="action" type="submit">Add room</button></form>'+
@@ -131,7 +122,6 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
     body.querySelector('[data-planner-setup]').addEventListener('click',()=>{if(current())navigate('Timetable settings',branch)});return;
    }
 
-   const week=schoolMonday(data.plan.time_zone||'UTC');
    const month=(new Intl.DateTimeFormat('en-CA',{timeZone:data.plan.time_zone||'UTC',year:'numeric',month:'2-digit'}).formatToParts().filter(p=>p.type==='year'||p.type==='month').reduce((o,p)=>(o[p.type]=p.value,o),{}));
    const monthValue=month.year+'-'+month.month;
    let rollingState=data.rolling??{};
@@ -140,25 +130,15 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
       (rollingState.last_month?'<p class="muted">Last considered: '+esc(rollingState.last_month.slice(0,7))+' · '+esc(rollingState.last_added??0)+' added · '+esc(rollingState.last_skipped??0)+' skipped</p>':'')+
       '<button type="button" class="quiet" data-stop-rolling>Stop rolling timetable</button><p class="muted">Stopping does not remove periods already published.</p>':'<p>Not active for this branch.</p>')+
     (rollingState.last_note?'<p class="muted">'+esc(rollingState.last_note)+'</p>':'')+'<p role="status" data-rolling-message></p></section>';
-   body.innerHTML='<section class="card"><h2>Generate timetable</h2><p>Existing periods are kept. Drafts use only available rooms from this branch.</p>'+
-    '<form data-preview-plan><label>Schedule type<select name="period"><option value="weekly">Weekly</option><option value="monthly">One month only</option><option value="rolling">Rolling monthly</option></select></label>'+
-    '<label data-week-input>Week starting Monday<input type="date" name="week" value="'+esc(week)+'" min="'+esc(week)+'" required></label>'+
-    '<label data-month-input hidden>Month<input type="month" name="month" value="'+esc(monthValue)+'" min="'+esc(monthValue)+'" disabled required></label>'+
-    '<p class="muted" data-period-help></p><button class="action" type="submit">Generate draft</button><p role="status" data-draft-message></p></form></section>'+
-    '<section class="card" data-generated-plan hidden></section><div data-rolling-host>'+rollingPanel()+'</div>';
-   const form=body.querySelector('form'),date=form.elements.week,monthInput=form.elements.month,period=form.elements.period,
+   body.innerHTML='<div data-rolling-host>'+rollingPanel()+'</div>'+
+    '<section class="card"><h2>Generate Rolling Monthly timetable</h2><p>After publishing, the same weekly pattern repeats each month until you stop it. Existing periods are kept and conflicts are skipped.</p>'+
+    '<form data-preview-plan><label>Starting month<input type="month" name="month" value="'+esc(monthValue)+'" min="'+esc(monthValue)+'" required></label>'+
+    '<button class="action" type="submit">Generate draft</button><p role="status" data-draft-message></p></form></section>'+
+    '<section class="card" data-generated-plan hidden></section>';
+   const form=body.querySelector('form'),monthInput=form.elements.month,
     msg=form.querySelector('[data-draft-message]'),submit=form.querySelector('button[type=submit]'),result=body.querySelector('[data-generated-plan]');
    const rollingHost=body.querySelector('[data-rolling-host]');
    let publishing=false;
-   function invalidate(){
-    msg.textContent='';
-    date.disabled=period.value!=='weekly';monthInput.disabled=period.value==='weekly';
-    form.querySelector('[data-week-input]').hidden=date.disabled;form.querySelector('[data-month-input]').hidden=monthInput.disabled;
-    form.querySelector('[data-period-help]').textContent=period.value==='rolling'?
-     'A fixed weekly pattern from the first full upcoming week repeats each month until stopped. Conflicting periods are skipped, not moved.':
-     period.value==='monthly'?'Only dates within the selected calendar month are planned. Nothing repeats automatically.':'Only the selected week is planned.';
-   }
-   period.addEventListener('change',invalidate);date.addEventListener('change',invalidate);monthInput.addEventListener('change',invalidate);invalidate();
    rollingHost.addEventListener('click',async e=>{
     const b=e.target.closest('[data-stop-rolling]');if(!b||!current()||b.disabled||publishing)return;
     b.disabled=true;const status=rollingHost.querySelector('[data-rolling-message]');status.textContent='Stopping future months…';
@@ -176,19 +156,18 @@ export function mountTimetablePlanner(root,{mode,branches,initial,active,load,rp
    }
    form.addEventListener('submit',async e=>{
     e.preventDefault();if(!current()||submit.disabled||publishing)return;
-    const kind=period.value, day=kind==='weekly'?date.value:monthInput.value+'-01';
-    if(kind==='weekly'&&new Date(day+'T00:00:00Z').getUTCDay()!==1){msg.textContent='Choose a Monday.';return;}
-    if(kind==='rolling'&&rollingState.active){msg.textContent='Stop the existing rolling timetable before starting another.';return;}
+    const day=monthInput.value+'-01';
+    if(rollingState.active){msg.textContent='Stop the existing rolling timetable before starting another.';return;}
     if(data.draftState&&!form.elements.replace_draft?.checked){msg.textContent='Open the saved draft, or tick the replacement box first.';return;}
-    submit.disabled=true;selector.disabled=true;period.disabled=true;date.disabled=true;monthInput.disabled=true;
+    submit.disabled=true;selector.disabled=true;monthInput.disabled=true;
     msg.textContent='Generating and saving the draft…';
     try{
-     const saved=await rpc('schools_timetable_draft_checkout',{p_branch_id:branch,p_action:'generate',p_revision:data.draftState?.revision??0,p_input:{mode:kind,start:day,draft_id:data.draftState?.draft_id}});
+     const saved=await rpc('schools_timetable_draft_checkout',{p_branch_id:branch,p_action:'generate',p_revision:data.draftState?.revision??0,p_input:{mode:'rolling',start:day,draft_id:data.draftState?.draft_id}});
      if(!current())return;
      if(!saved?.draft||!Number.isInteger(saved.revision))throw Error('Draft not saved');
      navigate('Timetable draft',branch);
     }catch(error){if(current())msg.textContent=errorText(error);}
-    finally{if(current()){submit.disabled=false;selector.disabled=false;period.disabled=false;date.disabled=kind!=='weekly';monthInput.disabled=kind==='weekly';}}
+    finally{if(current()){submit.disabled=false;selector.disabled=false;monthInput.disabled=false;}}
    });
   }catch(error){if(current())body.innerHTML='<p role="alert">'+esc(errorText(error))+'</p>';}
  }

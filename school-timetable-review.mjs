@@ -109,22 +109,22 @@ export function removalRange(from,mode){
  const parts=from.split('-').map(Number),d=new Date(Date.UTC(parts[0],parts[1],0));
  return {from:from.slice(0,7)+'-01',days:d.getUTCDate()};
 }
-function openDeleteTimetable(anchor,{week,branch,call,active,onDeleted,errorText}){
- if(!active()||!week||!branch||anchor.querySelector('dialog'))return;
+function openDeleteTimetable(anchor,{month,branch,call,active,onDeleted,errorText}){
+ if(!active()||!month||!branch||anchor.querySelector('dialog'))return;
  const dialog=document.createElement('dialog');
  dialog.className='ttable-delete-dialog';dialog.setAttribute('aria-label','Delete timetable');
  dialog.innerHTML='<h2>Delete timetable</h2><p>'+esc(branch)+' only. Started periods and attendance are kept.</p>'+
-  '<form data-delete-periods><label>Date range<select name="scope"><option value="week">Displayed week</option><option value="month">Calendar month of displayed week</option></select></label>'+
+  '<form data-delete-periods><p>Current calendar month only.</p>'+
   '<p role="status" data-delete-result></p><div class="ttable-actions"><button class="quiet" type="button" data-delete-cancel>Cancel</button>'+
   '<button class="action ttable-delete-confirm" type="submit" disabled>Delete future periods</button></div></form>';
  anchor.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
- const form=dialog.querySelector('form'), scope=form.elements.scope,status=form.querySelector('[data-delete-result]'),confirm=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-delete-cancel]');
+ const form=dialog.querySelector('form'), status=form.querySelector('[data-delete-result]'),confirm=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-delete-cancel]');
  let seq=0,busy=false,preview=null;
  const live=()=>active()&&dialog.open;
  cancel.addEventListener('click',()=>{if(!busy)dialog.close()});
  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault()});
  async function refresh(){
-  const current=++seq,range=removalRange(week,scope.value);
+  const current=++seq,range=removalRange(month,'month');
   confirm.disabled=true;preview=null;status.textContent='Checking which periods can be deleted…';
   try{
    const check=await call({...range,fingerprint:null});if(!live()||seq!==current)return;
@@ -134,35 +134,34 @@ function openDeleteTimetable(anchor,{week,branch,call,active,onDeleted,errorText
     (check.rolling?' Rolling monthly is still on. Stop it separately if you also want to prevent future months.':'');
   }catch(error){if(live()&&seq===current)status.textContent=errorText(error);}
  }
- scope.addEventListener('change',()=>void refresh());
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!live()||busy||!preview||confirm.disabled)return;
-  const reviewed=preview;busy=true;scope.disabled=true;cancel.disabled=true;confirm.disabled=true;status.textContent='Deleting reviewed future periods…';
+  const reviewed=preview;busy=true;cancel.disabled=true;confirm.disabled=true;status.textContent='Deleting reviewed future periods…';
   try{
    const result=await call(reviewed);if(!live())return;
    if(!Number.isInteger(result?.removed))throw Error('Deletion not verified');
    dialog.close();onDeleted(result.removed);
   }catch(error){
    if(live()){preview=null;status.textContent=errorText(error)+' Close and reopen to review the current timetable.';}
-  }finally{busy=false;scope.disabled=false;cancel.disabled=false;}
+  }finally{busy=false;cancel.disabled=false;}
  });
  void refresh();
 }
 export function mountPublishedTimetable(root,{call,remove=null,chooseBranch=null,branch=null,active,label,errorText}){
  let seq=0;
- root.innerHTML='<section class="card"><div class="ttable-actions"><h2>Weekly timetable</h2><label>Week starting <input type="date" data-view-week></label></div><p class="muted" data-view-zone></p><div data-view-export></div><p role="status" data-view-status></p></section><div data-view-periods></div>';
- const date=root.querySelector('[data-view-week]'), box=root.querySelector('[data-view-periods]'), exp=root.querySelector('[data-view-export]'), footer=root.querySelector('[data-view-zone]');
+ root.innerHTML='<section class="card"><div class="ttable-actions"><h2>Active timetable</h2></div><p class="muted" data-view-zone></p><div data-view-export></div><p role="status" data-view-status></p></section><div data-view-periods></div>';
+ const box=root.querySelector('[data-view-periods]'), exp=root.querySelector('[data-view-export]'), footer=root.querySelector('[data-view-zone]');
  const load=async()=>{
-  const seqNo=++seq;exp.replaceChildren();box.innerHTML='<p role="status">Loading the week…</p>';
+  const seqNo=++seq;exp.replaceChildren();box.innerHTML='<p role="status">Loading the active timetable…</p>';
   try{
-   const v=await call(date.value||null);if(!active()||seqNo!==seq)return;
+   const v=await call();if(!active()||seqNo!==seq)return;
    const zone=v.time_zone??'UTC', rows=list(v.slots);
-   date.value=v.from;footer.textContent=v.from+' to '+v.through+' · '+zone;
-   box.innerHTML=timetableMarkup(rows,{zone})+(rows.length===1601?'<p>Too many periods for one view. Choose a branch to narrow the timetable.</p>':'');
+   footer.textContent='Current and upcoming periods this month · '+zone;
+   box.innerHTML=(rows.length?timetableMarkup(rows,{zone}):'<p class="empty">No active periods this month.</p>')+(v.truncated?'<p>Too many periods for one view. Choose a branch to narrow the timetable.</p>':'');
    if(rows.length){exp.innerHTML=buttons();bindExports(exp,rows,zone,false,label+'-'+v.from);}
    if(remove&&branch){
     const button=document.createElement('button');button.type='button';button.className='quiet ttable-delete';button.textContent='Delete timetable';
-    exp.append(button);button.addEventListener('click',()=>openDeleteTimetable(root,{week:v.from,branch,call:remove,active,errorText,onDeleted:n=>{
+    exp.append(button);button.addEventListener('click',()=>openDeleteTimetable(root,{month:v.from,branch,call:remove,active,errorText,onDeleted:n=>{
      root.querySelector('[data-view-status]').textContent=n+' future periods deleted.';void load();
     }}));
    }else if(chooseBranch&&rows.length){
@@ -171,7 +170,7 @@ export function mountPublishedTimetable(root,{call,remove=null,chooseBranch=null
    }
   }catch(err){if(active()&&seqNo===seq)box.innerHTML='<p role="alert">'+esc(errorText(err))+'</p>';}
  };
- date.addEventListener('change',()=>void load());void load();return ()=>{seq++};
+ void load();return ()=>{seq++};
 }
 export function mountDraftWorkbench(root,{branches,initial,rpc,loadChoices,active,go,errorText}){
  let seq=0;
@@ -187,6 +186,10 @@ export function mountDraftWorkbench(root,{branches,initial,rpc,loadChoices,activ
   try{
    const state=await call('read');if(!live())return;
    if(!state){body.innerHTML='<section class="card"><h2>No unpublished draft</h2><p>Use Create timetable to generate a draft for this branch.</p></section>';return;}
+   if(state.mode!=='rolling'){
+    body.innerHTML='<section class="card"><h2>Previous draft</h2><p>This draft was not published. Replace it with a Rolling Monthly draft to continue.</p></section>';
+    return;
+   }
    const v=state.draft, rolling=state.mode==='rolling', zone=v.time_zone||'UTC', rows=list(rolling?v.pattern:v.slots);
    const missing=[...list(v.missing),...list(v.template_missing)];
    body.innerHTML='<section class="card"><h2>'+esc(rolling?'Rolling timetable draft':state.mode==='monthly'?'Monthly timetable draft':'Weekly timetable draft')+'</h2>'+
