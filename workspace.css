@@ -36,3 +36,9 @@
 .branch-bar{background:#edf2ef;min-height:1rem;border-radius:1rem;display:flex;overflow:hidden}.branch-bar.blank{border:1px dashed #b0beb7}.branch-bar-part.part-0{background:#286149}.branch-bar-part.part-1{background:#d39b3b}.branch-bar-part.part-2{background:#a43e4a}.branch-bar-part.part-3{background:#668aa6}
 .branch-absent{list-style:none;padding:0;display:grid;gap:.55rem}.branch-absent li{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;padding:.65rem 0;border-bottom:1px solid #e2e9e5}.branch-absent span{color:#42564e}
 @media(max-width:560px){.branch-bar-row{grid-template-columns:2.3rem minmax(65px,1fr)}.branch-bar-row small{grid-column:2}}
+
+.admission-dialog{width:min(44rem,calc(100vw - 1rem));max-height:calc(100dvh - 1rem);overflow:auto}
+.admission-wizard,.admission-wizard>[hidden]{min-width:0}
+.admission-wizard [hidden]{display:none}
+.admission-step-nav{margin-top:1rem;justify-content:flex-end}
+.admission-dialog :is(.quiet,.action){min-height:44px}

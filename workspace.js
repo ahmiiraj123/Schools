@@ -411,7 +411,7 @@ async function openPage(name,notice=''){
   const school=state.school?.id,branch=state.branch?.id??null,token=state.token;
   const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name;
   const [mod,branches]=await Promise.all([
-   import('./school-admissions.mjs'),
+   import('./school-admissions.mjs?v=wizard-result-1'),
    records('school_branches',core.school_branches,{school,limit:250,order:'name.asc'})
   ]);
   if(!current())return;
@@ -426,6 +426,9 @@ async function openPage(name,notice=''){
    readClasses:selected=>{if(!current()||(branch&&branch!==selected))throw new ApiError(403);
     return records('school_classes',core.school_classes,{school,limit:250,order:'name.asc,academic_year.desc',filters:{branch_id:selected}});
    },
+   resultCard:cfg.sessionOrigin===window.location?.origin&&role('owner')
+    ?(action,applicationId,file)=>{if(!current())throw new ApiError(403);return admissionsResultTransfer({action,applicationId,file,school,token,current});}
+    :null,
    requestInvite:cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin&&role('owner')
     ?body=>{if(!current())throw new ApiError(403);
       return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{...body,school_id:school},token,timeoutMs:45000});}
@@ -1253,6 +1256,30 @@ async function mountFamily(pane,{api,rpc,schoolId,roles,userId}){
   finally{control.disabled=false;}
  });
  await load();
+}
+
+async function admissionsResultTransfer({action,applicationId,file,school,token,current}){
+ if(!current()||!uuid(school)||!uuid(applicationId)||!['status','upload','download'].includes(action))throw new ApiError(403);
+ const route='/functions/v1/schools-admission-result-cards',headers={apikey:key,Authorization:'Bearer '+token};
+ const params={action,schoolId:school,applicationId};
+ let body;
+ if(action==='upload'){
+  if(!file||file.type!=='application/pdf'||file.size<8||file.size>5242880)throw new ApiError(413);
+  body=new FormData();for(const [name,value] of Object.entries(params))body.append(name,value);
+  body.append('file',file,'previous-result-card.pdf');
+ }else{headers['Content-Type']='application/json';body=JSON.stringify(params);}
+ const opts={cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(45000),referrerPolicy:'no-referrer'};
+ const response=await fetch(host+route,{...opts,method:'POST',headers,body});
+ if(!response.ok)throw new ApiError(response.status);
+ if(!current())throw new ApiError(403);
+ if(action!=='download')return response.json();
+ if(response.headers.get('content-type')!=='application/pdf'||!response.body)throw new ApiError(502);
+ const reader=response.body.getReader(),chunks=[];let bytes=0;
+ try{
+  for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>5242880)throw new ApiError(413);chunks.push(value);}
+ }finally{void reader.cancel().catch(()=>{});reader.releaseLock();}
+ if(!current()||bytes<8)throw new ApiError(502);
+ return new Blob(chunks,{type:'application/pdf'});
 }
 
 async function loadDocumentIndex(offset){
