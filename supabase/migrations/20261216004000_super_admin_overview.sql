@@ -39,14 +39,14 @@ create function public.schools_super_admin_activity(p_school_id uuid default nul
   p_limit integer default 25,p_offset integer default 0)
 returns table(id bigint,school_id uuid,school_name text,action text,occurred_at timestamptz)
 language plpgsql stable security definer set search_path='' as $body$
-declare staff_activate text[] := array(
+declare staff_activate text[] := array[
   'platform.membership.principal.activate','platform.membership.vice_principal.activate',
   'platform.membership.administrator.activate','platform.membership.receptionist.activate',
   'platform.membership.accountant.activate','platform.membership.hr_manager.activate',
   'platform.membership.teacher.activate','platform.membership.librarian.activate',
   'platform.membership.transport_manager.activate','platform.membership.driver.activate',
   'platform.membership.exam_officer.activate','platform.membership.support_staff.activate',
-  'platform.membership.nurse.activate');
+  'platform.membership.nurse.activate'];
 staff_deactivate text[];
 begin
   if not coalesce(schools_private.operator(),false) then
