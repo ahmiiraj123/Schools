@@ -95,6 +95,15 @@ begin
  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000024',true);
  if jsonb_array_length(public.schools_assessment_performance(t))<>2 or public.schools_assessment_performance(t,null,missed)<>'[]' then
   raise exception 'Student view not limited to own results';end if;
+ v:=public.schools_my_in_class_results(t,1,0);
+ if jsonb_array_length(v)<>1 or v->0->>'source'<>'physical' or v->0->>'student_id'<>pupil::text
+  or (v->0->>'marks')::numeric<>0 or v->0->>'status'<>'fail'
+  or public.schools_my_in_class_results(t,1,1)<>'[]' then raise exception 'Wrong student Learning results: %',v;end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000026',true);
+ if public.schools_my_in_class_results(t)<>'[]' then raise exception 'Unrelated student saw the class results';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000021',true);
+ begin perform public.schools_my_in_class_results(t);raise exception 'Teacher opened the student-only route';exception when insufficient_privilege then null;end;
+
  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000028',true);
  if public.schools_assessment_performance(t,null,pupil)<>'[]' then raise exception 'Unverified guardian saw results';end if;
  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000027',true);

@@ -963,6 +963,18 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const schoolId=state.school.id,getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
  await hr.mountSchoolHr(element,{url:host,key,token:state.token,getToken,schoolId,userId:state.account?.id,roles:state.members.filter(m=>m.school_id===state.school.id).map(m=>m.role)});return;
  }
+ if(name==='Learning'&&state.learningView==='in_class'&&role('student')&&!can.Learning()){
+  const school=state.school.id;
+  const active=()=>still(run)&&state.school?.id===school&&state.screen==='Learning'&&state.learningView==='in_class'&&role('student')&&!can.Learning();
+  screen.innerHTML=title(name,'See your published in-class test results.')+learningModes()+
+   '<section id="my-in-class-results" class="stack"><p role="status">Loading your in-class test results…</p></section>';
+  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=learning-results-1'),panel=$('my-in-class-results');
+  if(active()&&panel)await mountStudentPerformance(panel,{current:active,view:'in_class',errorText:nameError,
+   call:(method,{p_limit,p_offset})=>{if(!active()||method!=='schools_my_in_class_results')throw new ApiError(403);
+    return rpc(method,{p_school_id:school,p_limit,p_offset});}
+  });
+  return;
+ }
  if(name==='Learning'&&state.learningView==='in_class'&&can.Learning()&&teacherPanelAllowed('Learning')){
   const school=state.school.id,branch=state.branch?.id??null;
   const active=()=>still(run)&&state.school?.id===school&&state.screen==='Learning'&&state.learningView==='in_class'&&(state.branch?.id??null)===branch;
@@ -1314,9 +1326,10 @@ function assignmentWritingFields(quiz=false){
  return '<label class="span learning-writing-field">'+(quiz?'Quiz title':'Assignment title')+'<input name="title" type="text" required maxlength="120" placeholder="Enter a short subject line"></label>'+
   '<label class="span learning-writing-field">Instructions<textarea name="instructions" rows="7" maxlength="6000" placeholder="Write what students should do and how to submit it."></textarea></label>';
 }
+const canOpenInClassTests=()=>can.Learning()?teacherPanelAllowed('Learning'):role('student');
 function learningModes(){
  const choices=[['assignments','Assignments'],['quizzes','Quizzes']];
- if(can.Learning()&&teacherPanelAllowed('Learning'))choices.push(['in_class','In-class tests']);
+ if(canOpenInClassTests())choices.push(['in_class','In-class tests']);
  return '<div class="row" role="group" aria-label="Learning view">'+choices.map(([key,label])=>'<button type="button" class="quiet" data-learning-view="'+key+'" aria-pressed="'+(state.learningView===key)+'">'+label+'</button>').join('')+'</div>';
 }
 function assignmentSubmissionType(){return select('Submission type','submission_type',option('online','Online submission')+option('physical','Physical submission'));}
@@ -1815,7 +1828,7 @@ document.addEventListener('click',e=>{
  if(b.dataset.bankOptions)void openBankOptions(b.dataset.bankOptions);
  if(b.dataset.circulation)void libraryDetails(b.dataset.circulation);
  if(b.dataset.route)void routeDetails(b.dataset.route);
- if(b.dataset.learningView&&state.screen==='Learning'&&(['assignments','quizzes'].includes(b.dataset.learningView)||b.dataset.learningView==='in_class'&&can.Learning()&&teacherPanelAllowed('Learning'))){
+ if(b.dataset.learningView&&state.screen==='Learning'&&(['assignments','quizzes'].includes(b.dataset.learningView)||b.dataset.learningView==='in_class'&&canOpenInClassTests())){
   if(state.learningView!==b.dataset.learningView){state.learningView=b.dataset.learningView;state.page.Learning=0;void openPage('Learning');}
   return;
  }
@@ -1959,7 +1972,7 @@ async function openStudentPerformance(value,trigger){
  },{once:true});
  dialog.showModal();
  try{
-  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=1');if(!current())return;
+  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=learning-results-1');if(!current())return;
   await mountStudentPerformance(body,{current,studentId:own?null:value,branchId:own?null:branch,
     studentName:row?.display_name??'',errorText:nameError,
     call:(method,params)=>{if(!current()||method!=='schools_assessment_performance')throw new ApiError(403);
