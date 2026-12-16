@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import {mountAdmissions,nextStages,studentEmail} from '../school-admissions.mjs';
+import {mountAdmissions,nextStages,studentEmail,resultCardLabel} from '../school-admissions.mjs';
 const aid='a021fef1-2f00-454a-a324-00dd00ac2501',school='a021fef1-2f00-454a-a324-00dd00ac2502',chosen='a021fef1-2f00-454a-a324-00dd00ac2503',
  other='a021fef1-2f00-454a-a324-00dd00ac2504',cls='a021fef1-2f00-454a-a324-00dd00ac2505',student='a021fef1-2f00-454a-a324-00dd00ac2506';
 class El {
- constructor(tag){this.tag=tag;this.children=[];this.handlers={};this.isConnected=true;this.hidden=false;this.disabled=false;this.value='';this.checked=false;}
+ constructor(tag){this.tag=tag;this.children=[];this.handlers={};this.isConnected=true;this.hidden=false;this.disabled=false;this.value='';this.checked=false;this.open=false;}
  addEventListener(k,f){this.handlers[k]=f}
  append(node){this.children.push(node)}
  replaceChildren(){this.children=[]}
  setAttribute(k,v){this[k]=v}
  focus(){}
+ showModal(){this.open=true}
+ close(){this.open=false}
+ remove(){}
  click(){return this.handlers.click?.({preventDefault(){}})}
  submit(){return this.handlers.submit?.({preventDefault(){}})}
 }
@@ -16,11 +19,14 @@ globalThis.document={createElement:(t)=>new El(t)};
 const all=(n)=>[n,...n.children.flatMap(all)];
 const get=(n,text)=>all(n).find(x=>x.textContent===text);
 const wait=()=>new Promise(r=>setImmediate(r));
-const row={id:aid,applicant_name:'<strong>Fixture applicant</strong>',stage:'accepted',branch_id:chosen,created_at:'2026-12-16',revision:'r1',
+const row={id:aid,intended_class_id:cls,intended_class_name:'Year 7',applicant_name:'<strong>Fixture applicant</strong>',stage:'accepted',branch_id:chosen,created_at:'2026-12-16',revision:'r1',
  details:{applicant_email:'student@example.invalid',guardian_email:'parent@example.invalid',history_notes:'School history'}};
 const branches=[{id:chosen,name:'Main'},{id:other,name:'Other branch'}];
 assert.deepEqual(nextStages('interview',false),[]);
 assert.deepEqual(nextStages('interview',true),['accepted','rejected']);
+assert.equal(resultCardLabel('Grade 8 A'),'Grade 7 result card');
+assert.equal(resultCardLabel('Class 8'),'Grade 7 result card');
+assert.equal(resultCardLabel('Reception'),'Previous grade result card');
 assert.equal(studentEmail({applicant_email:'PARENT@example.invalid',guardian_email:'parent@example.invalid'}),'');
 let calls=[], sent=[],active=true;
 const root=new El('div');
@@ -42,6 +48,7 @@ all(root).find(n=>n.type==='checkbox').checked=true;
 const enrolForm=all(root).find(n=>n.tag==='form'&&get(n,'Enrol student'));
 await enrolForm.submit();
 assert.equal(calls.find(c=>c[0]==='schools_enrol_admission_record')[1].p_student_email_confirmed,true);
+assert.equal(calls.find(c=>c[0]==='schools_enrol_admission_record')[1].p_class_id,null);
 assert.deepEqual(sent,[]);
 assert.ok(get(root,'Enrolled. Student number: ST-0101010101. No invitation was sent.'));
 await get(root,'Request student invitation').click();
@@ -58,3 +65,37 @@ assert.equal(get(get(intake,'Save changes').tag==='button'?all(intake).find(n=>n
 assert.equal(get(intake,'Request student invitation'),undefined);
 assert.ok(school); // Fixture's workspace wrapper supplies its school, not the editing component.
 console.log('Admissions DOM: branch scope, authorized history, generated enrolment, and explicit-only student invite passed.');
+
+const wizard=new El('div');const savedCalls=[],fileCalls=[],listScopes=[];
+mountAdmissions(wizard,{rpc:async(method,args)=>{
+ if(method==='schools_admissions_list'){listScopes.push(args);return [];}
+ if(method==='schools_save_admission_details'){savedCalls.push(args);return {...row,stage:'enquiry',details:args.p_details};}
+ throw Error('Unexpected RPC');
+},readClasses:async b=>[{id:cls,branch_id:b,name:'Grade 8'},{id:student,branch_id:other,name:'Wrong branch class'}],branches,branchId:chosen,manager:true,owner:true,active:()=>true,errorText:()=>'',resultCard:async (...args)=>{fileCalls.push(args);return {enabled:false,stored:false};}});
+await wait();get(wizard,'New admission').click();await wait();
+const dialog=all(wizard).find(n=>n.tag==='dialog');assert.equal(dialog.open,true);
+assert.ok(get(wizard,'Step 1 of 3: Class and branch'));
+assert.equal(get(wizard,'Wrong branch class'),undefined);
+assert.equal(fileCalls.length,0);
+get(wizard,'Next').click();assert.ok(get(wizard,'Choose a class in the selected branch before continuing.'));
+const intended=get(wizard,'Class applying for').children[0];intended.value=cls;intended.handlers.change?.();
+get(wizard,'Next').click();assert.ok(get(wizard,'Step 2 of 3: Student and guardian'));
+get(wizard,'Applicant name').children[0].value='Fiction Student';
+get(wizard,'Next').click();assert.ok(get(wizard,'Step 3 of 3: Previous education and results'));
+assert.ok(get(wizard,'For Grade 8, ask for the Grade 7 result card. Record the student’s actual previous grade if different.'));
+get(wizard,'Previous grade').children[0].value='Grade 7';get(wizard,'Previous academic year').children[0].value='2025/26';
+const wizardForm=all(dialog).find(n=>n.tag==='form');
+await wizardForm.submit();await wait();
+assert.equal(savedCalls.length,1);assert.equal(savedCalls[0].p_details.intended_class_id,cls);
+assert.equal(savedCalls[0].p_details.previous_grade,'Grade 7');assert.equal(savedCalls[0].p_details.previous_academic_year,'2025/26');
+assert.deepEqual(fileCalls,[['status',aid]]);
+assert.equal(get(wizard,'Upload private result PDF'),undefined);
+assert.ok(get(wizard,'Private PDF transfer is not enabled. No file was uploaded.'));
+assert.equal(get(wizard,'Request student invitation'),undefined);
+const stageFilter=get(root,'History status');
+assert.equal(stageFilter,undefined); // The prior component was disposed.
+const newHistoryFilter=get(wizard,'History status').children[0];
+newHistoryFilter.value='accepted';newHistoryFilter.handlers.change();await wait();
+assert.ok(listScopes.some(a=>a.p_status==='pending'));assert.equal(listScopes.at(-1).p_stage,'accepted');assert.equal(listScopes.at(-1).p_status,null);
+assert.deepEqual(newHistoryFilter.children.map(o=>o.textContent),['All','Inquiry','Applied','Interview','Accepted','Rejected','Enrolled']);
+newHistoryFilter.value='enrolled';newHistoryFilter.handlers.change();await wait();assert.equal(listScopes.at(-1).p_stage,'enrolled');
