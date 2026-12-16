@@ -12,6 +12,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={events:{},addEventListener(n,f){
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
+let classCountMode=false;const countedClass='00000000-0000-4000-8000-000000000125';
 let features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};
 const selectorA={id:'9b94e29b-a0e5-4c57-98af-d9ac2c845651',name:'Alpha School',slug:'alpha',status:'active'};
 const selectorB={id:'8eeb671a-bece-46a7-a655-09aa2ee4c8cb',name:'Beta School',slug:'beta',status:'pending'};
@@ -34,6 +35,17 @@ const mockOverview=branch=>({
 let heldTimetableDraft=null, workbenchMount, generatorMount, publishedMount;
 let sessionRotationFixture=null,refreshCalls=0,rotationMode='success',completeRotation=null;
 const fixtureJwt=(aal,jti)=>'fixture.'+Buffer.from(JSON.stringify({aal,sub:'account',session_id:'same-fixture-session',jti,exp:Math.ceil(Date.now()/1000)+3600})).toString('base64url')+'.signature';
+let rememberFamily=false,familyRecord=null;
+const familyStore={
+ save(){},clear(){},restore(){return null;},
+ familyAvailable:()=>rememberFamily,readFamily:()=>familyRecord,
+ saveFamily(session,expected=null){
+  if(expected!==null&&familyRecord?.refresh_token!==expected)return false;
+  familyRecord={...session,family:true};return true;
+ },
+ clearFamily(id){if(!id||familyRecord?.familyId===id)familyRecord=null;},
+ familyLock:async callback=>callback()
+};
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
   if(path.includes('grant_type=refresh_token')){
@@ -44,6 +56,7 @@ const fetch=async (url,options)=>{
   }
   if(path.includes('grant_type=password')&&sessionRotationFixture)return jsonResponse(200,sessionRotationFixture);
   if(path.includes('grant_type=password'))return jsonResponse(200,{access_token:'aal1',expires_in:10,user:{factors:useMfa?[{id:'factor',status:'verified',factor_type:'totp'}]:[]}});
+  if(path.endsWith('/schools_can_remember_family_session'))return jsonResponse(200,rememberFamily);
   if(path==='/auth/v1/user')return jsonResponse(200,{id:'account',factors:useMfa?[{status:'verified',factor_type:'totp'}]:[]});
   if(path.endsWith('/challenge'))return jsonResponse(200,{id:'challenge'});
   if(path.endsWith('/verify'))return jsonResponse(200,{access_token:'aal2',expires_in:10});
@@ -133,6 +146,8 @@ const fetch=async (url,options)=>{
   if(path.includes('school_transport_stops'))return jsonResponse(200,[{id:'stop',name:'First stop',route_id:'route',stop_order:1}]);
   if(path.includes('school_classes')&&path.includes('order=name.asc%2Cacademic_year.desc%2Cid.asc')&&path.includes('limit=250'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000088',name:'Year 8 A',branch_id:'first',academic_year:'2026'}]);
   if(path.endsWith('schools_create_subject_with_classes'))return jsonResponse(200,'00000000-0000-4000-8000-000000000099');
+  if(path.endsWith('schools_class_roster_counts'))return jsonResponse(200,[{class_id:countedClass,student_count:125}]);
+  if(classCountMode&&path.includes('school_classes'))return jsonResponse(200,[{id:countedClass,name:'Grade 8 A',branch_id:'first',room_number:'B-12',academic_year:'2026–27'}]);
   if(path.includes('school_classes'))return jsonResponse(200,[{id:'one',name:'Year 8',branch_id:'first',academic_year:'2026'}]);
   if(path.includes('school_branches'))return jsonResponse(200,[{id:'first',name:'Main branch'}]);
   return jsonResponse(200,[]);
@@ -151,12 +166,12 @@ let attendanceMount;
 const attendanceMock=async()=>({mountSchoolsAttendance:async (_el,opts)=>{attendanceMount=opts}});
 const admissionsMock=async()=>({mountAdmissions:(_el,opts)=>{admissionsMount=opts;return ()=>reportCleanup++}});
 const loginReviewMock=async()=>({mountStudentLoginReview:async (_el,opts)=>{loginReviewMount=opts}});
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule','reviewModule','createModule','loginReviewMock',
-  app.replaceAll("import('./school-student-login-requests.mjs?v=1')","loginReviewMock()").replaceAll("import('./school-timetable-review.mjs?v=4')","reviewModule()").replaceAll("import('./school-timetable-planner.mjs?v=6')","createModule()").replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=lesson-register-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=simpler-result-details-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=2')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker,refreshWorkspaceSession,sessionTokenProvider,sessionOf:()=>authSession};'
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule','reviewModule','createModule','loginReviewMock','schoolsTabSession',
+  app.replaceAll("import('./school-student-login-requests.mjs?v=1')","loginReviewMock()").replaceAll("import('./school-timetable-review.mjs?v=4')","reviewModule()").replaceAll("import('./school-timetable-planner.mjs?v=6')","createModule()").replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=lesson-register-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=simpler-result-details-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=2')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker,refreshWorkspaceSession,sessionTokenProvider,sessionOf:()=>authSession,restoreSessionFixture:session=>startSession(session,++requestEpoch,true)};'
 )(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){this.data=form.data}[Symbol.iterator](){return Object.entries(this.data)[Symbol.iterator]()};getAll(key){return this.data[key]===undefined?[]:[this.data[key]].flat()}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock,async()=>({renderSchoolAdminOverview}),async()=>({
  mountDraftWorkbench:(_root,opts)=>{workbenchMount=opts;return ()=>{};},
  mountPublishedTimetable:(_root,opts)=>{publishedMount=opts;return ()=>{};}
-}),async()=>({mountTimetablePlanner:(_root,opts)=>{generatorMount=opts;return ()=>{};}}),loginReviewMock);
+}),async()=>({mountTimetablePlanner:(_root,opts)=>{generatorMount=opts;return ()=>{};}}),loginReviewMock,()=>familyStore);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
 await ctx.openPage('Attendance');
@@ -446,6 +461,15 @@ assert.equal(requests.length,beforeAdmissions);
 
 ctx.resetSession();role='owner';memberships=true;isPlatform=false;await signin();
 await ctx.openPage('Classes');
+classCountMode=true;await ctx.openPage('Classes');
+assert.match($('screen').innerHTML,/class-directory-card/);
+assert.match($('screen').innerHTML,/125 students/);
+document.events.click({target:{closest:selector=>selector==='button'?{dataset:{openClass:countedClass},hasAttribute:()=>false}:null}});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(ctx.state.classDetail,countedClass);
+assert.match($('screen').innerHTML,/<strong>125<\/strong><span>Total students<\/span>/);
+assert(requests.some(r=>r.path.endsWith('schools_class_roster_counts')&&JSON.parse(r.body).p_class_ids.includes(countedClass)));
+classCountMode=false;await ctx.openPage('Classes');
 assert.match($('screen').innerHTML,/Academic year: 2026–27/);
 assert.match($('screen').innerHTML,/name="room"/);
 assert.doesNotMatch($('screen').innerHTML,/name="year"/);
@@ -530,3 +554,22 @@ await assert.rejects(()=>provider());
 rotationMode='success';await signin();ctx.sessionOf().lastOnline-=24*3600000;
 await assert.rejects(()=>ctx.refreshWorkspaceSession());assert.equal(ctx.state.token,'');
 console.log('Workspace rotation: shared refresh, offline retry, same-session token provider, sign-out race and 24-hour cutoff passed.');
+
+ctx.resetSession();role='student';rememberFamily=true;rotationMode='success';await signin();
+assert.ok(familyRecord&&ctx.sessionOf().family);
+ctx.sessionOf().lastOnline=Date.now()-72*3600000;
+ctx.sessionOf().expiresAt=Date.now()-100;
+await ctx.refreshWorkspaceSession();
+assert.ok(ctx.state.token&&familyRecord);
+const remembered={...familyRecord};
+ctx.resetSession('',false);
+await ctx.restoreSessionFixture(remembered);
+assert.ok(ctx.state.token&&ctx.sessionOf().family&&ctx.state.members.every(m=>m.role==='student'));
+const oldFamilyRestore={...familyRecord};
+ctx.resetSession('',false);role='owner';rememberFamily=false;
+await ctx.restoreSessionFixture(oldFamilyRestore);
+assert.equal(ctx.state.token,'');
+assert.equal(familyRecord,null);
+rememberFamily=true;await signin();
+assert.ok(ctx.state.token);assert.equal(familyRecord,null);assert.equal(ctx.sessionOf().family,false);
+console.log('Remember family: student rotation past 24h, restore, elevation denial, and owner tab-only verified.');
