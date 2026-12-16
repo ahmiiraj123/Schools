@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {createHandler} from '../supabase/functions/schools-first-owner/handler.mjs';
 
 const api='http://127.0.0.1:54321', mail='http://127.0.0.1:54324', expected='https://fixture.supabase.co';
-const origin='https://ahmiiraj123.github.io', callback=origin+'/Schools/account.html';
+const origin='https://schools-workspace-live.pages.dev', callback=origin+'/account.html';
 const anon=process.env.SCHOOLS_LOCAL_ANON_KEY,service=process.env.SCHOOLS_LOCAL_SERVICE_KEY;
 assert.ok(anon?.split('.').length===3&&service?.split('.').length===3);
 const email='owner-provisioning-fixture@example.invalid', operator='operator-provisioning-fixture@example.invalid';
