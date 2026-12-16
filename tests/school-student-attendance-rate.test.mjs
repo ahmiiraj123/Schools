@@ -33,3 +33,15 @@ test('switching filters protects against stale responses and excused-only period
  find(root,'Yearly').events.click();await tick();assert.equal(args.at(-1).p_period,'year');
  assert.equal(find(root,'Yearly').attrs['aria-pressed'],'true');
 });
+
+test('attendance trend keeps recorded zero but skips groups without evidence',async()=>{
+ const root=new N('main');
+ await mountStudentAttendanceRate(root,{current:()=>true,call:async()=>({...jan,trend:[
+  {start_date:'2026-01-01',attended:0,marked:0},
+  {start_date:'2026-01-08',attended:0,marked:1},
+  {start_date:'2026-01-15',attended:1,marked:2},
+  {start_date:'2026-01-22',attended:1,marked:1}
+ ]})});
+ assert.ok(find(root,'Attendance trend'));
+ assert.deepEqual(all(root).filter(n=>n.tag==='progress').map(n=>n.value),[0,50]);
+});

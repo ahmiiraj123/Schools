@@ -8,6 +8,13 @@ function date(value){
 }
 function step(value,delta){const d=date(value);d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);}
 
+export function attendanceTrend(summary){
+ const trend=Array.isArray(summary?.trend)?summary.trend:[];
+ return trend.filter(p=>date(p?.start_date)&&p.start_date>=summary.start_date&&p.start_date<=summary.today&&p.start_date<=summary.end_date&&
+  Number.isInteger(p.marked)&&p.marked>0&&Number.isInteger(p.attended)&&p.attended>=0&&p.attended<=p.marked)
+  .slice(0,12).map(p=>({...p,percent:100*p.attended/p.marked}));
+}
+
 export async function mountStudentAttendanceRate(root,{call,current,errorText=()=>''}){
  if(!current())return;
  const doc=root.ownerDocument;
@@ -67,8 +74,18 @@ export async function mountStudentAttendanceRate(root,{call,current,errorText=()
    body.replaceChildren(range,el('p','No attendance counted for this period. Excused and unmarked days are not counted.','muted'));return;
   }
   const numerator=summary.present+summary.late;
+  const trend=attendanceTrend(summary);
+  const chart=el('section','','stack');
+  if(trend.length){
+   chart.append(el('h4','Attendance trend'),el('p','Only periods with recorded attendance are plotted.','muted'));
+   for(const point of trend){
+    const caption=dateFormat.format(date(point.start_date))+' · '+percentFormat.format(point.percent)+'% · '+point.attended+' of '+point.marked+' days';
+    const line=el('label',caption),bar=el('progress');
+    bar.max=100;bar.value=point.percent;bar.className='student-performance-bar';line.append(bar);chart.append(line);
+   }
+  }
   body.replaceChildren(range,el('strong',percentFormat.format(summary.attendance_percent)+'%','attendance-rate-value'),
-   el('p',numerator+' of '+denominator+' counted '+(denominator===1?'day':'days')+'. Present and late count as attended. Excused and unmarked days are not counted.','muted'));
+   el('p',numerator+' of '+denominator+' counted '+(denominator===1?'day':'days')+'. Present and late count as attended. Excused and unmarked days are not counted.','muted'),...(trend.length?[chart]:[]));
  }
  return load();
 }
