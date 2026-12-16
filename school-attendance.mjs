@@ -101,11 +101,14 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   panel.append(head,report,grid);
   for(const row of rows){
    if(!uuid(row.student_id))continue;
+   const locked=row.leave_locked===true;
    const state=markKey(row.status);
    const profile=el('article',undefined,'attendance-student attendance-'+state);
    const title=el('div',undefined,'attendance-student-title');
-   title.append(el('strong',name(row.display_name)),el('small',name(row.student_number)),el('span',label(state),'attendance-chip'));profile.append(title);
-   if(editable){
+   title.append(el('strong',name(row.display_name)),el('small',name(row.student_number)),el('span',label(state),'attendance-chip'));
+   if(locked)title.append(el('span','Approved leave','muted'));
+   profile.append(title);
+   if(editable&&!locked){
     const form=el('form',undefined,'attendance-mark-form'), pick=el('select'), save=el('button','Save','quiet'), feedback=message('');
     pick.append(option('','Select status'),...marks.map(value=>option(value,label(value))));pick.value=state==='unmarked'?'':state;
     save.type='submit';form.append(field('Status for '+name(row.display_name),'mark-'+row.student_id,pick),save,feedback);

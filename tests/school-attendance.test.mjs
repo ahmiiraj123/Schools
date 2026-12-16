@@ -68,4 +68,15 @@ assert.ok(find(noLessons.root,x=>x.textContent?.startsWith('No lessons are assig
 const parent=await fixture(['parent']);assert.equal(find(parent.root,x=>x.tag==='form'),undefined);
 assert.deepEqual(parent.calls.map(x=>x[0]),['schools_attendance_family_rollup']);
 assert.ok(child(parent.root,'Attendance for this date'));
+const lockedFixture=doc.createElement('div');
+await mountSchoolsAttendance(lockedFixture,{school,roles:['teacher'],rpc:async(fn)=>{
+ if(fn==='schools_attendance_subject_dashboard')return {classes,summary:data.summary};
+ if(fn==='schools_attendance_lessons')return periods;
+ if(fn==='schools_attendance_lesson_workspace')return {...data,roster:[{student_id:student,display_name:'Approved pupil',status:'excused',leave_locked:true}]};
+ throw Error('Unexpected write');
+}});
+child(lockedFixture,'Year 7A').event.click();await tick();child(lockedFixture,'Maths').event.click();await tick();
+assert.ok(child(lockedFixture,'Approved leave'));
+assert.equal(find(lockedFixture,x=>x.className==='attendance-chip').textContent,'Excused');
+assert.equal(find(lockedFixture,x=>x.tag==='form'),undefined);
 console.log('One Attendance view: scope, summaries, actual period marks, no fabricated marks, and family read-only passed.');
