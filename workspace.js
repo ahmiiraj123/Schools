@@ -6,7 +6,7 @@ const cfg=window.SCHOOLS_PILOT??{};
 let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
-const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null,documentArchived:false};
+const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null,manageSchool:null,documentArchived:false};
 let requestEpoch=0;let reportCleanup=null;
 function releaseReports(){if(typeof reportCleanup==='function')reportCleanup();reportCleanup=null;}
 const screen=$('screen');
@@ -16,7 +16,7 @@ function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
- releaseReports();requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;state.documentArchived=false;
+ releaseReports();requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';$('gate').hidden=false;clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
@@ -143,7 +143,7 @@ const read={
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
 const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
-function entries(){if(state.school?.id==='_platform')return ['Platform schools','Membership plans'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
+function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Platform overview','Audit history'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
@@ -153,7 +153,7 @@ function switchTenant(id){
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
  if(!target)return;state.school=target;$('tenant').value=id;
  state.screen=id==='_platform'?'Platform schools':'Overview';
- state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.planSchool=null;state.documentArchived=false;
+ state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
  drawer(false);renderNav();void openPage(state.screen);
 }
 const external={
@@ -172,6 +172,15 @@ async function openPage(name,notice=''){
  releaseReports();state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(['School access','Platform overview','Audit history'].includes(name)){
+  if(!state.platform||state.school?.id!=='_platform')return;
+  const tools=await import('./platform-admin.mjs?v=1');if(!still(run))return;
+  const token=state.token,chosen=state.manageSchool;
+  const descriptions={'School access':'Assign an initial owner or manage existing school staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':'Review platform and school management events.'};
+  screen.innerHTML=title(name,descriptions[name]);const root=document.createElement('section');root.className='card';screen.append(root);
+  await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:()=>still(run)&&state.screen===name&&state.school?.id==='_platform',errorText:nameError,
+    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token})});return;
+ }
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
  state.cache=records;screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawStaffTime(records,offset)+refreshButtons()+'</div>';return;
@@ -285,7 +294,7 @@ async function openPage(name,notice=''){
 }
 const intros={
  'Overview':'Your authorised school modules and real records.',
- 'Platform schools':'Provision schools with an existing owner account. Platform changes require stronger sign-in verification.',
+ 'Platform schools':'Register schools, set their status, and manage access. School IDs are generated automatically.',
  'Classes':'Manage class groups, branch assignment and academic years.',
  'Admissions':'Progress an application from enquiry through approval and enrolment.',
  'Students':'Only school records this account is permitted to see are shown.',
@@ -324,7 +333,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  switch(name){
  case 'Overview':return '<section class="hero"><div class="hero-copy"><div class="eyebrow">Authenticated workspace</div><h2>Welcome to '+text(state.school.name)+'</h2><p>Only your permitted records and actions appear here. All permissions are enforced by the database.</p></div></section><div class="sections">'+entries().slice(1).map(x=>'<button class="tile" type="button" data-target="'+text(x)+'"><strong>'+text(x)+'</strong><span class="muted">'+text(intros[x])+'</span></button>').join('')+'</div>';
  case 'Platform schools':return form('createSchool','Create school',field('School name','text','name','required maxlength="100"')+field('School slug','text','slug','required maxlength="63" pattern="[a-z0-9][a-z0-9-]+"')+field('First branch','text','branch','required maxlength="100"'),'Create school')+
- (rows.length?table(['School','Identifier','Status','Membership','Change status'],rows.map(r=>[text(r.name),text(r.slug),status(r.status),'<button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',option('pending','Pending')+option('active','Active')+option('suspended','Suspended'))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'));
+ (rows.length?table(['School','Identifier','Status','School access','Membership','Change status'],rows.map(r=>[text(r.name),text(r.slug),status(r.status),'<button type="button" class="quiet" data-manage-school="'+text(r.id)+'">School access</button>','<button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',option('pending','Pending')+option('active','Active')+option('suspended','Suspended'))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'));
  case 'Classes':return (editable&&branches.length?form('class','Add class',branchesPicker()+field('Class name','text','name','required maxlength="100"')+field('Academic year','text','year','required maxlength="35"'),'Add class'):'')+
  (rows.length?table(['Class','Branch','Academic year',...(editable?['Teacher links']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="record-links" class="card" hidden></section>';
  case 'Admissions':return (editable&&branches.length?form('admission','New application',branchesPicker()+field('Applicant name','text','name','required maxlength="100"')+select('Stage','stage',option('enquiry','Enquiry')+option('applied','Applied')),'Create application'):'')+
@@ -546,8 +555,9 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.hasAttribute('data-documents-archived')&&state.screen==='Documents'&&role('owner','administrator')){state.documentArchived=!state.documentArchived;state.page.Documents=0;void openPage('Documents');return}
  if(b.hasAttribute('data-export-documents')&&state.screen==='Documents'&&role('owner')){void exportDocumentIndex(b);return}
+ if(b.dataset.manageSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const school=state.cache.list.find(r=>r.id===b.dataset.manageSchool);if(school){state.manageSchool={id:school.id,name:school.name,status:school.status};void openPage('School access')}return}
  if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){state.planSchool={id:tenant.id,name:tenant.name};void openPage('Membership plans')}return}
- if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){state.planSchool=null;state.documentArchived=false;void openPage('Membership plans');return}
+ if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){state.planSchool=null;state.manageSchool=null;state.documentArchived=false;void openPage('Membership plans');return}
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
  if(b.hasAttribute('data-refresh')){void openPage(state.screen);return}
  if(b.dataset.page){state.page[state.screen]=Math.max(0,(state.page[state.screen]??0)+Number(b.dataset.page));void openPage(state.screen);return}
