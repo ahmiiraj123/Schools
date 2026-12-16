@@ -294,3 +294,8 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 [data-quiz-editor] legend,#homework-details legend{font-weight:700;overflow-wrap:anywhere}
 [data-quiz-options]{display:grid;gap:.55rem;margin:.55rem 0}
 #homework-details fieldset label{gap:.6rem;min-height:40px}
+
+[data-quiz-clock]{display:inline-flex;align-items:center;gap:.5rem;padding:.4rem .75rem;margin:.2rem 0 .7rem;border:1px solid #a5b6e5;border-radius:.6rem;background:#e9efff;color:#283d83;font-size:1.05rem;font-weight:750;font-variant-numeric:tabular-nums}
+[data-quiz-clock]:empty{display:none}
+.learning-writing-field input,.learning-writing-field textarea{display:block;width:100%;margin-top:.26rem}
+.learning-writing-field textarea{min-height:140px;resize:vertical;line-height:1.45}

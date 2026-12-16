@@ -599,7 +599,7 @@ function switchTenant(id){
 }
 const external={
  'Timetable':{table:'school_lessons',columns:'id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room',order:'begins_at.asc'},
- 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published,scheduled_for,submission_type',order:'due_at.asc.nullslast'},
+ 'Learning':{table:'school_assignments',columns:'id,class_id,subject_id,title,instructions,due_at,published,scheduled_for,submission_type,duration_minutes',order:'due_at.asc.nullslast'},
  'Exams':{table:'school_exams',columns:'id,class_id,subject_id,name,scheduled_at,published',order:'scheduled_at.asc'},
  'Fees & finance':{table:'school_fee_balances',columns:'*',order:'due_date.asc.nullslast'},
  'Communications':{table:'school_announcements',columns:'*'},
@@ -1246,7 +1246,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  const teacher=teacherWorkspace(), choices=state.cache.assignmentChoices, quizzes=state.learningView==='quizzes';
  const linked=Array.isArray(choices)?choices:[];
  const modes='<div class="row" role="group" aria-label="Learning view"><button type="button" class="quiet" data-learning-view="assignments" aria-pressed="'+!quizzes+'">Assignments</button><button type="button" class="quiet" data-learning-view="quizzes" aria-pressed="'+quizzes+'">Quizzes</button></div>';
- const assignmentForm=(teacher||quizzes&&editable)?teacherAssignmentForm(choices,classes,branches,quizzes):!quizzes&&editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+assignmentSubmissionType()+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
+ const assignmentForm=(teacher||quizzes&&editable)?teacherAssignmentForm(choices,classes,branches,quizzes):!quizzes&&editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+assignmentWritingFields()+field('Due (your local time)','datetime-local','due','')+assignmentSubmissionType()+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
  const visible=rows.filter(r=>(r.submission_type==='quiz')===quizzes);
  return modes+assignmentForm+(visible.length?table([quizzes?'Quiz':'Assignment','Class','Subject','Due','Status','Responses'],visible.map(r=>{
  const scheduled=!r.published&&r.scheduled_for;
@@ -1297,6 +1297,10 @@ function lessonDate(value,zone){
 function displayDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(+d)?'—':d.toLocaleString()}
 function money(n,c){try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).format(Number(n)/100)}catch{return '—'}}
 
+function assignmentWritingFields(quiz=false){
+ return '<label class="span learning-writing-field">'+(quiz?'Quiz title':'Assignment title')+'<input name="title" type="text" required maxlength="120" placeholder="Enter a short subject line"></label>'+
+  '<label class="span learning-writing-field">Instructions<textarea name="instructions" rows="7" maxlength="6000" placeholder="Write what students should do and how to submit it."></textarea></label>';
+}
 function assignmentSubmissionType(){return select('Submission type','submission_type',option('online','Online submission')+option('physical','Physical submission'));}
 function teacherAssignmentForm(choices,classes,branches,quizzes=false){
  if(!Array.isArray(choices))return empty('Your teaching assignments could not load. Refresh this page to try again.');
@@ -1307,10 +1311,9 @@ function teacherAssignmentForm(choices,classes,branches,quizzes=false){
   const branch=cls?lookup(branches,cls.branch_id,''):null;
   return option(id,[name,branch].filter(Boolean).join(' · '));
  }).join('');
- const composer=quizzes?'<div class="span" data-quiz-composer>'+hiddenField('submission_type','quiz')+hiddenField('quiz_count','0')+'<p class="muted">Add questions, answer options, and one correct answer per question.</p><div class="stack" data-quiz-editor></div><div class="row"><button type="button" class="quiet" data-quiz-add-question>Add question</button><button type="button" class="quiet" data-quiz-remove-question>Remove last question</button></div></div>':assignmentSubmissionType();
+ const composer=quizzes?'<div class="span" data-quiz-composer>'+hiddenField('submission_type','quiz')+hiddenField('quiz_count','0')+field('Time limit in minutes (optional)','number','duration_minutes','min="1" max="180" step="1"')+'<p class="muted">Add questions, answer options, and one correct answer per question.</p><div class="stack" data-quiz-editor></div><div class="row"><button type="button" class="quiet" data-quiz-add-question>Add question</button><button type="button" class="quiet" data-quiz-remove-question>Remove last question</button></div></div>':assignmentSubmissionType();
  const markup=form('teacherAssignment',quizzes?'New quiz':'Add assignment',select('Class', 'class',option('','Choose a linked class')+options)+
- select('Subject','subject',option('','Choose a class first'))+field('Title','text','title','required maxlength="120"')+
- field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due')+composer+
+ select('Subject','subject',option('','Choose a class first'))+assignmentWritingFields(quizzes)+field('Due (your local time)','datetime-local','due')+composer+
  select('Posting','mode',option('now','Post now')+option('schedule','Schedule'))+
  '<div data-assignment-schedule hidden>'+field('Post at (your local date and time)','datetime-local','schedule_at','disabled')+'</div>', quizzes?'Post quiz':'Post assignment');
  return quizzes?'<details class="card"><summary>Create quiz</summary>'+markup+'</details>':markup;
@@ -1477,12 +1480,15 @@ async function submitRecord(formEl){
  if(state.screen!=='Learning'||!uuid(a.class)||!uuid(a.subject)||!Array.isArray(state.cache.assignmentChoices)||!state.cache.assignmentChoices.some(x=>x.class_id===a.class&&x.subject_id===a.subject)||!['now','schedule'].includes(a.mode))throw new ApiError(400);
  const title=String(a.title??'').trim(),instructions=String(a.instructions??'').trim(),due=datetime(a.due),schedule=a.mode==='schedule'?datetime(a.schedule_at):null, now=Date.now();
  const quizzes=state.learningView==='quizzes',type=a.submission_type??'online';
- if(!title||title.length>120||instructions.length>500||(quizzes?type!=='quiz':!['physical','online'].includes(type)))throw new ApiError(400);
+ if(!title||title.length>120||instructions.length>6000||(quizzes?type!=='quiz':!['physical','online'].includes(type)))throw new ApiError(400);
  const questions=quizzes?quizDefinitions(a):null;
  if(quizzes&&!questions){statusText(feedback,'Each quiz question needs distinct options and a correct answer.');return;}
  if(a.mode==='schedule'&&(!schedule||Date.parse(schedule)<=now)){statusText(feedback,'Choose a future date and time to schedule the '+(quizzes?'quiz':'assignment')+'.');return;}
  if(!due||Date.parse(due)<=(schedule?Date.parse(schedule):now)){statusText(feedback,'Choose a deadline after the '+(quizzes?'quiz':'assignment')+' will be posted.');return;}
- const result=await rpc('schools_post_assignment',{...schoolKey,p_class_id:a.class,p_subject_id:a.subject,p_title:title,p_instructions:instructions,p_due_at:due,p_schedule_at:schedule,p_submission_type:type,p_questions:questions});
+ const duration=quizzes&&a.duration_minutes?Number(a.duration_minutes):null;
+ if(duration!==null&&(!Number.isInteger(duration)||duration<1||duration>180)){statusText(feedback,'Enter a time limit between 1 and 180 minutes.');return;}
+ const args={...schoolKey,p_class_id:a.class,p_subject_id:a.subject,p_title:title,p_instructions:instructions,p_due_at:due,p_schedule_at:schedule,p_questions:questions};
+ const result=duration===null?await rpc('schools_post_assignment',{...args,p_submission_type:type}):await rpc('schools_post_timed_quiz',{...args,p_duration_minutes:duration});
  if(!uuid(result?.id)||result.published!==(schedule===null)||Boolean(result.scheduled_for)!==Boolean(schedule))throw new ApiError(502);
  if(still(ver))await openPage('Learning',quizzes?(schedule?'Quiz scheduled.':'Quiz posted.'):(schedule?'Assignment scheduled.':'Assignment posted.'));
  return;}
@@ -2134,12 +2140,112 @@ function quizScore(result){
 function quizQuestionsValid(questions){
  return Array.isArray(questions)&&questions.length>=1&&questions.length<=40&&questions.every(q=>typeof q?.prompt==='string'&&Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=6&&q.options.every(v=>typeof v==='string'));
 }
+function renderTimedQuiz(panel,assignment,data,current,args){
+ const duration=Number(data?.duration_minutes??assignment.duration_minutes);
+ if(!Number.isInteger(duration)||duration<1||duration>180)throw new ApiError(502);
+ const heading=assignmentHeading(assignment);
+ if(data.result){
+  if(!validQuizResult(data.result))throw new ApiError(502);
+  panel.innerHTML=heading+quizScore(data.result);return;
+ }
+ if(!data.started_at){
+  panel.innerHTML=heading+(data.can_start===true?'<p>You have '+duration+' minutes once you start (or until the quiz deadline, if sooner). Your saved choices are graded when time runs out.</p><button type="button" class="action" data-timed-start>Start quiz</button><p class="muted" role="status"></p>':empty('This quiz is not accepting submissions.'));
+  const start=panel.querySelector('[data-timed-start]');
+  if(data.can_start===true&&start)start.addEventListener('click',async()=>{
+   start.disabled=true;
+   try{const result=await rpc('schools_start_assignment_quiz',args);if(current())renderTimedQuiz(panel,assignment,result,current,args);}
+   catch{if(current()){start.disabled=false;panel.querySelector('[role=status]').textContent='Could not start or reconnect. Try Start quiz again to resume any attempt already started.';}}
+  });return;
+ }
+ if(!quizQuestionsValid(data.questions))throw new ApiError(502);
+ let deadline=Date.parse(data.expires_at)-Date.parse(data.server_now)+performance.now();
+ if(!Number.isFinite(deadline))throw new ApiError(502);
+ const picked=data.answers??[];
+ const fields=data.questions.map((q,i)=>'<fieldset class="span"><legend>'+escapeText((i+1)+'. '+q.prompt)+'</legend>'+q.options.map((answer,n)=>
+   '<label class="row"><input type="radio" style="width:auto;min-height:auto" name="quiz_answer_'+i+'" value="'+n+'"'+(picked[i]===n?' checked':'')+'> '+escapeText(answer)+'</label>').join('')+'</fieldset>').join('');
+ panel.innerHTML=heading+'<p role="timer" data-quiz-clock aria-label="Time remaining"></p><form class="card form-grid" data-timed-form>'+fields+
+  '<p class="span muted">Each choice saves as you go. When time runs out, only saved choices count and unanswered questions receive no marks.</p>'+
+  '<p class="span muted" role="status"></p><button type="submit" class="action">Submit quiz</button></form><button type="button" data-timed-retry class="quiet" hidden>Retry</button>';
+ const form=panel.querySelector('[data-timed-form]'),clock=panel.querySelector('[data-quiz-clock]'),feedback=form.querySelector('[role=status]'),finishButton=form.querySelector('button[type=submit]'),retry=panel.querySelector('[data-timed-retry]');
+ const pending=new Map();
+ let busy=false,finishing=false,failed=false,finished=false,timer;
+ const active=()=>!finished&&current()&&panel.isConnected;
+ const end=()=>{finished=true;clearTimeout(timer);document.removeEventListener('visibilitychange',reconcile);window.removeEventListener?.('focus',reconcile);};
+ const controls=(expired=false)=>{for(const input of form.querySelectorAll('input'))input.disabled=expired||finishing;finishButton.disabled=expired||finishing||busy||pending.size>0;};
+ function showResult(result){
+  if(!validQuizResult(result)||result.total!==data.questions.length)throw new ApiError(502);
+  end();panel.innerHTML=heading+quizScore(result);
+ }
+ async function finish(manual){
+  if(!active()||finishing||busy)return;
+  finishing=true;failed=false;retry.hidden=true;controls(!manual);
+  feedback.textContent=manual?'Submitting saved answers…':'Time is up. Getting your score…';
+  try{
+   const result=manual?await rpc('schools_submit_assignment_quiz',{...args,p_answers:null}):(await rpc('schools_assignment_quiz',args));
+   if(!active())return;
+   if(!manual&&!result?.result){
+    const remaining=Date.parse(result?.expires_at)-Date.parse(result?.server_now);
+    if(!Number.isFinite(remaining))throw new ApiError(502);
+    deadline=performance.now()+Math.max(remaining,500);finishing=false;controls();return;
+   }
+   showResult(manual?result:result.result);
+  }catch{if(active()){
+   failed=true;retry.hidden=false;feedback.textContent='Could not confirm your score. Only saved choices count when time runs out. Retry to reconnect.';
+  }}finally{finishing=false;if(active())controls(performance.now()>=deadline);}
+ }
+ async function flush(){
+  if(busy||finishing||!pending.size||!active()||performance.now()>=deadline)return;
+  busy=true;failed=false;retry.hidden=true;controls();feedback.textContent='Saving answers…';
+  try{
+   while(pending.size&&active()&&performance.now()<deadline){
+    const [i,n]=pending.entries().next().value;
+    const result=await rpc('schools_save_assignment_quiz_answer',{...args,p_question_index:i,p_option_index:n});
+    if(!active())return;
+    if(result?.result){showResult(result.result);return;}
+    if(result?.answers?.[i]!==n)throw new ApiError(502);
+    if(pending.get(i)===n)pending.delete(i);
+   }
+   if(!pending.size)feedback.textContent='Answers saved.';
+  }catch{if(active()){
+   failed=true;retry.hidden=false;feedback.textContent='Some choices are not saved. Only saved choices count when time runs out. Retry to reconnect.';
+  }}finally{busy=false;if(active()){controls(performance.now()>=deadline);if(performance.now()>=deadline){failed=false;void finish(false);}}}
+ }
+ async function reconcile(){
+  if(!active()){end();return;}
+  if(document.hidden||busy||finishing||pending.size)return;
+  if(performance.now()>=deadline){void finish(false);return;}
+  try{
+   const updated=await rpc('schools_assignment_quiz',args);
+   if(!active()||finishing||busy||pending.size)return;
+   if(updated?.result){showResult(updated.result);return;}
+   const remaining=Date.parse(updated?.expires_at)-Date.parse(updated?.server_now);
+   if(Number.isFinite(remaining))deadline=performance.now()+Math.max(remaining,0);
+  }catch{/* Keep the last known deadline; expiry or retry confirms the score. */}
+ }
+ function tick(){
+  if(!active()){end();return;}
+  const left=Math.max(0,Math.ceil((deadline-performance.now())/1000));
+  clock.textContent='Time remaining: '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+  if(!left){controls(true);if(!failed||pending.size){failed=false;pending.clear();void finish(false);}}
+  timer=setTimeout(tick,250);
+ }
+ form.addEventListener('change',event=>{
+  const i=Number(event.target.name?.match(/^quiz_answer_(\d+)$/)?.[1]),n=Number(event.target.value);
+  if(performance.now()>=deadline||!Number.isInteger(i)||!Number.isInteger(n)||n<0||n>=(data.questions[i]?.options.length??0))return;
+  pending.set(i,n);void flush();
+ });
+ form.addEventListener('submit',event=>{event.preventDefault();if(!pending.size)void finish(performance.now()<deadline);});
+ retry.addEventListener('click',()=>{if(performance.now()>=deadline)void finish(false);else if(pending.size)void flush();else void finish(true);});
+ document.addEventListener('visibilitychange',reconcile);window.addEventListener?.('focus',reconcile);
+ tick();
+}
 async function quizDetails(panel,run,ver,assignment){
  const school=state.school?.id,current=()=>still(ver)&&panel._request===run&&state.screen==='Learning'&&state.school?.id===school;
  const staff=role(...academics,'teacher');
  if(!staff&&!role('student')){panel.innerHTML=assignmentHeading(assignment)+empty('The student can open this quiz from their own account.');return;}
  const data=await rpc(staff?'schools_assignment_quiz_review':'schools_assignment_quiz',{p_school_id:school,p_assignment_id:assignment.id});
  if(!current())return;
+ if(!staff&&(data?.duration_minutes||assignment.duration_minutes)){renderTimedQuiz(panel,assignment,data,current,{p_school_id:school,p_assignment_id:assignment.id});if(current())panel.scrollIntoView({block:'nearest'});return;}
  if(!quizQuestionsValid(data?.questions))throw new ApiError(502);
  const {questions}=data;
  if(staff){
