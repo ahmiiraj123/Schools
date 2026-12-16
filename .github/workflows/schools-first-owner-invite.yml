@@ -34,3 +34,59 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216001200_schools_first_owner_invites.sql
           psql -v ON_ERROR_STOP=1 -f tests/schools-first-owner.test.sql
           node tests/schools-first-owner-edge.test.mjs
+  local-mail-onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check integration harness syntax
+        run: node --check tests/schools-first-owner-mailpit.integration.mjs
+      - name: Start disposable local Supabase and Mailpit
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir schools_auth_mailpit_ci
+          cd schools_auth_mailpit_ci
+          npx --yes supabase@2.98.2 init
+          python3 - <<'PY'
+          import pathlib, re
+          f=pathlib.Path("supabase/config.toml")
+          s=f.read_text()
+          s,n=re.subn(r'(?m)^additional_redirect_urls\s*=.*$', 'additional_redirect_urls = ["https://ahmiiraj123.github.io/Schools/account.html"]', s)
+          assert n==1, "Could not locate generated Auth redirect setting"
+          f.write_text(s)
+          PY
+          npx --yes supabase@2.98.2 start > "$RUNNER_TEMP/schools-local-stack.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/schools-local-stack.log"; exit 1; }
+          npx --yes supabase@2.98.2 status -o env > "$RUNNER_TEMP/schools-local-keys.env"
+          python3 - <<'PY'
+          import os,pathlib
+          values=dict(line.split("=",1) for line in pathlib.Path(os.environ["RUNNER_TEMP"],"schools-local-keys.env").read_text().splitlines() if "=" in line)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              for name,local in [("ANON_KEY","SCHOOLS_LOCAL_ANON_KEY"),("SERVICE_ROLE_KEY","SCHOOLS_LOCAL_SERVICE_KEY")]:
+                  value=values[name].strip('"')
+                  assert value.count(".")==2
+                  print("::add-mask::"+value)
+                  f.write(local+"="+value+"\n")
+          PY
+      - name: Apply Schools schema to disposable local Auth database
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '54322'
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215234200_schools_operational_writes.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216001200_schools_first_owner_invites.sql
+          psql -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema'"
+      - name: Verify actual MFA, local-only invitation and owner password setup
+        run: node tests/schools-first-owner-mailpit.integration.mjs
+      - name: Remove disposable local stack
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [ -d schools_auth_mailpit_ci/supabase ]; then
+            cd schools_auth_mailpit_ci
+            npx --yes supabase@2.98.2 stop --no-backup
+          fi
