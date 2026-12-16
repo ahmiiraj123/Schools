@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import {renderSchoolAdminOverview} from '../school-admin-overview.mjs';
 const app=readFileSync(new URL('../workspace.js',import.meta.url),'utf8');
 const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,isConnected:true,
   addEventListener(n,f){this.events[n]=f},setAttribute(){},focus(){},reset(){},
@@ -19,6 +20,17 @@ let studentMount,reviewMount,admissionsMount;
 let gateState='active', gateMount, badgeResult={total:2,membership:2},badgeStatus=200;
 let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, otherOpen=true, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
+
+let deferredOverview=null;
+const mockOverview=branch=>({
+ scope:branch?'branch':'all',branch_name:branch?'Barnala & Co.':null,time_zone:'Asia/Karachi',date:'2026-12-16',
+ totals:{students:branch?3:5,classes:branch?1:2,branches:branch?1:2},
+ today:{present:1,late:0,absent:1,excused:0,unmarked:branch?1:3,marked:2},
+ week:[{day:'2026-12-16',present:1,late:0,absent:1,excused:0,unmarked:branch?1:3,marked:2}],
+ admissions:{open:2,inquiry:1,applied:1},branches:branch?[]:[{name:'Barnala & Co.',students:3},{name:'Bhimber',students:2}],
+ absent:[{display_name:'<Synthetic pupil>',class_name:'Grade 8',branch_name:'Barnala & Co.'}],
+ upcoming:[{subject:'Physics',class_name:'Grade 8',branch_name:'Barnala & Co.',room:'R-8',begins_at:'2026-12-16T12:00:00Z'}]
+});
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
   if(path.includes('grant_type=password'))return jsonResponse(200,{access_token:'aal1',expires_in:10,user:{factors:useMfa?[{id:'factor',status:'verified',factor_type:'totp'}]:[]}});
@@ -37,6 +49,11 @@ const fetch=async (url,options)=>{
   }
   if(path.includes('schools_platform_schools'))return isPlatform?jsonResponse(200,[{id:'tenant-a',name:'Platform fixture',slug:'fixture',status:'active'}]):jsonResponse(403,{code:'42501'});
   if(expire)return jsonResponse(401,{code:'mock'});
+  if(path.endsWith('schools_admin_overview')){
+    const {p_branch_id}=JSON.parse(options.body);
+    if(deferredOverview&&p_branch_id===null)await new Promise(resolve=>{deferredOverview.resume=resolve});
+    return jsonResponse(200,mockOverview(p_branch_id));
+  }
   if(path.includes('schools_feature_flags'))return jsonResponse(200,features);
   if(path.includes('school_assignments'))return jsonResponse(200,[{id:'assignment',class_id:'one',title:'Fictional activity',published:true,due_at:'2099-01-02T14:00:00Z'}]);
   if(path.includes('school_assignment_submissions')){
@@ -109,9 +126,9 @@ const studentMock=async()=>({mountStudentProfile:async (_el,opts)=>{studentMount
 let attendanceMount;
 const attendanceMock=async()=>({mountSchoolsAttendance:async (_el,opts)=>{attendanceMount=opts}});
 const admissionsMock=async()=>({mountAdmissions:(_el,opts)=>{admissionsMount=opts;return ()=>reportCleanup++}});
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock',
-  app.replaceAll("import('./school-attendance.mjs?v=lesson-register-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=visible-stages-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
-)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock);
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule',
+  app.replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=lesson-register-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=visible-stages-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
+)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock,async()=>({renderSchoolAdminOverview}));
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
 await ctx.openPage('Attendance');
@@ -399,3 +416,24 @@ assert.equal(ctx.state.screen,'Students');
 assert.match($('screen').innerHTML,/ST-0004/);
 assert.match(requests.findLast(r=>r.path.includes('/school_students')).path,/id=eq\.00000000-0000-4000-8000-000000000004/);
 assert.equal(admissionsMount.active(),false);
+
+ctx.resetSession();isPlatform=false;role='owner';gateState='active';useMfa=false;memberships=true;expire=false;await signin();
+await ctx.openPage('Overview');
+assert.match($('screen').innerHTML,/All branches/);
+assert.match($('screen').innerHTML,/Bhimber/);
+assert.match($('screen').innerHTML,/Weekly attendance/);
+assert.match($('screen').innerHTML,/&lt;Synthetic pupil&gt;/);
+assert.doesNotMatch($('screen').innerHTML,/<Synthetic pupil>|class="tile"/);
+assert.equal(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_admin_overview')).body).p_branch_id,null);
+deferredOverview={};const staleOverview=ctx.openPage('Overview');
+assert.equal(typeof deferredOverview.resume,'function');
+ctx.state.branch={schoolId:'tenant-a',id:'first',name:'Barnala'};
+await ctx.openPage('Overview');
+assert.match($('screen').innerHTML,/Barnala &amp; Co\./);
+assert.doesNotMatch($('screen').innerHTML,/Bhimber|Branch comparison|All branches/);
+assert.equal(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_admin_overview')).body).p_branch_id,'first');
+deferredOverview.resume();await staleOverview;deferredOverview=null;
+assert.doesNotMatch($('screen').innerHTML,/Bhimber/);
+ctx.resetSession();role='student';const studentView=requests.length;await signin();await ctx.openPage('Overview');
+assert(!requests.slice(studentView).some(r=>r.path.endsWith('schools_admin_overview')));
+console.log('Admin overview fixtures: all branches, scoped branch, slow response and student guard passed.');

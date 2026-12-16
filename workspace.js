@@ -354,11 +354,14 @@ async function openPage(name,notice='',admissionStudent=null,classId=null){
  releaseReports();state.screen=name;state.classDetail=name==='Classes'&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
- if(state.branch&&name==='Overview'){
-  const branch=state.branch;
-  const stats=await rpc('schools_branch_overview',{p_school_id:branch.schoolId,p_branch_id:branch.id});
-  if(!still(run)||state.branch?.id!==branch.id)return;
-  screen.innerHTML=title(name,'Showing only '+branch.name+'.')+'<div class="stack">'+branchTools.renderBranchOverview(stats)+refreshButtons()+'</div>';
+ if(name==='Overview'&&branchManager()){
+  const school=state.school.id, branch=state.branch?.id??null;
+  const [stats,ui]=await Promise.all([
+   rpc('schools_admin_overview',{p_school_id:school,p_branch_id:branch}),
+   import('./school-admin-overview.mjs?v=1')
+  ]);
+  if(!still(run)||state.school?.id!==school||(state.branch?.id??null)!==branch||!branchManager())return;
+  screen.innerHTML=title(name,'')+ui.renderSchoolAdminOverview(stats)+refreshButtons();
   return;
  }
  if(state.branch&&branchTools&&name!=='Subjects'&&!branchTools.scopedPages.has(name)){
