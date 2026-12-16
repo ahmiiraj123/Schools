@@ -52,14 +52,14 @@ update schools_private.audit_log set action='platform.membership.parent.activate
 \ir ../supabase/migrations/20261216004000_super_admin_overview.sql
 
 begin;
-do $begin
+do $$begin
  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
  where n.nspname='public' and p.proname in ('schools_super_admin_overview','schools_super_admin_activity') and not p.prosecdef)
  is distinct from 2 then raise exception 'Public wrapper not SECURITY INVOKER'; end if;
  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
  where n.nspname='schools_private' and p.proname in ('super_admin_overview','super_admin_activity') and p.prosecdef)
  is distinct from 2 then raise exception 'Private implementation not SECURITY DEFINER'; end if;
-end $;
+end $$;
 set local role anon;
 do $$begin
  begin perform public.schools_super_admin_overview();
