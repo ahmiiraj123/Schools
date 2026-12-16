@@ -1391,8 +1391,8 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
 
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
- case 'Fees & finance':return '<section id="monthly-fee-report" class="card"><p role="status">Loading monthly fees…</p></section>'+(editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
- '<h2>All invoices and receipts</h2>'+(rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Actions'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>'+(Number(r.outstanding_minor)>0?' <button type="button" class="quiet" data-bank-options="'+text(id)+'">Payment options</button>':'')]})):empty('No accessible invoices.'))+'<section id="fee-payment-options" class="card" hidden></section><section id="fee-receipts" class="card" hidden></section>';
+ case 'Fees & finance':return '<section id="monthly-fee-report" class="card"><p role="status">Loading monthly fees…</p></section>'+(editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Invoice amount','number','amount','required min="0" step="any"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
+ '<h2>All invoices and receipts</h2>'+(rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Actions'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency,r.minor_digits)),text(money(r.paid_minor,r.currency,r.minor_digits)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency,r.minor_digits)),text(money(r.outstanding_minor,r.currency,r.minor_digits)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>'+' <button type="button" class="quiet" data-bank-options="'+text(id)+'">Invoice / payment options</button>']})):empty('No accessible invoices.'))+'<section id="fee-payment-options" class="card" hidden></section><section id="fee-receipts" class="card" hidden></section>';
  case 'Library':return (editable?form('title','Add book title',field('Title','text','title','required maxlength="140"')+field('Author','text','author','maxlength="120"')+field('ISBN','text','isbn','maxlength="25"'),'Add title'):'')+
  (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
  case 'Transport':return (editable?form('route','Add route',field('Route name','text','name','required maxlength="120"')+field('Vehicle label','text','vehicle','required maxlength="100"')+field('Capacity','number','capacity','required min="1" step="1"')+field('Existing driver account UUID (optional)','text','driver','maxlength="36"'),'Add route'):'')+(rows.length?table(['Route','Vehicle','Capacity','Stops and allocation'],rows.map(r=>[text(r.name),text(r.vehicle_label),text(r.capacity),'<button class="quiet" type="button" data-route="'+text(r.id)+'">View route</button>'])):empty('No accessible routes.'))+'<section class="card" id="route-detail" hidden></section>';
@@ -1406,7 +1406,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
   return ['<span data-staff-label="'+text(r.user_id)+'">'+(r.user_id===state.account?.id?'Your account':'School account')+'</span>',status(r.role),status(r.active?'active':'inactive'),
    editable?'<form data-form="membership"><input type="hidden" name="user" value="'+text(r.user_id)+'"><input type="hidden" name="role" value="'+text(r.role)+'"><input type="hidden" name="active" value="'+(!r.active)+'"><button type="submit" class="quiet">'+(r.active?'Deactivate':'Reactivate')+'</button><div role="status"></div></form>':'—'];
  })):empty('No accessible school memberships.'))+'</section>';
- case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Bank payment details</h2><p>Loading payment settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
+ case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Billing settings</h2><p>Loading billing settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
 }
 function studentLessonGroups(lessons,now){
@@ -1425,7 +1425,7 @@ function lessonDate(value,zone){
  catch{return new Intl.DateTimeFormat(undefined,{...options,timeZone:'UTC'}).format(new Date(value));}
 }
 function displayDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(+d)?'—':d.toLocaleString()}
-function money(n,c){try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).format(Number(n)/100)}catch{return '—'}}
+function money(n,c,digits=2){try{const d=c==='PKR'&&digits===2&&Number(n)%100===0?0:digits;return new Intl.NumberFormat('en',{style:'currency',currency:c,minimumFractionDigits:d,maximumFractionDigits:d}).format(Number(n)/10**digits)}catch{return '—'}}
 
 function assignmentWritingFields(quiz=false){
  return '<label class="span learning-writing-field">'+(quiz?'Quiz title':'Assignment title')+'<input name="title" type="text" required maxlength="120" placeholder="Enter a short subject line"></label>'+
@@ -1696,7 +1696,13 @@ async function submitRecord(formEl){
  if(matching.length)await payload('school_exam_results',{score_percent:score},'PATCH',{...scope,exam_id:a.exam,student_id:a.student});
  else await payload('school_exam_results',{...scope,class_id:scan.class_id,exam_id:a.exam,student_id:a.student,score_percent:score});
  resultTarget=a.exam;break;}
- case 'fee':intent=paymentIntent(key,{...schoolKey,p_student_id:a.student,p_label:a.label.trim(),p_currency:a.currency.toUpperCase(),p_amount_minor:minor(a.amount),p_due_date:a.date});await rpc('schools_issue_fee',intent.details);break;
+ case 'fee':{
+ const currency=a.currency.toUpperCase(), bill=await import('./school-billing-money.mjs?v=1');
+ if(!still(ver))return;
+ const amount=bill.chargeUnits(a.amount,currency);
+ if(amount===null||!bill.billingCurrencies.includes(currency))throw new ApiError(400);
+ intent=paymentIntent(key,{...schoolKey,p_student_id:a.student,p_label:a.label.trim(),p_currency:currency,p_amount_minor:amount,p_due_date:a.date});
+ await rpc('schools_issue_fee',intent.details);break;}
  case 'staffIn':{
  if(state.screen!=='Staff time'||!state.cache.ownDirectory?.length||state.cache.openEntry)throw new ApiError(409);
  intent=paymentIntent(key,{...schoolKey});await rpc('schools_staff_clock_in',intent.details);break;}
@@ -1763,24 +1769,25 @@ async function setupMonthlyFeeReport(run,students){
  const key=[school,branch,state.account?.id].join('/');
  if(!monthlyFeeFilters.has(key))monthlyFeeFilters.set(key,{});
  try{
-  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=simple-class-fee-1'),schoolFinanceContext(school)]);
+  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=international-billing-1'),schoolFinanceContext(school)]);
   if(!active())return;
   const call=(name,body)=>{if(!active())throw new ApiError(403);return rpc(name,{p_school_id:school,...body});};
+  const manual=screen.querySelector('form[data-form="fee"] input[name="currency"]');
+  if(manual&&manual.value===manual.defaultValue)manual.value=ctx.currency;
   await ui.mountMonthlyFeeReport(panel,{active,staff,students,...ctx,remember:monthlyFeeFilters.get(key),
    errorText:e=>e.code==='22023'&&e.serverMessage?e.serverMessage:nameError(e),
    read:(month,status,offset)=>call('schools_monthly_fee_report',{p_branch_id:branch,p_month:month,p_status:status,p_limit:51,p_offset:offset}),
    add:data=>{if(!staff||!can['Fees & finance']())throw new ApiError(403);return call('schools_add_next_month_fee',{...data,p_branch_id:branch});},
    openInvoice:row=>{if(!active())return;if(!state.cache.list.some(x=>(x.invoice_id??x.id)===row.id))state.cache.list.push(row);
     if(staff)void details('receipts',row.id).then(()=>$('fee-receipts')?.scrollIntoView?.({block:'nearest'}));
-    else if(Number(row.outstanding_minor)>0)void openBankOptions(row.id).then(()=>$('fee-payment-options')?.scrollIntoView?.({block:'nearest'}));
-    else void details('receipts',row.id).then(()=>$('fee-receipts')?.scrollIntoView?.({block:'nearest'}));}
+    else void openBankOptions(row.id).then(()=>$('fee-payment-options')?.scrollIntoView?.({block:'nearest'}));}
   });
  }catch(error){if(active())panel.textContent=nameError(error);}
 }
 async function setupClassMonthlyFee(school,classId,panel,active){
  if(!panel)return;
  try{
-  const ui=await import('./school-monthly-fees.mjs?v=simple-class-fee-1');if(!active())return;
+  const ui=await import('./school-monthly-fees.mjs?v=international-billing-1');if(!active())return;
   await ui.mountClassMonthlyFee(panel,{active,
    errorText:e=>e.code==='22023'&&e.serverMessage?e.serverMessage:nameError(e),
    load:async()=>{const [ctx,rates]=await Promise.all([schoolFinanceContext(school),records('school_class_monthly_fees','starts_month,amount_minor,currency',{school,allBranches:true,filters:{class_id:classId},limit:30,order:'starts_month.desc'})]);return {...ctx,rates};},
@@ -1792,14 +1799,14 @@ async function setupClassMonthlyFee(school,classId,panel,active){
 async function openBankOptions(id){
  if(state.screen!=='Fees & finance'||!uuid(id))return;
  const school=state.school?.id, run=controller(), panel=$('fee-payment-options');
- const invoice=state.cache.list.find(r=>(r.invoice_id??r.id)===id&&Number(r.outstanding_minor)>0);
+ const invoice=state.cache.list.find(r=>(r.invoice_id??r.id)===id);
  if(!school||!panel||!invoice)return;
  const selection=Symbol();panel._selection=selection;panel.hidden=false;panel.textContent='Checking available payment options…';
  const current=()=>still(run)&&state.school?.id===school&&state.screen==='Fees & finance'&&panel._selection===selection;
  const call=(name,args)=>{if(!current())throw new ApiError(403);return rpc(name,{...args,p_school_id:school})};
  try{
-  const {mountPaymentOptions}=await import('./bank-payments.mjs');
-  if(current()){const heading=mountPaymentOptions(panel,{invoiceId:id,call,current,schoolLabel:state.school.name,invoiceReference:invoice.invoice_reference});heading.focus();}
+  const {mountInvoiceDocuments}=await import('./school-billing-documents.mjs?v=1');
+  if(current())await mountInvoiceDocuments(panel,{invoiceId:id,call,current});
  }catch{if(current())panel.textContent='Payment options are unavailable. Try refreshing the invoice.';}
 }
 async function loadBankSettings(run){
@@ -1807,7 +1814,7 @@ async function loadBankSettings(run){
  if(!panel||!school)return;
  const current=()=>still(run)&&state.screen==='School settings'&&state.school?.id===school&&role('owner');
  const call=(name,args)=>{if(!current())throw new ApiError(403);return rpc(name,{...args,p_school_id:school})};
- try{const {mountBankSettings}=await import('./bank-payments.mjs');if(current())await mountBankSettings(panel,{call,current});}
+ try{const {mountBillingSettings}=await import('./school-billing-documents.mjs?v=1');if(current())await mountBillingSettings(panel,{call,current});}
  catch{if(current())panel.textContent='Bank payment settings are unavailable.';}
 }
 async function details(kind,id){
@@ -1835,12 +1842,12 @@ async function details(kind,id){
  (payments.length?table(['Receipt reference','Amount received','Method','Date',...(writable?['External refund']:[])],payments.map(p=>{
  const cap=remaining.get(p.id);
  const controls=cap?'<details><summary>Record external refund</summary>'+form('refund','Record external refund',
- hiddenField('id',id)+hiddenField('payment',p.id)+field('Amount in minor units','number','amount','required min="1" step="1" max="'+escapeText(cap)+'"')+
+ hiddenField('id',id)+hiddenField('payment',p.id)+field('Amount in minor units ('+listRow.currency+')','number','amount','required min="1" step="1" max="'+escapeText(cap)+'"')+
  field('Reason (visible to a linked guardian)','text','reason','required maxlength="160"')+'<label class="span"><input style="width:auto;min-height:auto" type="checkbox" name="confirm" value="yes" required> I confirm the money has already been returned outside Schools.</label>','Save refund record')+'</details>':'—';
- return [escapeText(p.receipt_reference),escapeText(money(p.amount_minor,listRow.currency)),escapeText(short(p.method)),escapeText(displayDate(p.recorded_at)),...(writable?[controls]:[])];
+ return [escapeText(p.receipt_reference),escapeText(money(p.amount_minor,listRow.currency,listRow.minor_digits)),escapeText(short(p.method)),escapeText(displayDate(p.recorded_at)),...(writable?[controls]:[])];
  })):empty('No accessible receipts for this invoice.'))+
  '<h3 class="data-title">Recorded external refunds</h3>'+
- (refundResult.error?'<p class="note warn" role="status">Refund records are currently unavailable.</p>':refunds.length?table(['Original receipt','Refund reference','Amount refunded','Date','Reason'],refunds.map(r=>[escapeText(paymentRefs.get(r.payment_id)??'Receipt'),escapeText(r.refund_reference??'—'),escapeText(money(r.amount_minor,listRow.currency)),escapeText(displayDate(r.recorded_at)),escapeText(r.reason??'—')])):empty('No accessible external refunds recorded for this invoice.'))+
+ (refundResult.error?'<p class="note warn" role="status">Refund records are currently unavailable.</p>':refunds.length?table(['Original receipt','Refund reference','Amount refunded','Date','Reason'],refunds.map(r=>[escapeText(paymentRefs.get(r.payment_id)??'Receipt'),escapeText(r.refund_reference??'—'),escapeText(money(r.amount_minor,listRow.currency,listRow.minor_digits)),escapeText(displayDate(r.recorded_at)),escapeText(r.reason??'—')])):empty('No accessible external refunds recorded for this invoice.'))+
  (refunds.length===1000?'<p class="note warn">Only the latest 1,000 refunds are shown. Recording further refunds from this view is disabled until the existing records can be reviewed.</p>':'')+
  (can['Fees & finance']()&&Number(listRow.outstanding_minor)>0?form('payment','Record money already received',hiddenField('id',id)+field('Amount in minor units','number','amount','required min="1" step="1" max="'+escapeText(listRow.outstanding_minor)+'"')+select('Method','method',option('cash','Cash')+option('bank_transfer','Bank transfer')+option('card_external','Card paid elsewhere')),'Record payment'):'');
  }else{
