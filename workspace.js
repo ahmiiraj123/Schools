@@ -94,22 +94,22 @@ async function startSession(session,attempt){
  if(attempt!==requestEpoch)return;
  state.account=user;
  $('set-authenticator').hidden=(user.factors??[]).some(f=>f.factor_type==='totp'&&f.status==='verified');
- const [schools,members,platform]=await Promise.all([
- records('schools','id,name,slug',{school:null,limit:100,order:'name.asc'}),
+ const [gate,members,platform]=await Promise.all([
+ rpc('schools_membership_gate',{}),
  records('school_memberships','school_id,role,active',{school:null,filters:{active:'true',user_id:user.id},limit:300}),
  api('/rest/v1/rpc/schools_platform_schools?p_limit=1&p_offset=0').catch(()=>null)
  ]);
  if(attempt!==requestEpoch)return;
- state.schools=Array.isArray(schools)?schools:[];state.members=Array.isArray(members)?members:[];
+ if(!Array.isArray(gate))throw new ApiError(502);
+ state.members=Array.isArray(members)?members:[];
+ state.schools=gate.map(row=>({id:row.school_id,name:row.school_name,gate:row}));
  state.platform=Array.isArray(platform);
  tabSession.save(session);
- const allowed=new Set(state.members.map(m=>m.school_id));
- state.schools=state.schools.filter(x=>allowed.has(x.id));
  finishOpening(true);screen.hidden=false;$('signout').hidden=false;
  $('sidebar').hidden=false;$('open-nav').hidden=false;
  $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
  $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;
- if(state.schools.length) switchTenant(state.schools[0].id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. Ask your school administrator to attach an active membership to this account.');}
+ if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. Ask your school administrator to attach an active membership to this account.');}
  }catch(error){if(attempt===requestEpoch){await revoke(state.token);resetSession(nameError(error));}}
 }
 function drawer(open){$('sidebar').classList.toggle('open',open);$('open-nav').setAttribute('aria-expanded',String(open));if(open)$('close-nav').focus()}
@@ -148,7 +148,7 @@ const read={
 };
 const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
-function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Platform overview','Audit history'];if(!state.school)return [];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
+function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
@@ -157,11 +157,11 @@ function switchTenant(id){
  releaseReports();
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
  if(!target)return;state.school=target;$('tenant').value=id;
- state.screen=id==='_platform'?'Platform schools':'Overview';
+ state.screen=id==='_platform'?'Platform schools':target.gate?.access_allowed===true?'Overview':'Membership access';
  state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
  state.features=null;const featureLoad=state.featureLoad=Symbol();
  drawer(false);renderNav();void openPage(state.screen);
- if(id!=='_platform')void rpc('schools_feature_flags',{p_school_id:id}).then(value=>{if(state.featureLoad!==featureLoad||state.school?.id!==id||!state.token)return;state.features=value;renderNav();}).catch(()=>{});
+ if(id!=='_platform'&&target.gate?.access_allowed===true)void rpc('schools_feature_flags',{p_school_id:id}).then(value=>{if(state.featureLoad!==featureLoad||state.school?.id!==id||!state.token)return;state.features=value;renderNav();}).catch(()=>{});
 }
 const external={
  'Timetable':{table:'school_lessons',columns:'id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room',order:'begins_at.asc'},
@@ -179,6 +179,22 @@ async function openPage(name,notice=''){
  releaseReports();state.screen=name;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Membership access'){
+  const schoolId=state.school.id;
+  const rows=await rpc('schools_membership_gate',{});if(!still(run))return;
+  const row=Array.isArray(rows)?rows.find(item=>item.school_id===schoolId):null;
+  if(!row){screen.innerHTML=title('No school access','This school is no longer linked to your account.');return;}
+  state.school.gate=row;
+  if(row.access_allowed===true){
+   const members=await records('school_memberships','school_id,role,active',{school:schoolId,filters:{active:'true',user_id:state.account.id},limit:300});if(!still(run))return;
+   state.members=state.members.filter(m=>m.school_id!==schoolId).concat(Array.isArray(members)?members:[]);
+   switchTenant(schoolId);return;
+  }
+  const {mountMembershipGate}=await import('./school-memberships.mjs?v=membership-approval-1');if(!still(run))return;
+  screen.innerHTML=title('School membership','Your sign-in is complete. A current membership is required to open the school workspace.');
+  const pane=document.createElement('div');pane.className='stack';screen.append(pane);
+  mountMembershipGate(pane,{gate:row,request:planId=>{if(!still(run))throw new ApiError(403);return rpc('schools_request_membership',{p_school_id:schoolId,p_plan_id:planId});},refresh:()=>{if(still(run))void openPage(name);}});return;
+ }
  if(['School access','Platform overview','Audit history'].includes(name)){
   if(!state.platform||state.school?.id!=='_platform')return;
   const tools=await import('./platform-admin.mjs?v=console-2');if(!still(run))return;
@@ -259,7 +275,7 @@ async function openPage(name,notice=''){
  const platform=name==='Membership plans';
  if(platform&&!state.platform||!platform&&!role('owner'))return;
  const token=state.token, actingSchool=state.school?.id;
- const catalog=await import('./school-memberships.mjs?v=console-2');
+ const catalog=await import('./school-memberships.mjs?v=membership-approval-1');
  if(!still(run))return;
  const boundApi=(path,options={})=>{
   if(!still(run)||state.school?.id!==actingSchool||state.screen!==name)throw new ApiError(403);
@@ -270,7 +286,7 @@ async function openPage(name,notice=''){
  screen.innerHTML=title(name,platform?'Create and assign memberships without initiating charges.':'View this school’s active plan and assignment history.')+
  (platform?'<section class="card">'+(chosen?'<p>Assigned school: <strong>'+escapeText(chosen.name)+'</strong></p><button type="button" class="quiet" data-clear-plan>Show catalogue only</button>':'<p>To assign a plan, open Platform schools and choose a school’s Membership button.</p><button type="button" class="quiet" data-target="Platform schools">Choose a school</button>')+'</section>':'');
  const element=document.createElement('div');element.className='card';element.style.marginTop='12px';screen.append(element);
- await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null,schoolName:chosen?.name,schoolStatus:chosen?.status});return;
+ await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null,schoolName:chosen?.name,schoolStatus:chosen?.status,approvalWorkflow:platform});return;
  }
  if(name==='Staff & leave'){
  const hr=await import('./school-hr-leave.mjs');if(!still(run))return;
@@ -502,8 +518,8 @@ async function openPlatformMembership(tenant){
  const boundApi=(path,options={})=>{if(!allowed())throw new ApiError(403);return api(path,{...options,token})};
  const boundRpc=(key,body)=>boundApi('/rest/v1/rpc/'+key,{method:'POST',body});
  const target=dialog.querySelector('[data-plan-body]');
- try{const catalog=await import('./school-memberships.mjs?v=console-2');if(!allowed())return;
- await catalog.mountMembershipPlans(target,{api:boundApi,rpc:boundRpc,platform:true,assignmentOnly:true,schoolId:tenant.id,schoolName:tenant.name,schoolStatus:tenant.status});
+ try{const catalog=await import('./school-memberships.mjs?v=membership-approval-1');if(!allowed())return;
+ await catalog.mountMembershipPlans(target,{api:boundApi,rpc:boundRpc,platform:true,assignmentOnly:true,schoolId:tenant.id,schoolName:tenant.name,schoolStatus:tenant.status,approvalWorkflow:true});
  }catch(error){if(allowed())target.textContent=nameError(error);}
 }
 async function openBankOptions(id){

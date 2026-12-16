@@ -42,7 +42,7 @@ export function periodEnd(start,interval){
  }catch{return '';}
 }
 export function assignmentState(a,today){
- return a.starts_on>today?'Scheduled':a.ends_on<=today?'Ended':'Current';
+ return a.ended_at?'Ended':a.starts_on>today?'Scheduled':a.ends_on<=today?'Ended':'Current';
 }
 export function overlapsAssignment(items,start,end){
  return items.find(a=>a.starts_on<end&&a.ends_on>start);
@@ -62,7 +62,44 @@ function mountStyle(doc){
  css.dataset.schoolsMemberships='';doc.head.append(css);
 }
 
-export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId=null,schoolName='',schoolStatus=null,assignmentOnly=false}){
+export function mountMembershipGate(root,{gate,request,refresh}){
+ const doc=root.ownerDocument??document;
+ mountStyle(doc);
+ const make=(tag,text,cls)=>{const n=doc.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
+ const wrap=make('section','','membership-panel');
+ const status=make('p','','membership-message');
+ status.setAttribute('role','status');
+ const retry=make('button','Check membership status','membership-button membership-secondary');
+ retry.type='button';retry.addEventListener('click',refresh);
+ if(gate.state==='pending'){
+   wrap.append(make('h2','Awaiting approval'),make('p','The platform administrator is reviewing your membership request. The school workspace opens once the membership is active.'));
+ }else if(gate.state==='scheduled'){
+   wrap.append(make('h2','Membership scheduled'),make('p',gate.assignment?.starts_on?'Access starts '+displayDate(gate.assignment.starts_on)+'.':'Access starts on the approved start date.'));
+ }else if(gate.can_request===true){
+   wrap.append(make('h2','Choose a membership'),make('p',gate.state==='rejected'?'The previous request was not approved. You can submit another plan for review.':'Choose an active plan and send it to the platform administrator for approval. No payment is taken.'));
+   const plans=Array.isArray(gate.plans)?gate.plans:[];
+   if(!plans.length){wrap.append(make('p','No plans are available right now. Check back or contact your platform administrator.'));}
+   else{
+     const f=make('form','','membership-form'),label=make('label','Membership plan','membership-field'),choice=make('select'),details=make('p','','membership-muted');
+     const blank=make('option','Select an active plan');blank.value='';choice.append(blank);choice.required=true;
+     for(const plan of plans){const opt=make('option',plan.name+' · '+price(plan));opt.value=plan.id;choice.append(opt);}
+     choice.addEventListener('change',()=>{details.textContent=plans.find(p=>p.id===choice.value)?.features?.join(' · ')??'';});
+     const submit=make('button','Request membership','membership-button membership-primary');submit.type='submit';
+     let saving=false;
+     f.addEventListener('submit',async e=>{
+       e.preventDefault();if(saving||!plans.some(p=>p.id===choice.value))return;
+       saving=true;submit.disabled=true;retry.disabled=true;status.textContent='Submitting request…';
+       try{await request(choice.value);status.textContent='Request submitted.';refresh();}
+       catch{status.textContent='Could not send the request. Check membership status before trying again.';submit.disabled=false;retry.disabled=false;saving=false;}
+     });
+     label.append(choice);f.append(label,details,submit);wrap.append(f);
+   }
+ }else{
+   wrap.append(make('h2','School workspace unavailable'),make('p','A current membership is required. Ask your school owner or platform administrator to check the school’s membership.'));
+ }
+ wrap.append(retry,status);root.replaceChildren(wrap);
+}
+export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId=null,schoolName='',schoolStatus=null,assignmentOnly=false,approvalWorkflow=false}){
  const doc=root.ownerDocument??document;
  mountStyle(doc);
  const el=(tag,text,classes)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;if(classes)n.className=classes;return n;};
@@ -81,7 +118,7 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
  const body=el('div',undefined,'membership-content');
  const area=add(el('section',undefined,'school-memberships-ui'),body);
  root.replaceChildren(area);
- let mutation=false, data={plans:[],items:[],current:[]}, question=null;
+ let mutation=false, data={plans:[],items:[],current:[],requests:[]}, question=null;
  const isAttached=()=>area.parentNode===root&&root.isConnected!==false;
 
  function formatItem(a,today){
@@ -186,6 +223,78 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
    }
    return [create,wrap];
  }
+ function changeMembership(action,school,params={}){
+   return rpc('schools_admin_manage_membership',{p_school_id:school,p_action:action,...params});
+ }
+ function adminForm({heading,action,schoolId:school=schoolId,assignment=null,request=null,today}){
+   const f=el('form',undefined,'membership-form'), feedback=note('');
+   const active=data.plans.filter(p=>p.status==='active');
+   const choose=['assign','upgrade'].includes(action);
+   const dates=['assign','edit_dates','approve'].includes(action);
+   const choices=active.filter(p=>action!=='upgrade'||p.id!==assignment?.plan_id);
+   const pick=select([['','Select an active plan'],...choices.map(p=>[p.id,p.name+' · '+price(p)])]);
+   if(choose){pick.required=true;f.append(field('Active membership plan',pick));}
+   const start=input('date',assignment?.starts_on??today), end=input('date',assignment?.ends_on??'');
+   let editedEnd=false;
+   const autoEnd=()=>{const p=active.find(p=>p.id===(request?.plan_id??pick.value));if(p&&!editedEnd&&action!=='edit_dates')end.value=periodEnd(start.value,p.billing_interval);};
+   if(dates){
+     start.required=true;end.required=true;
+     pick.addEventListener('change',()=>{editedEnd=false;autoEnd();});start.addEventListener('change',autoEnd);end.addEventListener('input',()=>{editedEnd=true;});autoEnd();
+     f.append(add(group(),field('Start date',start),field('End date (not included)',end)));
+   }
+   if(action==='end'||action==='reject'){
+     const confirm=input('checkbox');confirm.required=true;
+     f.append(add(el('label',undefined,'membership-trial'),confirm,el('span',action==='end'?'Confirm ending or cancelling this membership':'Confirm declining this request')));
+   }
+   if(choose&&!choices.length){f.replaceChildren(note('No other active plans are available.'));return f;}
+   const success={assign:'Membership assigned.',upgrade:'Plan updated on the existing membership.',edit_dates:'Membership dates updated.',end:'Membership ended or cancelled.',approve:'Request approved.',reject:'Request declined.'};
+   handleForm(f,btn(heading,action==='end'||action==='reject'?'secondary':'primary'),feedback,async()=>{
+     if(dates&&(!start.value||!end.value||end.value<=start.value))throw invalid('Enter an end date after the start date.');
+     if(choose&&!choices.some(p=>p.id===pick.value))throw invalid('Select an active plan.');
+     await changeMembership(action,school,{
+       ...(choose?{p_plan_id:pick.value}:{}),
+       ...(dates?{p_starts_on:start.value,p_ends_on:end.value}:{}),
+       ...(assignment?{p_assignment_id:assignment.id}:{}),
+       ...(request?{p_request_id:request.id}:{}),
+     });
+     return success[action]+' No payment was taken.';
+   },'The membership could not be updated. Review the dates and refresh to check for another membership or a changed request.');
+   return f;
+ }
+ function approvals(today){
+   const block=panel('Membership approvals','Review requests from school owners. Approval enables access when the approved membership starts.');
+   const pending=data.requests.filter(r=>r.status==='pending'&&(!schoolId||r.school_id===schoolId));
+   if(!pending.length)block.append(el('p','No pending requests.','membership-empty'));
+   for(const r of pending){
+     const details=el('details',undefined,'membership-details');
+     const heading=(r.school_name||'School')+' · '+(r.plan_name||'Requested plan');
+     add(details,el('summary',heading));
+     if(!data.plans.some(p=>p.id===r.plan_id&&p.status==='active'))details.append(note('This plan is no longer active. Decline this request so the owner can choose again.'));
+     else details.append(adminForm({heading:'Approve request',action:'approve',schoolId:r.school_id,request:r,today}));
+     details.append(adminForm({heading:'Decline request',action:'reject',schoolId:r.school_id,request:r,today}));
+     block.append(details);
+   }
+   return block;
+ }
+ function manageAssignments(today){
+   const selected=panel('Membership for '+(schoolName||'selected school'),'Manage the school’s membership dates or upgrade the same membership. No charge or renewal is created.');
+   const ongoing=data.items.filter(a=>assignmentState(a,today)!=='Ended');
+   if(!ongoing.length)selected.append(el('p','This school has no current or scheduled plan.','membership-empty'));
+   for(const a of ongoing){
+     const row=el('article',undefined,'membership-tier'),summary=el('ul',undefined,'membership-list');
+     row.append(add(summary,formatItem(a,today)));
+     for(const [label,action] of [['Change or upgrade plan','upgrade'],['Edit membership dates','edit_dates'],['End membership','end']]){
+       const d=el('details',undefined,'membership-details');
+       row.append(add(d,el('summary',label),adminForm({heading:label,action,assignment:a,today})));
+     }
+     selected.append(row);
+   }
+   if(!ongoing.some(a=>assignmentState(a,today)==='Current')&&(!schoolStatus||schoolStatus==='active')){
+     const d=el('details',undefined,'membership-details');
+     selected.append(add(d,el('summary','Assign a membership'),adminForm({heading:'Assign membership',action:'assign',today})));
+   }
+   selected.append(history(data.items,today));return selected;
+ }
  function assignmentPanel(today){
    const selected=panel('Membership for '+(schoolName||'selected school'),'Select an active plan and save the school’s entitlement. No charge, invoice or renewal is created.');
    const ongoing=data.items.filter(a=>assignmentState(a,today)!=='Ended');
@@ -219,8 +328,8 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
    const today=iso(new Date());
    try{
      if(platform){
-       const [plans,items]=await Promise.all([rpc('schools_list_plans',{}),schoolId?rpc('schools_list_plan_assignments',{p_school_id:schoolId}):[]]);
-       data={plans:plans??[],items:items??[],current:[]};
+       const [plans,items,requests]=await Promise.all([rpc('schools_list_plans',{}),schoolId?rpc('schools_list_plan_assignments',{p_school_id:schoolId}):[],approvalWorkflow?rpc('schools_admin_membership_requests',{}):[]]);
+       data={plans:plans??[],items:items??[],current:[],requests:requests??[]};
      }else{
        if(!schoolId)throw Error('Missing school');
        const [items,current]=await Promise.all([api('/rest/v1/school_plan_assignments?school_id=eq.'+encodeURIComponent(schoolId)+'&order=starts_on.desc&limit=100'),rpc('schools_current_plan',{p_school_id:schoolId})]);
@@ -230,7 +339,8 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      const next=[];
      if(message)next.push(note(message,'success'));
      if(platform){
-       if(schoolId)next.push(assignmentPanel(today));
+       if(approvalWorkflow)next.push(approvals(today));
+       if(schoolId)next.push(approvalWorkflow?manageAssignments(today):assignmentPanel(today));
        if(!assignmentOnly)next.push(...catalogue());
        else if(!schoolId)next.push(note('Select a school before assigning a membership.'));
      }else{
