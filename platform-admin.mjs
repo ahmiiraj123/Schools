@@ -13,15 +13,12 @@ export const schoolFeatureCatalog=[{key:'library',label:'Library',detail:'Catalo
 export function schoolFeatureChecklist(flags={}){return '<fieldset class="span platform-features"><legend>School features</legend><p class="muted">Core school operations are always included. Choose the optional modules to enable. Finish any open visits or hostel check-outs before disabling those modules.</p><div class="platform-feature-options">'+schoolFeatureCatalog.map(f=>'<label><input type="checkbox" name="school_feature" value="'+f.key+'"'+(flags[f.key]===true?' checked':'')+'><span><strong>'+esc(f.label)+'</strong><small>'+esc(f.detail)+'</small></span></label>').join('')+'</div></fieldset>';}
 const events={'platform.owner.assign_first':'First owner assigned','platform.staff.activate':'Staff access enabled','platform.staff.deactivate':'Staff access disabled','school.create':'School created','school.status.pending':'School set to pending','school.status.active':'School activated','school.status.suspended':'School suspended'};
 export async function mountPlatformAdmin(element,{view,rpc,school,active,provisionOwner,inviteBlockedLabel='Email invitations are not configured.',errorText=()=>'The action could not be completed.'}){
- let offset=0,filter='',loading=false,request=0;
- let choices=[];
+ let offset=0,filter=view==='Audit history'&&uuid(school?.id)?school.id:'',loading=false,request=0;
  const message=document.createElement('div');message.setAttribute('role','status');
  const body=document.createElement('div');element.replaceChildren(message,body);
- const makeFilter=()=>'<form data-platform-edit="filter" class="row"><label>School <select name="school">'+opt('','All schools',!filter)+choices.filter(x=>uuid(x.id)).map(x=>opt(x.id,x.name,filter===x.id)).join('')+'</select></label><button class="quiet">Filter</button></form>';
  const info=async()=>{
   const data=await rpc('schools_super_admin_overview',{});
   const rows=Array.isArray(data?.schools)?data.schools:[], totals=data?.totals??{};
-  choices=rows;
   const metric=(heading,value,sub)=>'<article class="platform-metric"><span>'+esc(heading)+'</span><b>'+number(value)+'</b><small>'+esc(sub)+'</small></article>';
   return '<header class="platform-banner"><div><div class="eyebrow">Platform overview</div><h2>Schools at a glance</h2><p>Track onboarding and active schools without exposing individual records.</p></div><button type="button" class="quiet" data-target="Platform schools">Manage schools</button></header>'+
   '<section class="platform-metrics" aria-label="School status totals">'+metric('All schools',totals.schools,'Across the platform')+metric('Active',totals.active,'Available to use')+metric('Pending',totals.pending,'In onboarding')+metric('Suspended',totals.suspended,'Access paused')+'</section>'+
@@ -29,14 +26,13 @@ export async function mountPlatformAdmin(element,{view,rpc,school,active,provisi
   (rows.length?table(['School','Status','Active staff','Student records'],rows.map(x=>['<div class="platform-school-cell"><strong>'+esc(x.name)+'</strong><small>'+esc(x.slug)+'</small></div>','<span class="badge">'+esc(label(x.status))+'</span>',number(x.active_staff),number(x.student_count)])):no('No schools yet.'));
  };
  const activity=async()=>{
-  if(!choices.length){const data=await rpc('schools_super_admin_overview',{});choices=Array.isArray(data?.schools)?data.schools:[];}
   const rows=await rpc('schools_super_admin_activity',{p_school_id:filter||null,p_limit:51,p_offset:offset});
   const list=Array.isArray(rows)?rows:[];
-  return makeFilter()+'<p class="muted">Platform and school management events only. Times are shown in London time.</p>'+
+  return (school?.id?'<p class="muted">Selected school: <strong>'+esc(school.name)+'</strong>. Use Choose school in the header to change your selection.</p>':'<p class="muted">All schools. Use Choose school in the header to filter.</p>')+'<p class="muted">Platform and school management events only. Times are shown in London time.</p>'+
    (list.length?table(['When','School','Activity'],list.slice(0,50).map(x=>[esc(date(x.occurred_at)),esc(x.school_name??'Platform'),esc(events[x.action]??label(x.action))])):no('No matching activity.'))+pager(offset,list.length);
  };
  const access=async()=>{
-  if(!uuid(school?.id))return note('Choose a school to set up its first owner, optional features and staff access. Owners create the remaining school accounts.')+'<button type="button" class="quiet" data-target="Platform schools">Choose a school</button>';
+  if(!uuid(school?.id))return note('Choose a school to set up its first owner, optional features and staff access. Owners create the remaining school accounts.')+'<button type="button" class="quiet" data-choose-school>Choose a school</button>';
   const result=await rpc('schools_platform_list_staff_memberships',{p_school_id:school.id,p_limit:51,p_offset:offset});
   const rows=Array.isArray(result)?result:[];
   const locked=school.status==='suspended';
@@ -64,7 +60,6 @@ export async function mountPlatformAdmin(element,{view,rpc,school,active,provisi
  element.addEventListener('submit',async e=>{
   const f=e.target.closest('form[data-platform-edit]');if(!f)return;e.preventDefault();if(!active()||loading)return;
   const d=new FormData(f),kind=f.dataset.platformEdit;
-  if(kind==='filter'&&view==='Audit history'){const v=String(d.get('school')??'');if(v&&!choices.some(x=>x.id===v))return;filter=v;offset=0;void render();return;}
   if(view!=='School access'||!uuid(school?.id)||school.status==='suspended')return;
   const button=f.querySelector('button');button.disabled=true;loading=true;message.textContent='Saving access change…';
   try{
