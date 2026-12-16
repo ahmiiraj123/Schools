@@ -165,6 +165,11 @@ const fetch=async (url,options)=>{
    const filter=new URLSearchParams(path.split('?')[1]).get('subject_id');
    return jsonResponse(200,filter?rows.filter(r=>'eq.'+r.subject_id===filter):rows);
   }
+  if(path.includes('school_timetable_rooms'))return jsonResponse(200,[
+   {room_key:'b-12',label:'B-12',available:true,branch_id:'first'},
+   {room_key:'offline',label:'Unavailable Lab',available:false,branch_id:'first'},
+   {room_key:'other-room',label:'Other Branch Room',available:true,branch_id:'second'}
+  ]);
   if(path.includes('school_teacher_subjects')){
    const q=new URLSearchParams(path.split('?')[1]),filter=q.get('subject_id');
    const maths={class_id:'one',subject_id:'00000000-0000-4000-8000-000000000099',teacher_user_id:'00000000-0000-4000-8000-000000000002'};
@@ -786,13 +791,28 @@ scheduleLesson.querySelector('[name=subject]').value='00000000-0000-4000-8000-00
 scheduleLesson.querySelector('[name=subject]').events.change();
 await new Promise(resolve=>setImmediate(resolve));
 assert.match(scheduleLesson.querySelector('[name=teacher]').innerHTML,/Alex Teacher · alex@example\.test/);
+assert.match($('screen').innerHTML,/<select required name="room">/);
+assert.match($('screen').innerHTML,/name="duration"/);
+assert.doesNotMatch($('screen').innerHTML,/name="end"/);
+assert.match(scheduleLesson.querySelector('[name=room]').innerHTML,/B-12/);
+assert.doesNotMatch(scheduleLesson.querySelector('[name=room]').innerHTML,/Unavailable Lab|Other Branch Room/);
+assert(requests.some(r=>r.path.includes('school_timetable_rooms?')&&r.path.includes('branch_id=eq.first')));
 const lesson=el();lesson.dataset={form:'lesson'};
-lesson.data={class:'one',subject:'00000000-0000-4000-8000-000000000099',teacher:'00000000-0000-4000-8000-000000000006',room:'B-12',start:'2099-01-02T09:00',end:'2099-01-02T10:00'};
+lesson.data={class:'one',subject:'00000000-0000-4000-8000-000000000099',teacher:'00000000-0000-4000-8000-000000000006',room:'b-12',start:'2099-01-02T23:45',duration:'45'};
 const priorLessonWrites=requests.filter(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').length;
 await ctx.submitRecord(lesson);
 assert.equal(requests.filter(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').length,priorLessonWrites);
-lesson.data.teacher='00000000-0000-4000-8000-000000000002';await ctx.submitRecord(lesson);
+lesson.data.teacher='00000000-0000-4000-8000-000000000002';
+for(const [room,duration] of [['other-room','45'],['offline','45'],['b-12','0'],['b-12','1.5'],['b-12','721']]){
+ lesson.data.room=room;lesson.data.duration=duration;await ctx.submitRecord(lesson);
+ assert.equal(requests.filter(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').length,priorLessonWrites);
+}
+lesson.data.room='b-12';lesson.data.duration='45';await ctx.submitRecord(lesson);
 assert.equal(JSON.parse(requests.findLast(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').body).teacher_user_id,lesson.data.teacher);
+const scheduledBody=JSON.parse(requests.findLast(x=>x.path==='/rest/v1/school_lessons'&&x.method==='POST').body);
+assert.equal(scheduledBody.room,'b-12');assert.equal(scheduledBody.begins_at,new Date(lesson.data.start).toISOString());
+assert.equal(Date.parse(scheduledBody.ends_at)-Date.parse(scheduledBody.begins_at),45*60_000);
+
 ctx.resetSession();role='teacher';await signin();const teacherReadStart=requests.length;
 await ctx.openPage('Timetable');assert.doesNotMatch($('screen').innerHTML,/Alex Teacher|name="teacher"/);
 assert.equal(requests.slice(teacherReadStart).some(x=>x.path.endsWith('schools_timetable_teachers')),false);
