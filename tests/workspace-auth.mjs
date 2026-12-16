@@ -17,6 +17,9 @@ const teacherOverviewMock=async()=>({mountTeacherOverview:async(_el,opts)=>{teac
 let todayTimetableMount;
 const todayTimetableMock=async()=>({mountTodayTimetable:(_el,options)=>{todayTimetableMount=options;return ()=>{};}});
 const requests=[];
+const learningClass='00000000-0000-4000-8000-000000000504',otherLearningClass='00000000-0000-4000-8000-000000000505';
+const learningSubject='00000000-0000-4000-8000-000000000506',otherLearningSubject='00000000-0000-4000-8000-000000000507';
+const createdAssignments=[];
 let classCountMode=false,scienceLinked=false,teacherClassMode=false,teacherClassAssigned=true;const countedClass='00000000-0000-4000-8000-000000000125';
 let features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};
 const selectorA={id:'9b94e29b-a0e5-4c57-98af-d9ac2c845651',name:'Alpha School',slug:'alpha',status:'active'};
@@ -88,7 +91,14 @@ const fetch=async (url,options)=>{
     return jsonResponse(200,mockOverview(p_branch_id));
   }
   if(path.includes('schools_feature_flags'))return jsonResponse(200,features);
-  if(path.includes('school_assignments'))return jsonResponse(200,[{id:'assignment',class_id:'one',title:'Fictional activity',published:true,due_at:'2099-01-02T14:00:00Z'}]);
+  if(path.endsWith('schools_assignment_choices'))return jsonResponse(200,[
+   {class_id:learningClass,class_name:'Linked class',subject_id:learningSubject,subject_name:'Linked science'},
+   {class_id:otherLearningClass,class_name:'Other linked class',subject_id:otherLearningSubject,subject_name:'Other linked maths'}]);
+  if(path.endsWith('schools_post_assignment')){
+   const a=JSON.parse(options.body),item={id:'00000000-0000-4000-8000-000000000508',class_id:a.p_class_id,subject_id:a.p_subject_id,title:a.p_title,due_at:a.p_due_at,published:!a.p_schedule_at,scheduled_for:a.p_schedule_at};
+   createdAssignments.push(item);return jsonResponse(200,item);
+  }
+  if(path.includes('school_assignments'))return jsonResponse(200,[{id:'assignment',class_id:'one',title:'Fictional activity',published:true,due_at:'2099-01-02T14:00:00Z'},...createdAssignments.filter(r=>r.published||['teacher','owner'].includes(role))]);
   if(path.includes('school_assignment_submissions')){
     if(options.method==='POST')hasResponse=true;
     return jsonResponse(200,hasResponse?[{student_id:'00000000-0000-4000-8000-000000000001',response:'<Sample student response>'}]:[]);
@@ -241,11 +251,33 @@ const homework=el();homework.dataset={form:'homeworkResponse'};homework.data={as
 await ctx.submitRecord(homework);await ctx.homeworkDetails('assignment');
 assert.match($('homework-details').innerHTML,/&lt;Sample student response&gt;/);assert.doesNotMatch($('homework-details').innerHTML,/Submit your response/);
 ctx.resetSession();role='teacher';await signin();await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');assert.match($('homework-details').innerHTML,/Give private feedback/);
+assert.match($('screen').innerHTML,/Post now/);assert.match($('screen').innerHTML,/Schedule/);
+const assignmentForm=$('screen').querySelector('form[data-form="teacherAssignment"]');
+const lessonClassChoice=assignmentForm.querySelector('[name=class]'),lessonSubjectChoice=assignmentForm.querySelector('[name=subject]'),postingMode=assignmentForm.querySelector('[name=mode]');
+lessonClassChoice.value=learningClass;lessonClassChoice.events.change();
+assert.match(lessonSubjectChoice.innerHTML,/Linked science/);assert.doesNotMatch(lessonSubjectChoice.innerHTML,/Other linked maths/);
+postingMode.value='schedule';postingMode.events.change();
+assert.equal(assignmentForm.querySelector('[name=schedule_at]').required,true);
+assert.equal(assignmentForm.querySelector('[data-assignment-schedule]').hidden,false);
+const teacherAssignment=el();teacherAssignment.dataset={form:'teacherAssignment'};
+teacherAssignment.data={class:learningClass,subject:otherLearningSubject,title:'Scheduled worksheet',instructions:'Practice',due:'2099-02-02T10:00',mode:'schedule',schedule_at:'2099-02-01T10:00'};
+const postedRows=()=>requests.filter(r=>r.path.endsWith('schools_post_assignment'));
+await ctx.submitRecord(teacherAssignment);assert.equal(postedRows().length,0);
+teacherAssignment.data.subject=learningSubject;teacherAssignment.data.schedule_at='';
+await ctx.submitRecord(teacherAssignment);assert.equal(postedRows().length,0);
+teacherAssignment.data.schedule_at='2099-02-01T10:00';await ctx.submitRecord(teacherAssignment);
+assert.deepEqual(JSON.parse(postedRows().at(-1).body),{p_school_id:'tenant-a',p_class_id:learningClass,p_subject_id:learningSubject,p_title:'Scheduled worksheet',p_instructions:'Practice',p_due_at:new Date('2099-02-02T10:00').toISOString(),p_schedule_at:new Date('2099-02-01T10:00').toISOString()});
+assert.match($('screen').innerHTML,/Assignment scheduled/);assert.doesNotMatch($('screen').innerHTML,/Publish draft/);
+teacherAssignment.data={...teacherAssignment.data,mode:'now',title:'Immediate worksheet'};
+await ctx.submitRecord(teacherAssignment);
+assert.equal(JSON.parse(postedRows().at(-1).body).p_schedule_at,null);
+assert.match($('screen').innerHTML,/Assignment posted/);
+await ctx.homeworkDetails('assignment');
 homework.dataset.form='homeworkFeedback';homework.data.answer='<Private teacher note>';await ctx.submitRecord(homework);await ctx.homeworkDetails('assignment');
 assert.match($('homework-details').innerHTML,/&lt;Private teacher note&gt;/);assert.doesNotMatch($('homework-details').innerHTML,/Give private feedback/);
 ctx.resetSession();role='parent';await signin();await ctx.openPage('Learning');await ctx.homeworkDetails('assignment');assert.match($('homework-details').innerHTML,/Private feedback/);assert.doesNotMatch($('homework-details').innerHTML,/Give private feedback|Submit your response/);
 assert(!($('nav').innerHTML.includes('School membership')));
-ctx.resetSession();role='owner';await signin();await ctx.openPage('School membership');assert.equal(membershipMount.schoolId,'tenant-a');assert.equal(membershipMount.platform,false);
+ctx.resetSession();role='owner';await signin();await ctx.openPage('Learning');assert.match($('screen').innerHTML,/data-form="assignment"/);assert.doesNotMatch($('screen').innerHTML,/data-form="teacherAssignment"/);await ctx.openPage('School membership');assert.equal(membershipMount.schoolId,'tenant-a');assert.equal(membershipMount.platform,false);
 await ctx.openPage('Fees & finance');await ctx.details('receipts','invoice');
 assert.match($('fee-receipts').innerHTML,/External refund/);
 assert.match($('fee-receipts').innerHTML,/max="650"/);
