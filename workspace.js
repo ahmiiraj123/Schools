@@ -44,6 +44,9 @@ function nameError(error){
  if(error.status===401)return 'Your credentials or session could not be verified. Please sign in again.';
  if(error.status===403||error.code==='42501')return 'Your account does not have permission for this action.';
  if(error.status===404||error.code==='PGRST202')return 'This feature is not available on the connected backend.';
+ if(error.code==='P0004')return 'Assign only one teacher to each class and subject in Timetable settings.';
+ if(error.code==='P0005')return 'Choose an available room in this branch.';
+ if(error.code==='P0006')return error.serverMessage||'Check the month and any active rolling timetable.';
  if(error.code==='P0003')return 'That break overlaps a scheduled period, or the chosen period overlaps a branch break. Choose a different time.';
  if(error.code==='23P01')return 'A timetable conflict appeared after this draft. Refresh the timetable and generate a new draft.';
  if(error.status===409||error.code==='23505')return 'That record already exists or changed while you were working.';
@@ -377,7 +380,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, scoped=state.branch?.id??null, token=state.token;
   const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===scoped&&state.screen===name&&can.Classes();
   const call=(route,values)=>{if(!active()||(scoped&&values.p_branch_id!==scoped))throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body:{...values,p_school_id:school},token});};
-  const [ui,branches]=await Promise.all([import('./school-timetable-planner.mjs?v=1'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
+  const [ui,branches]=await Promise.all([import('./school-timetable-planner.mjs?v=2'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
   if(!active())return;
   const allowed=branches.filter(b=>!scoped||scoped===b.id);
   screen.innerHTML=title(name,name==='Timetable settings'?'Configure teacher qualifications, weekly lessons and a branch break.':'Generate a conflict-checked weekly timetable, then review before publishing.')+
@@ -397,8 +400,13 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    navigate:(page,branch)=>{if(active())void openPage(page,'',null,null,branch);},
    load:async branch=>{
     if(!active()||!allowed.some(b=>b.id===branch))throw new ApiError(403);
-    const plan=await call('schools_load_timetable_plan',{p_branch_id:branch});
-    if(name==='Create timetable')return {plan};
+
+    const [plan,rooms,rolling]=await Promise.all([
+     call('schools_load_timetable_plan',{p_branch_id:branch}),
+     all('school_timetable_rooms','room_key,label,available','label.asc,room_key.asc',{branch_id:branch}),
+     name==='Create timetable'?call('schools_rolling_timetable_control',{p_branch_id:branch}):null
+    ]);
+    if(name==='Create timetable')return {plan,rooms,rolling};
     const [classes,links,teachers,seedQualifications]=await Promise.all([
      all('school_classes',core.school_classes,'name.asc,id.asc',{branch_id:branch}),
      all('school_class_subjects','class_id,subject_id,school_subjects(name),scope:school_classes!inner(branch_id)','class_id.asc,subject_id.asc',{'scope.branch_id':branch}),
@@ -408,7 +416,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
     ]);
     if(!active())throw new ApiError(403);
     const classIds=new Set(classes.map(c=>c.id));
-    return {plan,classes,subjects:links.filter(r=>classIds.has(r.class_id)).map(r=>({...r,subject_name:r.school_subjects?.name})),
+    return {plan,rooms,classes,subjects:links.filter(r=>classIds.has(r.class_id)).map(r=>({...r,subject_name:r.school_subjects?.name})),
      teachers:teachers.filter(r=>r.membership_active&&uuid(r.user_id)).map((r,i)=>({id:r.user_id,name:teacherLabel(r,i)})),
      seedQualifications:seedQualifications.filter(r=>classIds.has(r.class_id))};
    }
