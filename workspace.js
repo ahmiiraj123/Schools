@@ -7,7 +7,7 @@ let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const tabSession=typeof schoolsTabSession==='function'?schoolsTabSession(window,cfg.sessionOrigin,host):{save(){},restore(){return null},clear(){}};
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
-const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null,manageSchool:null,documentArchived:false};
+const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null,manageSchool:null,features:null,featureLoad:null,documentArchived:false};
 let requestEpoch=0;let reportCleanup=null;
 function releaseReports(){if(typeof reportCleanup==='function')reportCleanup();reportCleanup=null;}
 const screen=$('screen');
@@ -19,7 +19,7 @@ function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
  tabSession.clear();
- releaseReports();requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
+ releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
@@ -147,7 +147,7 @@ const read={
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
 const sections=['Overview','Classes','Admissions','Students','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
-function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Platform overview','Audit history'];if(!state.school)return [];return sections.filter(x=>!read[x]||read[x]());}
+function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Platform overview','Audit history'];if(!state.school)return [];return sections.filter(x=>(x!=='Library'||state.features?.library===true)&&(x!=='Transport'||state.features?.transport===true)&&(!read[x]||read[x]()));}
 function renderNav(){
  const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+(state.screen===name?'aria-current="page"':'')+'>'+escapeText(name)+'</button>').join('');
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
@@ -158,7 +158,9 @@ function switchTenant(id){
  if(!target)return;state.school=target;$('tenant').value=id;
  state.screen=id==='_platform'?'Platform schools':'Overview';
  state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
+ state.features=null;const featureLoad=state.featureLoad=Symbol();
  drawer(false);renderNav();void openPage(state.screen);
+ if(id!=='_platform')void rpc('schools_feature_flags',{p_school_id:id}).then(value=>{if(state.featureLoad!==featureLoad||state.school?.id!==id||!state.token)return;state.features=value;renderNav();}).catch(()=>{});
 }
 const external={
  'Timetable':{table:'school_lessons',columns:'id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room',order:'begins_at.asc'},
@@ -178,12 +180,12 @@ async function openPage(name,notice=''){
  try{
  if(['School access','Platform overview','Audit history'].includes(name)){
   if(!state.platform||state.school?.id!=='_platform')return;
-  const tools=await import('./platform-admin.mjs?v=1');if(!still(run))return;
+  const tools=await import('./platform-admin.mjs?v=console-2');if(!still(run))return;
   const token=state.token,chosen=state.manageSchool;
-  const descriptions={'School access':'Assign an initial owner or manage existing school staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':'Review platform and school management events.'};
-  screen.innerHTML=title(name,descriptions[name]);const root=document.createElement('section');root.className='card';screen.append(root);
+  const descriptions={'School access':'Set up the first owner, choose school features, and review existing staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':'Review platform and school management events.'};
+  screen.innerHTML=title(name,descriptions[name]);const root=document.createElement('section');root.className='card platform-admin-card';screen.append(root);
   await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:()=>still(run)&&state.screen===name&&state.school?.id==='_platform',errorText:nameError,
-    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token})});return;
+    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token}),provisionOwner:body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token})});return;
  }
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
@@ -256,7 +258,7 @@ async function openPage(name,notice=''){
  const platform=name==='Membership plans';
  if(platform&&!state.platform||!platform&&!role('owner'))return;
  const token=state.token, actingSchool=state.school?.id;
- const catalog=await import('./school-memberships.mjs');
+ const catalog=await import('./school-memberships.mjs?v=console-2');
  if(!still(run))return;
  const boundApi=(path,options={})=>{
   if(!still(run)||state.school?.id!==actingSchool||state.screen!==name)throw new ApiError(403);
@@ -267,7 +269,7 @@ async function openPage(name,notice=''){
  screen.innerHTML=title(name,platform?'Create and assign memberships without initiating charges.':'View this school’s active plan and assignment history.')+
  (platform?'<section class="card">'+(chosen?'<p>Assigned school: <strong>'+escapeText(chosen.name)+'</strong></p><button type="button" class="quiet" data-clear-plan>Show catalogue only</button>':'<p>To assign a plan, open Platform schools and choose a school’s Membership button.</p><button type="button" class="quiet" data-target="Platform schools">Choose a school</button>')+'</section>':'');
  const element=document.createElement('div');element.className='card';element.style.marginTop='12px';screen.append(element);
- await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null});return;
+ await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null,schoolName:chosen?.name,schoolStatus:chosen?.status});return;
  }
  if(name==='Staff & leave'){
  const hr=await import('./school-hr-leave.mjs');if(!still(run))return;
@@ -279,6 +281,8 @@ async function openPage(name,notice=''){
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
  const needsSubject=['Timetable','Learning','Exams'].includes(name);
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
+ const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=console-2')).schoolFeatureChecklist({library:false,transport:false}):'';
+ if(!still(run))return;
  const [branches,classes,students,subjects,list,extra]=await Promise.all([
  base?q('school_branches',200):[],base?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],
  needsSubject?records('school_subjects','id,name',{limit:200,order:'name.asc'}):[],
@@ -291,7 +295,7 @@ async function openPage(name,notice=''){
  name==='Attendance'?q('school_attendance',2000,0,{day:state.date}):name==='Communications'?records('school_announcement_receipts','announcement_id',{limit:500}):[]
  ]);
  if(!still(run))return;
- state.cache={branches,classes,students,subjects,list,extra};
+ state.cache={branches,classes,students,subjects,list,extra,schoolSetup};
  screen.innerHTML=title(name,intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(name==='Overview'?'':showPagePager(list.length,offset))+refreshButtons()+'</div>';
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
  }catch(error){if(still(run)){if(error.status===401){resetSession('Session could not be verified. Please sign in again.');return}renderError(nameError(error));}}
@@ -336,8 +340,10 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  const subjectPicker=()=>select('Subject','subject',collection(subjects));
  switch(name){
  case 'Overview':return '<section class="hero"><div class="hero-copy"><div class="eyebrow">Authenticated workspace</div><h2>Welcome to '+text(state.school.name)+'</h2><p>Only your permitted records and actions appear here. All permissions are enforced by the database.</p></div></section><div class="sections">'+entries().slice(1).map(x=>'<button class="tile" type="button" data-target="'+text(x)+'"><strong>'+text(x)+'</strong><span class="muted">'+text(intros[x])+'</span></button>').join('')+'</div>';
- case 'Platform schools':return form('createSchool','Create school',field('School name','text','name','required maxlength="100"')+field('School slug','text','slug','required maxlength="63" pattern="[a-z0-9][a-z0-9-]+"')+field('First branch','text','branch','required maxlength="100"'),'Create school')+
- (rows.length?table(['School','Identifier','Status','School access','Membership','Change status'],rows.map(r=>[text(r.name),text(r.slug),status(r.status),'<button type="button" class="quiet" data-manage-school="'+text(r.id)+'">School access</button>','<button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',option('pending','Pending')+option('active','Active')+option('suspended','Suspended'))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'));
+ case 'Platform schools':return '<header class="platform-banner"><div><div class="eyebrow">School operations</div><h2>Manage your schools</h2><p>Create a school, set its first owner and optional features, then choose a membership plan.</p></div><button type="button" class="quiet" data-target="Platform overview">Platform overview</button></header>'+
+ '<details class="platform-setup"><summary>Create a school</summary>'+form('createSchool','School details',field('School name','text','name','required maxlength="100"')+field('School slug','text','slug','required maxlength="63" pattern="[a-z0-9][a-z0-9-]+"')+field('First branch','text','branch','required maxlength="100"')+state.cache.schoolSetup,'Create school and continue')+'</details>'+
+ '<section class="card platform-directory"><div class="platform-subhead"><h2>School directory</h2><button type="button" class="quiet" data-target="Membership plans">Manage plan catalogue</button></div>'+
+ (rows.length?table(['School','Status','Management','Change status'],rows.slice(0,50).map(r=>['<div class="platform-school-cell"><strong>'+text(r.name)+'</strong><small>'+text(r.slug)+'</small></div>',status(r.status),'<div class="platform-actions"><button type="button" class="quiet" data-manage-school="'+text(r.id)+'">School access</button><button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button></div>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',['pending','active','suspended'].map(v=>'<option value="'+v+'"'+(v===r.status?' selected':'')+'>'+short(v)+'</option>').join(''))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'))+'</section>';
  case 'Classes':return (editable&&branches.length?form('class','Add class',branchesPicker()+field('Class name','text','name','required maxlength="100"')+field('Academic year','text','year','required maxlength="35"'),'Add class'):'')+
  (rows.length?table(['Class','Branch','Academic year',...(editable?['Teacher links']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="record-links" class="card" hidden></section>';
  case 'Admissions':return (editable&&branches.length?form('admission','New application',branchesPicker()+field('Applicant name','text','name','required maxlength="100"')+select('Stage','stage',option('enquiry','Enquiry')+option('applied','Applied')),'Create application'):'')+
@@ -396,7 +402,12 @@ async function submitRecord(formEl){
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
  switch(key){
- case 'createSchool':await rpc('schools_create_school',{p_name:a.name.trim(),p_slug:a.slug.trim(),p_owner_user_id:null,p_branch_name:a.branch.trim()});break;
+ case 'createSchool':{
+ const selected=new Set(new FormData(formEl).getAll('school_feature'));
+ const id=await rpc('schools_create_school_with_features',{p_name:a.name.trim(),p_slug:a.slug.trim(),p_owner_user_id:null,p_branch_name:a.branch.trim(),p_features:{library:selected.has('library'),transport:selected.has('transport')}});
+ if(!uuid(id))throw new ApiError(409);
+ if(still(ver)){state.manageSchool={id,name:a.name.trim(),status:'pending'};await openPage('School access','School created. Set up its first owner next.');}return;
+ }
  case 'schoolStatus':await rpc('schools_set_status',{p_school_id:a.id,p_status:a.status});break;
  case 'class':await rpc('schools_save_class',{...schoolKey,p_branch_id:a.branch,p_name:a.name.trim(),p_academic_year:a.year.trim()});break;
  case 'admission':await rpc('schools_save_admission',{...schoolKey,p_branch_id:a.branch,p_applicant_name:a.name.trim(),p_stage:a.stage});break;
@@ -479,6 +490,21 @@ async function submitRecord(formEl){
  }catch(error){if(still(ver)){if(error.status===401){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
  finally{button.disabled=false;}
 }
+async function openPlatformMembership(tenant){
+ if(!state.platform||state.school?.id!=='_platform'||state.screen!=='Platform schools'||!uuid(tenant?.id)||$('platform-plan-picker'))return;
+ const token=state.token,run=controller(),dialog=document.createElement('dialog');
+ dialog.id='platform-plan-picker';dialog.className='platform-dialog';dialog.setAttribute('aria-labelledby','platform-plan-heading');
+ dialog.innerHTML='<div class="platform-subhead"><h2 id="platform-plan-heading">School membership</h2><button type="button" class="quiet" data-close-platform-plan>Close</button></div><div class="stack" data-plan-body role="region" aria-label="School membership options">Loading plans…</div>';
+ document.body.append(dialog);dialog.querySelector('[data-close-platform-plan]').addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+ const allowed=()=>dialog.open&&still(run)&&state.school?.id==='_platform'&&state.screen==='Platform schools';
+ const boundApi=(path,options={})=>{if(!allowed())throw new ApiError(403);return api(path,{...options,token})};
+ const boundRpc=(key,body)=>boundApi('/rest/v1/rpc/'+key,{method:'POST',body});
+ const target=dialog.querySelector('[data-plan-body]');
+ try{const catalog=await import('./school-memberships.mjs?v=console-2');if(!allowed())return;
+ await catalog.mountMembershipPlans(target,{api:boundApi,rpc:boundRpc,platform:true,assignmentOnly:true,schoolId:tenant.id,schoolName:tenant.name,schoolStatus:tenant.status});
+ }catch(error){if(allowed())target.textContent=nameError(error);}
+}
 async function openBankOptions(id){
  if(state.screen!=='Fees & finance'||!uuid(id))return;
  const school=state.school?.id, run=controller(), panel=$('fee-payment-options');
@@ -560,7 +586,7 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-documents-archived')&&state.screen==='Documents'&&role('owner','administrator')){state.documentArchived=!state.documentArchived;state.page.Documents=0;void openPage('Documents');return}
  if(b.hasAttribute('data-export-documents')&&state.screen==='Documents'&&role('owner')){void exportDocumentIndex(b);return}
  if(b.dataset.manageSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const school=state.cache.list.find(r=>r.id===b.dataset.manageSchool);if(school){state.manageSchool={id:school.id,name:school.name,status:school.status};void openPage('School access')}return}
- if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){state.planSchool={id:tenant.id,name:tenant.name};void openPage('Membership plans')}return}
+ if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){void openPlatformMembership(tenant)}return}
  if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){state.planSchool=null;state.manageSchool=null;state.documentArchived=false;void openPage('Membership plans');return}
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
  if(b.hasAttribute('data-refresh')){void openPage(state.screen);return}
