@@ -223,7 +223,7 @@ correction.data.entry='shift-example';await ctx.submitRecord(correction);assert(
 ctx.resetSession();role='teacher';await signin();await ctx.openPage('Staff time');assert.doesNotMatch($('screen').innerHTML,/Manager action|Save audited clock-out/);
 correctionMark=requests.length;await ctx.submitRecord(correction);assert.equal(requests.length,correctionMark);
 ctx.resetSession();role='owner';await signin();
-await ctx.openPage('Timetable draft');assert.match($('screen').innerHTML,/All scheduling fields below use UTC/);
+await ctx.openPage('Timetable draft');assert.match($('screen').innerHTML,/Enter the planning window in school time/);
 const times=$('screen').querySelector('form[data-form=timetablePreview]');
 const chooser=times.querySelector('[name=class]');chooser.value='one';await chooser.events.change();
 assert.match(times.querySelector('[name=teacher]').innerHTML,/00000000-0000-4000-8000-000000000002/);
