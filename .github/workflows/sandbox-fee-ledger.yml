@@ -1,0 +1,26 @@
+name: Sandbox fee ledger
+on:
+  push:
+    branches: [schools-checkout-sandbox-draft]
+  pull_request:
+    paths: [sandbox/**, .github/workflows/sandbox-fee-ledger.yml]
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-fixture-only
+        ports: [5432:5432]
+        options: "--health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated Postgres and protocol fixtures
+        env:
+          PGPASSWORD: ci-fixture-only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f sandbox/checkout-ledger.test.sql
+          node --test sandbox/*.test.mjs
