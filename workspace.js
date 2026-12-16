@@ -54,7 +54,7 @@ function nameError(error){
  if(error.code==='P0016')return error.serverMessage||'Link this teacher to the class subject in Teachers before scheduling.';
  if(error.code==='P0015')return error.serverMessage||'This subject already has a teacher in this class. Remove the old subject link first.';
  if(error.code==='23505'&&error.serverMessage?.includes('schools_one_teacher_per_subject'))return 'This subject already has a teacher in this class. Remove the old subject link first.';
- if(error.code==='P0013')return 'This subject is linked to a class, timetable, assignment or exam. No records were deleted.';
+ if(error.code==='P0013')return 'This subject has published timetable periods, assignments or exams. No records were deleted.';
  if(error.code==='23P01')return 'A timetable conflict appeared after this draft. Refresh the timetable and generate a new draft.';
  if(error.status===409||error.code==='23505')return 'That record already exists or changed while you were working.';
  if(error.status===429)return 'Too many attempts. Please wait before trying again.';
@@ -839,7 +839,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
    return '<div class="stack"><details><summary>Edit</summary>'+form('subjectRename','Edit subject',identity+
     field('Subject name','text','name','required maxlength="100" value="'+text(r.name)+'"'),'Save name')+'</details>'+
     (remove?'<details><summary>Delete</summary>'+form('subjectDelete','Delete subject',identity+
-     '<p class="span">Permanently delete '+text(r.name)+'? Subjects linked to classes, timetables, assignments or exams are protected.</p>','Delete unused subject')+'</details>':'')+'</div>';
+     '<p class="span">Permanently delete '+text(r.name)+'? Class, teacher and timetable setup links will be removed automatically. Published periods, assignments and exams are protected.</p>','Delete subject and links')+'</details>':'')+'</div>';
   };
   const groups=new Map(),selected=subjectClassFilter();
   for(const c of classes.filter(c=>uuid(c.id)&&(!state.branch||c.branch_id===state.branch.id))){
