@@ -42,6 +42,9 @@ begin
  begin
  perform public.sandbox_fee_bind(q.quote_id,'cs_test_Example');
  raise exception 'Unexpected caller privilege'; exception when insufficient_privilege then null; end;
+ begin
+ perform public.sandbox_fee_lookup(q.quote_id);
+ raise exception 'Backend quote lookup exposed'; exception when insufficient_privilege then null; end;
  perform set_config('request.jwt.claim.sub','40000000-0000-0000-0000-000000000002',true);
  begin
  perform public.sandbox_fee_quote('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001');
@@ -52,6 +55,9 @@ do $$
 declare q uuid := current_setting('test.quote')::uuid; error text;
 begin
  perform public.sandbox_fee_bind(q,'cs_test_Example');
+ if not exists(select 1 from public.sandbox_fee_lookup(q) as stored
+   where stored.id=q and stored.amount=1250 and stored.session_id='cs_test_Example')
+ then raise exception 'Backend quote lookup not mapped'; end if;
  begin
  perform public.sandbox_fee_reconcile(q,'cs_test_Example','evt_A','pi_A',1500,'gbp',false);
  exception when raise_exception then get stacked diagnostics error=message_text; end;
