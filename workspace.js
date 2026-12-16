@@ -271,13 +271,14 @@ const can={
 const read={
  'My profile':()=>role('student'),'Student profile requests':manageStudentProfiles,
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
+ 'Subjects':can.Timetable,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
  'School settings':can['School settings'],'Academic settings':()=>true,'Academic reports':()=>role(...managers,'teacher','student','parent'),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Admissions','Students','Student profile requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Admissions','Students','Student profile requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
 function renderNav(){
@@ -360,7 +361,7 @@ async function openPage(name,notice='',admissionStudent=null){
   screen.innerHTML=title(name,'Showing only '+branch.name+'.')+'<div class="stack">'+branchTools.renderBranchOverview(stats)+refreshButtons()+'</div>';
   return;
  }
- if(state.branch&&branchTools&&!branchTools.scopedPages.has(name)){
+ if(state.branch&&branchTools&&name!=='Subjects'&&!branchTools.scopedPages.has(name)){
   screen.innerHTML=title(name,'Selected branch: '+state.branch.name)+
    '<section class="card"><h2>School-wide view</h2><p>This page does not have a branch-specific view. To avoid mixing records, no school-wide data is shown while a branch is selected.</p><button type="button" class="quiet" id="branch-scope-settings">Choose a different view</button></section>';
   $('branch-scope-settings')?.addEventListener('click',openBranchPicker);
@@ -579,6 +580,7 @@ async function openPage(name,notice='',admissionStudent=null){
  needsSubject?records('school_subjects','id,name',{limit:200,order:'name.asc'}):[],
  name==='Platform schools'?api('/rest/v1/rpc/schools_platform_schools?p_limit=51&p_offset='+offset):
  name==='Classes'?q('school_classes',51,offset):
+ name==='Subjects'?records('school_subjects','id,name',{limit:51,offset,order:'name.asc,id.asc'}):
  name==='Students'?(uuid(admissionStudent)?q('school_students',1,0,{id:admissionStudent}):q('school_students',51,offset)):
  name==='Admissions'?q('school_admissions',51,offset):
  name==='Attendance'?records('school_students',core.school_students,{limit:51,offset,order:'student_number.asc,id.asc'}):
@@ -613,6 +615,7 @@ const intros={
  'Overview':'Your authorised school modules and real records.',
  'Platform schools':'Register schools, set their status, and manage access. School IDs are generated automatically.',
  'Classes':'Manage class groups, branch assignment and academic years.',
+ 'Subjects':'Manage your school-wide subject list. Assign subjects from the Classes panel.',
  'Admissions':'Progress an application from enquiry through approval and enrolment.',
  'Students':'Only school records this account is permitted to see are shown.',
  'Attendance':'Review or record attendance for the selected day.',
@@ -663,7 +666,11 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  '<section class="card platform-directory"><div class="platform-subhead"><h2>School directory</h2><button type="button" class="quiet" data-target="Membership plans">Manage plan catalogue</button></div>'+
  (rows.length?table(['School','Status','Management','Change status'],rows.slice(0,50).map(r=>['<div class="platform-school-cell"><strong>'+text(r.name)+'</strong><small>'+text(r.slug)+'</small></div>',status(r.status),'<div class="platform-actions"><button type="button" class="quiet" data-manage-school="'+text(r.id)+'">School access</button><button type="button" class="quiet" data-plan-school="'+text(r.id)+'">Membership</button></div>','<form data-form="schoolStatus" class="row"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('New status','status',['pending','active','suspended'].map(v=>'<option value="'+v+'"'+(v===r.status?' selected':'')+'>'+short(v)+'</option>').join(''))+'<button class="quiet" type="submit">Save</button><div role="status"></div></form>'])):empty('No schools have been created.'))+'</section>';
  case 'Classes':return (editable&&branches.length?classForm(branches,null,classYear):'')+
- (rows.length?table(['Class','Branch','Room','Academic year',...(editable?['Actions']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.room_number??'—'),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-edit-class="'+text(r.id)+'">Edit class</button> <button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="class-edit" class="card" hidden></section><section id="record-links" class="card" hidden></section>';
+ (rows.length?table(['Class','Branch','Room','Academic year',...(editable?['Actions']:[])],rows.map(r=>[text(r.name),text(lookup(branches,r.branch_id)),text(r.room_number??'—'),text(r.academic_year),...(editable?['<button type="button" class="quiet" data-edit-class="'+text(r.id)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(r.id)+'">Assign subjects</button> <button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(r.id)+'">Teacher links</button>']:[])])):empty('No accessible class groups yet.'))+'<section id="class-edit" class="card" hidden></section><section id="class-subject-editor" class="card" hidden></section><section id="record-links" class="card" hidden></section>';
+ case 'Subjects':return (state.branch?'<p class="note">This subject list is shared across all branches. Assign subjects to a particular class from Classes.</p>':'')+
+  form('subject','Add subject',field('Subject name','text','name','required maxlength="100"'),'Add subject')+
+  (rows.length?table(['Subject'],rows.map(r=>[text(r.name)])):empty('No subjects yet.'))+
+  button('Go to classes','Classes');
  case 'Admissions':return (editable&&branches.length?form('admission','New application',branchesPicker()+field('Applicant name','text','name','required maxlength="100"')+select('Stage','stage',option('enquiry','Enquiry')+option('applied','Applied')),'Create application'):'')+
  (rows.length?table(['Applicant','Branch','Stage','Actions'],rows.map(r=>{
  const next={enquiry:['applied','rejected'],applied:['interview','approved','rejected'],interview:['approved','rejected'],approved:['rejected']}[r.stage]??[];
@@ -681,7 +688,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  form('lesson','Schedule lesson',classPicker()+subjectPicker()+select('Teacher','teacher',option('','Choose an active teacher')+activeTeachers.map((r,i)=>option(r.user_id,teacherLabel(r,i))).join(''))+
  field('Begins (your local time)','datetime-local','start')+field('Ends (your local time)','datetime-local','end')+field('Room','text','room','required maxlength="80"'),'Schedule lesson'):
  empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):'')+
- (editable?form('subject','Add subject',field('Subject name','text','name','required maxlength="100"'),'Add subject'):'')+
+ (editable?button('Manage subjects','Subjects'):'')+
  (rows.length?table(['Class','Subject','Begins','Ends','Room'],rows.map(r=>[text(lookup(classes,r.class_id)),text(lookup(subjects,r.subject_id)),text(displayDate(r.begins_at)),text(displayDate(r.ends_at)),text(r.room)])):empty('No accessible timetable lessons.'));}
  case 'Learning':return (editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+field('Title','text','title','required maxlength="120"')+field('Instructions','text','instructions','maxlength="500"')+field('Due (your local time)','datetime-local','due','')+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'')+
  (rows.length?table(['Assignment','Class','Due','Status','Responses'],rows.map(r=>[text(r.title)+(r.instructions?'<br><span class="muted">'+text(r.instructions)+'</span>':''),text(lookup(classes,r.class_id)),text(displayDate(r.due_at)),status(r.published?'published':'draft'),'<button type="button" class="quiet" data-homework="'+text(r.id)+'">'+(role('student','parent')&&!role(...academics,'teacher')?'View assignment':'Review responses')+'</button>'+(editable&&!r.published?'<details><summary>Publish draft</summary>'+form('publishAssignment','Set deadline and publish',hiddenField('assignment',r.id)+field('Due (your local time)','datetime-local','due'),'Publish assignment')+'</details>':'')])):empty('No accessible assignments.'))+'<section id="homework-details" class="card" hidden></section>';
@@ -978,6 +985,7 @@ document.addEventListener('click',e=>{
  }
  if(b.hasAttribute('data-refresh')){void openPage(state.screen);return}
  if(b.dataset.page){state.page[state.screen]=Math.max(0,(state.page[state.screen]??0)+Number(b.dataset.page));void openPage(state.screen);return}
+ if(b.dataset.classSubjects){void editClassSubjects(b.dataset.classSubjects);return}
  if(b.dataset.editClass&&state.screen==='Classes'&&can.Classes()){
   const row=state.cache.list.find(r=>r.id===b.dataset.editClass),pane=$('class-edit');
   if(row&&pane){pane.hidden=false;pane.innerHTML=classForm(state.cache.branches,row);pane.scrollIntoView({block:'nearest'});}
@@ -1027,6 +1035,65 @@ function setupLessonRoom(){
   automatic=state.cache.classes?.find(row=>row.id===classSelect.value)?.room_number??'';
   room.value=automatic;
  });
+}
+let subjectEditorSequence=0;
+async function editClassSubjects(classId){
+ const pane=$('class-subject-editor'), row=state.cache.list?.find(r=>r.id===classId);
+ if(!pane||!row||!uuid(classId)||state.screen!=='Classes'||!can.Classes())return;
+ const epoch=controller(),seq=++subjectEditorSequence,school=state.school.id,branch=state.branch?.id??null;
+ const active=()=>still(epoch)&&seq===subjectEditorSequence&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Classes'&&pane.isConnected&&can.Classes();
+ const all=async(table,columns,order,filters={})=>{
+  const result=[];
+  for(let offset=0;offset<=1000;offset+=200){
+   if(!active())return [];
+   const batch=await records(table,columns,{school,limit:200,offset,order,filters});
+   if(!Array.isArray(batch))throw new ApiError(502);
+   result.push(...batch);
+   if(result.length>1000)throw new ApiError(413);
+   if(batch.length<200)return result;
+  }
+  return result;
+ };
+ pane.hidden=false;pane.innerHTML='<h2>'+escapeText(row.name)+' · Subjects</h2><p role="status">Loading subjects…</p>';
+ pane.scrollIntoView({block:'nearest'});
+ try{
+  const [subjects,links]=await Promise.all([
+   all('school_subjects','id,name','name.asc,id.asc'),
+   all('school_class_subjects','subject_id','subject_id.asc',{class_id:classId})
+  ]);
+  if(!active())return;
+  let previous=links.map(r=>r.subject_id);
+  const assigned=new Set(previous);
+  if(previous.some(id=>!subjects.some(s=>s.id===id)))throw new ApiError(409);
+  const heading='<h2>'+escapeText(row.name)+' · Subjects</h2>';
+  if(!subjects.length){pane.innerHTML=heading+empty('Add subjects to the school list first.')+button('Open subjects','Subjects');return;}
+  pane.innerHTML=heading+'<p>Choose the subjects taught in this class. Timetable entries stay unchanged.</p>'+
+   '<label>Find a subject<input type="search" data-class-subject-search placeholder="Search subjects"></label>'+
+   '<form data-class-subject-form><fieldset><legend>Subjects taught</legend><div class="stack">'+
+   subjects.map(r=>'<label data-subject-choice style="display:flex;align-items:center;gap:.55rem"><input style="width:auto;min-height:auto" type="checkbox" name="subject" value="'+escapeText(r.id)+'"'+(assigned.has(r.id)?' checked':'')+'> <span>'+escapeText(r.name)+'</span></label>').join('')+
+   '</div></fieldset><p data-subject-count class="muted"></p><button type="submit">Save subjects</button> <button type="button" class="quiet" data-close-subject-editor>Close</button><p role="status"></p></form>';
+  const form=pane.querySelector('form'),search=pane.querySelector('[data-class-subject-search]'),message=form.querySelector('[role=status]'),submit=form.querySelector('button[type=submit]'),field=form.querySelector('fieldset');
+  const choices=()=>new FormData(form).getAll('subject');
+  function count(){form.querySelector('[data-subject-count]').textContent=choices().length+' selected';}
+  count();
+  search.addEventListener('input',()=>{
+   const query=search.value.trim().toLocaleLowerCase();
+   for(const label of form.querySelectorAll('[data-subject-choice]'))label.style.display=label.textContent.toLocaleLowerCase().includes(query)?'flex':'none';
+  });
+  form.addEventListener('change',count);
+  form.querySelector('[data-close-subject-editor]').addEventListener('click',()=>{if(active()){++subjectEditorSequence;clear(pane);}});
+  form.addEventListener('submit',async e=>{
+   e.preventDefault();if(!active()||submit.disabled)return;
+   const selected=choices();submit.disabled=true;field.disabled=true;message.textContent='Saving…';
+   try{
+    const saved=await rpc('schools_set_class_subjects',{p_school_id:school,p_class_id:classId,p_expected:previous,p_subject_ids:selected});
+    if(!active())return;
+    if(!Array.isArray(saved)||saved.length!==selected.length||saved.some(id=>!selected.includes(id)))throw new ApiError(502);
+    previous=saved;message.textContent='Class subjects saved.';
+   }catch(error){if(active())message.textContent=error.code==='40001'?'Someone changed these subjects. Reopen this class before saving again.':nameError(error);}
+   finally{if(active()){submit.disabled=false;field.disabled=false;}}
+  });
+ }catch(error){if(active())pane.innerHTML='<h2>'+escapeText(row.name)+' · Subjects</h2><p role="alert">'+escapeText(nameError(error))+'</p>';}
 }
 async function recordLinks(kind,id){
  const ver=controller(),panel=$('record-links');
