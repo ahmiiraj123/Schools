@@ -22,6 +22,7 @@ export function slipData(raw,invoiceId){
  const d=/^\d{4}-\d{2}-\d{2}$/.test(raw.due_date??'')?new Date(raw.due_date+'T00:00:00Z'):null;
  const due=d&&!Number.isNaN(+d)?new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'}).format(d):'Not specified';
  return {school:limit(raw.school_name,120), label:limit(raw.invoice_label,120), reference, amount:money(Number(raw.outstanding_minor)), due,
+ invoiceReference:limit(raw.invoice_reference,64),
  recipient, sort:raw.sort_code.match(/../g).join('-'), account:raw.account_number,instructions:limit(raw.instructions,360)};
 }
 function lines(v,width){
@@ -36,7 +37,7 @@ function lines(v,width){
  if(line)result.push(line);
  return result;
 }
-export function makeSlipPdf(raw,invoiceId){
+export function makeSlipPdf(raw,invoiceId,now=new Date()){
  const data=slipData(raw,invoiceId);if(!data)throw Error('Bank slip unavailable');
  const cmds=[];
  const rect=(x,y,w,h,color)=>cmds.push(color+' rg '+x+' '+y+' '+w+' '+h+' re f');
@@ -46,6 +47,7 @@ export function makeSlipPdf(raw,invoiceId){
  tx('SCHOOL FEES  /  PAYMENT INSTRUCTIONS',48,793,10,true,'0.08 0.28 0.32');
  tx('Bank payment slip',48,744,31,true);
  lines(data.school,62).slice(0,3).forEach((s,i)=>tx(s,48,718-i*15,13,true));
+ tx('Generated '+now.toISOString().slice(0,16).replace('T',' ')+' UTC',48,680,9);
  rect(48,606,499,68,'0.92 0.96 0.95');
  tx('OUTSTANDING AMOUNT',62,651,10,true);
  tx(data.amount+' GBP',62,623,20,true);
@@ -57,7 +59,7 @@ export function makeSlipPdf(raw,invoiceId){
   for(const line of lines(value,width)){tx(line,48,y,13,name==='PAYMENT REFERENCE');y-=16}
   y-=15;
  }
- field('INVOICE',data.label);
+ field('INVOICE',data.invoiceReference?data.label+' / '+data.invoiceReference:data.label);
  field('PAYMENT REFERENCE',data.reference,42);
  field('ACCOUNT NAME',data.recipient,55);
  field('SORT CODE / ACCOUNT NUMBER',data.sort+'    /    '+data.account);
@@ -76,7 +78,7 @@ export function makeSlipPdf(raw,invoiceId){
  return new TextEncoder().encode(pdf);
 }
 const add=(root,tag,label)=>{const node=document.createElement(tag);if(label)node.textContent=label;root.append(node);return node};
-export function mountPaymentOptions(panel,{invoiceId,call,current,schoolLabel}){
+export function mountPaymentOptions(panel,{invoiceId,call,current,schoolLabel,invoiceReference}){
  const show=()=>current()&&panel.isConnected;let fetching=false;
  panel.replaceChildren();
  const heading=add(panel,'h2','Fee payment options');heading.tabIndex=-1;
@@ -86,23 +88,33 @@ export function mountPaymentOptions(panel,{invoiceId,call,current,schoolLabel}){
  add(card,'p','Online card payments are not available yet.');
  const school=add(methods,'li');const schoolNote=add(school,'details');add(schoolNote,'summary','Pay at school');
  add(schoolNote,'p','Contact the school finance office or visit in person. Ask which payment methods they accept and quote your invoice reference. The school records the payment after receiving it.');
+ if(invoiceReference)add(schoolNote,'p','Invoice reference: '+invoiceReference);
  const bank=add(methods,'li');add(bank,'p','Pay at bank using your own bank. The slip provides your school’s bank details, the current amount due and the reference to include.');
  const button=add(bank,'button','Download bank payment slip (PDF)');button.type='button';button.className='quiet';
- const status=add(bank,'p');status.setAttribute('role','status');
+ const status=add(bank,'p','Checking whether a bank slip is available…');status.setAttribute('role','status');
+ const unavailableBank='A bank slip is not available for this invoice. The school may not have set up bank payments, the balance may be paid, or it may not be a GBP invoice.';
+ const check=()=>call(rpcc.slip,{p_invoice_id:invoiceId});
+ button.disabled=true;
+ void (async()=>{
+  try{
+   const enabled=!!slipData(await check(),invoiceId);
+   if(show()){button.disabled=!enabled;status.textContent=enabled?'':' '+unavailableBank}
+  }catch{if(show())status.textContent='Bank payment details could not be verified. Reopen payment options or contact the school finance office.'}
+ })();
  button.addEventListener('click',async()=>{
   if(!show()||fetching)return;
   fetching=true;button.disabled=true;status.textContent='Checking the current invoice balance…';
   try{
-   const raw=await call(rpcc.slip,{p_invoice_id:invoiceId});
+   const raw=await check();
    if(!show())return;
-   if(!slipData(raw,invoiceId)){status.textContent='A bank slip is not available for this invoice. The school may not have set up bank payments, the balance may be paid, or it may not be a GBP invoice. You can contact the school finance office.';return}
-   const pdf=makeSlipPdf(raw,invoiceId);
+   if(!slipData(raw,invoiceId)){button.dataset.unavailable='true';status.textContent=unavailableBank;return}
+   const pdf=makeSlipPdf({...raw,invoice_reference:raw.invoice_reference??invoiceReference},invoiceId);
    const url=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));
    const a=add(bank,'a');a.href=url;a.download='school-bank-payment-slip.pdf';a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),30000);
    status.textContent='Bank slip downloaded. No payment was made.';
   }catch{if(show())status.textContent='Could not verify bank payment details. Try again or contact the school finance office.'}
-  finally{fetching=false;if(show())button.disabled=false}
+  finally{fetching=false;if(show())button.disabled=button.dataset.unavailable==='true'}
  });
  return heading;
 }
@@ -111,11 +123,13 @@ export async function mountBankSettings(panel,{call,current}){
  panel.replaceChildren();
  add(panel,'h2','Bank payment details');
  add(panel,'p','These details appear on unpaid GBP invoice slips. Check them against your school’s bank records. Saving does not collect or verify money.');
+ let configured=false;
  const status=add(panel,'p','Checking payment settings…');status.setAttribute('role','status');
  try {
   const settings=await call(rpcc.get,{});
   if(!show())return;
-  status.textContent=settings?.configured===true?'Bank slips are available for eligible invoices.':'No bank details are configured.';
+  configured=settings?.configured===true;
+  status.textContent=configured?'Bank slips are available for eligible invoices.':'No bank details are configured.';
   const f=add(panel,'form');f.className='grid';
   function input(title,limit,key,pattern){
    const label=add(f,'label',title);const node=add(label,'input');node.type='text';node.name=key;node.required=true;node.maxLength=limit;node.autocomplete='off';
@@ -127,7 +141,7 @@ export async function mountBankSettings(panel,{call,current}){
   const account=input('Account number (8 digits)',8,'account_number','[0-9]{8}');
   const note=add(add(f,'label','Optional instructions'),'textarea');note.maxLength=360;note.value=settings?.instructions??'';
   const save=add(f,'button','Save bank details');save.type='submit';
-  const disable=add(f,'button','Disable bank payment slips');disable.type='button';disable.className='quiet';disable.disabled=settings?.configured!==true;
+  const disable=add(f,'button','Disable bank payment slips');disable.type='button';disable.className='quiet';disable.disabled=!configured;
   async function persist(disabling){
    if(!show()||save.disabled)return;
    const sortCode=sort.value.replace(/[^0-9]/g,'');
@@ -138,6 +152,7 @@ export async function mountBankSettings(panel,{call,current}){
      p_account_number:disabling?null:account.value,p_instructions:disabling?null:note.value.trim()||null});
     if(!show())return;
     if(r?.configured!==!disabling)throw Error('Unconfirmed bank settings');
+    configured=!disabling;
     if(disabling)recipient.value=sort.value=account.value=note.value='';
     status.textContent=disabling?'Bank payment slips disabled.':'Bank payment details saved.';
     disable.disabled=disabling;
