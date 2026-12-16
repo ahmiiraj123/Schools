@@ -41,7 +41,7 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
   try{
    const data=await call({p_teacher_id:teacher.id});if(!current())return;
    const classes=data.classes;if(!Array.isArray(classes))throw Error();
-   hint.textContent=data.active?'Choose a class to review or update its subjects.':'Inactive teachers cannot receive new assignments. Existing links can still be viewed.';
+   hint.textContent=data.active?'Choose a class to review or update its subjects. Each class subject has one teacher.':'Inactive teachers cannot receive new assignments. Existing links can still be viewed.';
    if(!classes.length){make(main,'p','No classes are available in this view.');return;}
    const picker=make(make(main,'label','Class'),'select');opt(picker,'','Choose a class');
    const all=[...classes].sort((a,b)=>Number(b.linked)-Number(a.linked)||a.branch.localeCompare(b.branch)||byName(a,b));
