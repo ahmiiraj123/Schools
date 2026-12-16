@@ -40,7 +40,11 @@ const cleanup=mountAdmissions(root,{rpc:async(name,args)=>{
 await wait();
 assert.equal(calls[0][1].p_branch_id,chosen);
 assert.ok(get(root,'<strong>Fixture applicant</strong>'));assert.equal(get(root,'Other branch applicant'),undefined);
-get(root,'Open').click();await wait();await wait();
+assert.ok(get(root,'Accepted · ready to enrol'));
+get(root,'Enrol').click();await wait();await wait();
+assert.ok(get(root,'Current stage: Accepted'));
+assert.ok(get(root,'Enrol accepted applicant'));
+get(root,'Review full application').click();await wait();
 const branch=get(root,'Branch').children[0];assert.equal(branch.disabled,true);assert.equal(branch.value,chosen);assert.equal(get(branch,'Other branch'),undefined);
 const klass=get(root,'Class in the selected branch').children[0];assert.equal(get(klass,'Wrong branch class'),undefined);
 klass.value=cls;
@@ -58,10 +62,11 @@ active=false;cleanup();assert.equal(root.children.length,0);
 const intake=new El('div');
 mountAdmissions(intake,{rpc:async(name)=>name==='schools_admissions_list'?[{...row,stage:'interview'}]:{...row,stage:'interview'},readClasses:()=>[],
  branches,manager:false,owner:false,active:()=>true,errorText:()=>''});
-await wait();get(intake,'Open').click();await wait();
+await wait();get(intake,'Review application').click();await wait();
 assert.equal(get(intake,'Previous school'),undefined);
-assert.equal(get(intake,'Accepted')?.tag,'option'); // The queue filter may include it, not the edit form.
-assert.equal(get(get(intake,'Save changes').tag==='button'?all(intake).find(n=>n.tag==='form'):intake,'Accepted'),undefined);
+assert.ok(get(intake,'Current stage: Interview'));
+assert.equal(get(intake,'Save stage'),undefined); // Reception cannot approve an interview.
+assert.equal(get(all(intake).find(n=>n.className==='admission-wizard'),'Accepted'),undefined);
 assert.equal(get(intake,'Request student invitation'),undefined);
 assert.ok(school); // Fixture's workspace wrapper supplies its school, not the editing component.
 console.log('Admissions DOM: branch scope, authorized history, generated enrolment, and explicit-only student invite passed.');
@@ -99,3 +104,20 @@ newHistoryFilter.value='accepted';newHistoryFilter.handlers.change();await wait(
 assert.ok(listScopes.some(a=>a.p_status==='pending'));assert.equal(listScopes.at(-1).p_stage,'accepted');assert.equal(listScopes.at(-1).p_status,null);
 assert.deepEqual(newHistoryFilter.children.map(o=>o.textContent),['All','Inquiry','Applied','Interview','Accepted','Rejected','Enrolled']);
 newHistoryFilter.value='enrolled';newHistoryFilter.handlers.change();await wait();assert.equal(listScopes.at(-1).p_stage,'enrolled');
+
+const pipeline=new El('div');let current='interview',advanced=[],destination=[];
+mountAdmissions(pipeline,{rpc:async(method,args)=>{
+ if(method==='schools_admissions_list')return [{...row,stage:current}];
+ if(method==='schools_admission_details')return {...row,stage:current};
+ if(method==='schools_save_admission_details'){advanced.push(args);current=args.p_stage;return {...row,stage:current};}
+ if(method==='schools_enrol_admission_record'){current='enrolled';return {...row,stage:current,student_id:student,student_number:'ST-101'};}
+ throw Error(method);
+},readClasses:async()=>[{id:cls,branch_id:chosen,name:'Year 7'}],branches,branchId:chosen,manager:true,owner:true,active:()=>true,errorText:()=>'',openStudent:(...args)=>destination.push(args)});
+await wait();get(pipeline,'Review application').click();await wait();
+const move=all(pipeline).find(n=>n.className?.includes('admission-stage-action'));
+get(move,'Change stage').children[0].value='accepted';await move.submit();await wait();
+assert.deepEqual(advanced[0],{p_branch_id:chosen,p_applicant_name:row.applicant_name,p_stage:'accepted',p_admission_id:aid,p_revision:'r1',p_details:{}});
+assert.ok(get(pipeline,'Current stage: Accepted'));
+const finalEnrol=all(pipeline).find(n=>n.tag==='form'&&get(n,'Enrol student'));
+await finalEnrol.submit();assert.deepEqual(destination,[[student,'ST-101']]);
+assert.equal(get(pipeline,'Request student invitation'),undefined);

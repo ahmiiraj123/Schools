@@ -42,3 +42,11 @@
 .admission-wizard [hidden]{display:none}
 .admission-step-nav{margin-top:1rem;justify-content:flex-end}
 .admission-dialog :is(.quiet,.action){min-height:44px}
+
+.admission-record{border:1px solid #dce8e1;border-radius:.9rem;padding:.85rem;display:grid;gap:.65rem}
+.admission-pipeline{list-style:none;display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;padding:0;margin:.25rem 0 .65rem;color:#4a6053}
+.admission-pipeline li{font-size:.775rem;border:1px solid #d7e4da;border-radius:999px;padding:.22rem .55rem}
+.admission-current-stage,.admission-pipeline li[aria-current="step"]{background:#d9ede0;color:#133c28;border-color:#a9c8b5;font-weight:700}
+.admission-stage-action{margin:.8rem 0 1rem;align-items:end}
+.admission-stage-action label{flex:1 1 155px}
+.admission-stage-action p{flex:1 0 100%}
