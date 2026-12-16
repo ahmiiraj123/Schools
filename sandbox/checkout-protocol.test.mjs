@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {checkoutRequest,verifiedPayment} from './checkout-protocol.mjs';
+const q={id:'00000000-0000-4000-8000-000000000001',sessionId:'cs_test_123',amount:1500,currency:'gbp'};
+const cfg={sandbox:true,signingSecret:'whsec_fixture',providerKey:'sk_test_fixture'};
+const session={id:q.sessionId,livemode:false,status:'complete',payment_status:'paid',mode:'payment',client_reference_id:q.id,amount_total:1500,currency:'gbp',payment_intent:'pi_123'};
+const event={id:'evt_123',livemode:false,type:'checkout.session.completed',data:{object:{id:q.sessionId}}};
+const bytes=new Uint8Array([1,2,3]);
+const deps={verifySignature:async(raw,header,key)=>{assert.equal(raw,bytes);assert.equal(key,cfg.signingSecret);if(header!=='fixture')throw Error('invalid signature');return event;},retrieveSession:async()=>session,findStoredQuote:async()=>q};
+const test=(config=cfg,d=deps,signature='fixture')=>verifiedPayment(bytes,signature,config,d);
+assert.equal(checkoutRequest(q).line_items[0].price_data.unit_amount,1500);
+await assert.rejects(test({...cfg,providerKey:'sk_live_fixture'}),/not configured/);
+await assert.rejects(test(cfg,deps,'bad'),/invalid signature/);
+assert.equal(await test(cfg,{...deps,verifySignature:async()=>({...event,livemode:true})}),null);
+assert.equal(await test(cfg,{...deps,retrieveSession:async()=>({...session,payment_status:'unpaid'})}),null);
+await assert.rejects(test(cfg,{...deps,retrieveSession:async()=>({...session,amount_total:3000})}),/does not match/);
+await assert.rejects(test(cfg,{...deps,findStoredQuote:async()=>({...q,sessionId:'cs_test_456'})}),/does not match/);
+assert.equal((await test()).amount,1500);
