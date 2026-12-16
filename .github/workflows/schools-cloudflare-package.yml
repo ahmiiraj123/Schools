@@ -1,0 +1,21 @@
+name: Package isolated Schools for Cloudflare Pages
+on:
+  push:
+    branches: [schools-cloudflare-pages-release]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node --check workspace.js
+          node --check tab-session.js
+          python3 scripts/package-schools-cloudflare.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schools-pages
+          path: cloudflare-dist/
+          if-no-files-found: error
+          retention-days: 3
