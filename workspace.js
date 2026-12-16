@@ -50,6 +50,7 @@ function nameError(error){
  if(error.code==='40001')return error.serverMessage||'The saved timetable changed. Reload and review it again.';
  if(error.code==='P0006')return error.serverMessage||'Check the month and any active rolling timetable.';
  if(error.code==='P0003')return 'That break overlaps a scheduled period, or the chosen period overlaps a branch break. Choose a different time.';
+ if(error.code==='P0014')return error.serverMessage||'The class could not be promoted.';
  if(error.code==='P0013')return 'This subject is linked to a class, timetable, assignment or exam. No records were deleted.';
  if(error.code==='23P01')return 'A timetable conflict appeared after this draft. Refresh the timetable and generate a new draft.';
  if(error.status===409||error.code==='23505')return 'That record already exists or changed while you were working.';
@@ -747,7 +748,7 @@ async function classDirectoryPage(run,notice,classId,offset){
  const zone=settings===null?null:periodZone(settings[0]?.timezone??'UTC'), teacherNames=canManage?new Map(teachers.map((r,i)=>[r.user_id,teacherLabel(r,i)])):null;
  const subjectNames=Array.isArray(subjects)?subjects.map(r=>r.school_subjects?.name).filter(Boolean).sort((a,b)=>a.localeCompare(b)):[];
  const acts=(canManage?'<button type="button" class="quiet" data-edit-class="'+text(classId)+'">Edit class</button> <button type="button" class="quiet" data-class-subjects="'+text(classId)+'">Assign subjects</button> <button type="button" class="quiet" data-link-kind="teacher" data-link-id="'+text(classId)+'">Teacher links</button>':'')+
-  (canEnrol?'<button type="button" class="action" data-class-add-student>Add student</button>':'');
+  (canEnrol?'<button type="button" class="action" data-class-add-student>Add student</button> <button type="button" class="quiet" data-promote-batch>Promote batch</button>':'');
  screen.innerHTML='<div class="row tenant-actions"><button type="button" class="quiet" data-target="Classes">Back to classes</button></div>'+
   title(row.name,'Class details')+note+'<section class="card"><dl class="class-metadata">'+
   '<div><dt>Branch</dt><dd>'+text(lookup(branches,row.branch_id))+'</dd></div><div><dt>Room</dt><dd>'+text(row.room_number||'—')+'</dd></div>'+
@@ -1161,6 +1162,18 @@ document.addEventListener('click',e=>{
  if(b.dataset.classRosterPage&&state.screen==='Classes'&&state.classDetail){
   const key='class-roster:'+state.classDetail;state.page[key]=Math.max(0,(state.page[key]??0)+Number(b.dataset.classRosterPage));
   void openPage('Classes','',null,state.classDetail);return;
+ }
+ if(b.hasAttribute('data-promote-batch')&&state.screen==='Classes'&&uuid(state.classDetail)&&manageStudentProfiles()){
+  const run=controller(),school=state.school?.id,cid=state.classDetail;
+  const active=()=>still(run)&&state.screen==='Classes'&&state.school?.id===school&&state.classDetail===cid&&manageStudentProfiles();
+  void import('./school-batch-promotion.mjs?v=1').then(module=>{
+   if(!active()||screen.querySelector('.class-promotion-dialog'))return;
+   return module.openBatchPromotion({host:screen,active,errorText:nameError,
+    call:(target,students,expected)=>{if(!active())throw new ApiError(403);return rpc('schools_promote_class_batch',{p_school_id:school,p_source:cid,p_target:target,p_students:students,p_expected:expected});},
+    complete:count=>{if(active()){state.page['class-roster:'+cid]=0;void openPage('Classes',count+' students promoted.',null,cid);}}
+   });
+  }).catch(error=>{if(active())void openPage('Classes',nameError(error),null,cid);});
+  return;
  }
  if(b.hasAttribute('data-class-add-student')&&state.screen==='Classes'&&state.classDetail&&manageStudentProfiles()){
   const pane=showClassPane('class-add-student');
