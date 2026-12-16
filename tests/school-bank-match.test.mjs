@@ -16,3 +16,13 @@ test('rejects bad headers and malformed file rather than interpreting it as a cr
  assert.throws(()=>statementRows('amount,currency\n2,PKR'),/columns/);
  assert.throws(()=>statementRows(h+'"unclosed,2,PKR'),/CSV/);
 });
+test('maps bank-specific headers, ignores debits and keeps names local',()=>{
+ const csv='Customer;Memo;Deposit;Bank ID;Side\nIbrahim;'+ref+';2,500.00; 00041 ;CR\nOther;'+ref+';42;00042;DR';
+ const m={reference:'Memo',amount:'Deposit',transaction:'Bank ID',name:'Customer',direction:'Side',creditValue:'CR',fixedCurrency:'PKR',delimiter:'semicolon'};
+ const rows=statementRows(csv,m);
+ assert.deepEqual(rows.map(r=>[r.reference,r.amount,r.currency,r.transaction,r.name,r.debit]),[[ref,'2500.00','PKR','00041','Ibrahim',false],[ref,'42','PKR','00042','Other',true]]);
+});
+test('a configured column must exist and cannot fill two roles',()=>{
+ assert.throws(()=>statementRows('Memo,Amount\n'+ref+',100',{reference:'Memo',amount:'Amount',transaction:'Memo',fixedCurrency:'PKR'}),/distinct/);
+ assert.throws(()=>statementRows('Memo,Amount\n'+ref+',100',{reference:'Memo',amount:'Amount',transaction:'Bank ID',fixedCurrency:'PKR'}),/Bank ID/);
+});

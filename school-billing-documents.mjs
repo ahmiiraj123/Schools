@@ -1,4 +1,4 @@
-import {mountBankConnection} from './school-bank-match.mjs?v=1';
+import {mountBankConnection} from './school-bank-match.mjs?v=2';
 import {billingCurrencies,bankPreset,formatBillingMoney} from './school-billing-money.mjs?v=1';
 const el=(root,tag,text='')=>{const n=root.ownerDocument.createElement(tag);n.textContent=text;root.append(n);return n;};
 const option=(parent,value,label)=>{const n=el(parent,'option',label);n.value=value;return n;};
@@ -30,19 +30,25 @@ export async function mountBillingSettings(panel,{call,current}){
  let cfg, banking, profileBusy=false, bankSeq=0;
  try{cfg=await rpc('read');if(!show())return;st.textContent='';}
  catch(e){if(show())st.textContent=message(e,'Billing settings could not load.');return;}
- const form=el(panel,'form');form.className='form-grid';
+ panel.classList.add('school-billing-panel');
+ const identity=el(panel,'section');identity.className='school-billing-section';el(identity,'h3','Invoice settings');
+ const form=el(identity,'form');form.className='form-grid';
  const country=choices(form,'School country','country',countries,cfg.country??suggestCountry(cfg.currency));country.required=true;
  const currency=choices(form,'Invoice currency','currency',currencies,cfg.currency);
  const issuer=field(form,'Name on the invoice','issuer_name',{value:cfg.issuer_name});
  const address=field(form,'Billing address (optional)','issuer_address',{value:cfg.issuer_address,limit:400,textarea:true});
  const save=formButton(form,'Save billing settings','submit');save.className='action';
- const profileNote=el(panel,'p','This currency is used for new class fee rates. Existing bills are never converted.');
+ const profileNote=el(identity,'p','This currency is used for new class fee rates. Existing bills are never converted.');
  profileNote.className='muted';
- const holder=el(panel,'section');el(holder,'h3','Bank payment instructions');
+ const holder=el(panel,'section');holder.className='school-billing-section';el(holder,'h3','Bank details for challans');
+ el(holder,'p','Show the school’s bank details on unpaid invoices in the matching currency.');
+ const statement=el(panel,'section');statement.className='school-billing-section';el(statement,'h3','Bank statement imports');
+ el(statement,'p','Map the columns once, then review and record verified bank credits.');
  if(!cfg.bank_verified){
   el(holder,'p','Verify your owner login with your authenticator to view or change bank details.');
+  el(statement,'p','Verify your owner login with your authenticator to import statements.');
  } else {
-  mountBankConnection(el(panel,'section'),{call,current:show});
+  mountBankConnection(statement,{call,current:show,currency:cfg.currency});
   const bankCurrency=choices(holder,'Bank account currency','currency',currencies,cfg.currency);
   const bankBox=el(holder,'div');
   banking=async()=>{
@@ -97,7 +103,7 @@ export async function mountBillingSettings(panel,{call,current}){
   e.preventDefault();if(profileBusy||!show())return;
   profileBusy=true;save.disabled=true;st.textContent='Saving billing settings…';
   try{cfg=await rpc('save_profile',{country:country.value,currency:currency.value,issuer_name:issuer.value,issuer_address:address.value});
-   if(show())st.textContent='Billing settings saved. Previously issued invoices are unchanged.';}
+   if(show()){st.textContent='Billing settings saved. Previously issued invoices are unchanged.';statement.dispatchEvent(new CustomEvent('billing-currency',{detail:cfg.currency}));}}
   catch(error){if(show())st.textContent=message(error,'Billing settings could not be saved.');}
   finally{profileBusy=false;save.disabled=false;}
  });

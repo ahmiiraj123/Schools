@@ -1805,7 +1805,7 @@ async function openBankOptions(id){
  const current=()=>still(run)&&state.school?.id===school&&state.screen==='Fees & finance'&&panel._selection===selection;
  const call=(name,args)=>{if(!current())throw new ApiError(403);return rpc(name,{...args,p_school_id:school})};
  try{
-  const {mountInvoiceDocuments}=await import('./school-billing-documents.mjs?v=bank-connect-1');
+  const {mountInvoiceDocuments}=await import('./school-billing-documents.mjs?v=bank-import-1');
   if(current())await mountInvoiceDocuments(panel,{invoiceId:id,call,current});
  }catch{if(current())panel.textContent='Payment options are unavailable. Try refreshing the invoice.';}
 }
@@ -1814,7 +1814,7 @@ async function loadBankSettings(run){
  if(!panel||!school)return;
  const current=()=>still(run)&&state.screen==='School settings'&&state.school?.id===school&&role('owner');
  const call=(name,args)=>{if(!current())throw new ApiError(403);return rpc(name,{...args,p_school_id:school})};
- try{const {mountBillingSettings}=await import('./school-billing-documents.mjs?v=bank-connect-1');if(current())await mountBillingSettings(panel,{call,current});}
+ try{const {mountBillingSettings}=await import('./school-billing-documents.mjs?v=bank-import-1');if(current())await mountBillingSettings(panel,{call,current});}
  catch{if(current())panel.textContent='Bank payment settings are unavailable.';}
 }
 async function details(kind,id){
