@@ -483,6 +483,7 @@ const finance=['owner','administrator','accountant'];
 const librarians=['owner','administrator','principal','librarian'];
 const employees=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
 const manageStudentProfiles=()=>role('owner','administrator');
+const seeStudentPerformance=()=>role(...managers,'teacher','student','parent')&&teacherPanelAllowed('Students')&&teacherPanelAllowed('Learning');
 const transporters=['owner','administrator','principal','transport_manager'];
 const role=(...names)=>state.members.some(m=>m.school_id===state.school?.id&&names.includes(m.role));
 const studentOnly=()=>role('student')&&!state.members.some(m=>m.school_id===state.school?.id&&m.active!==false&&m.role!=='student');
@@ -726,12 +727,12 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Leave'){
   const school=state.school?.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen==='Leave'&&state.school?.id===school&&(state.branch?.id??null)===branch&&read.Leave();
-  const mod=await import('./school-student-leave.mjs?v=1');if(!current())return;
+  const mod=await import('./school-student-leave.mjs?v=range-1');if(!current())return;
   screen.innerHTML=title(name,'Request student leave or review requests for your school.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
-  const allowed=new Set(['schools_student_leave_workspace','schools_request_student_leave','schools_review_student_leave']);
+  const allowed=new Set(['schools_student_leave_workspace','schools_request_student_leave','schools_request_student_leave_range','schools_review_student_leave']);
   await mod.mountStudentLeave(pane,{branchId:branch,requestAllowed:role('student'),reviewAllowed:role('owner','administrator'),current,errorText:nameError,
-   rpc:(method,body)=>{if(!current()||!allowed.has(method)||method==='schools_request_student_leave'&&!role('student')||method==='schools_review_student_leave'&&!role('owner','administrator'))throw new ApiError(403);
+   rpc:(method,body)=>{if(!current()||!allowed.has(method)||['schools_request_student_leave','schools_request_student_leave_range'].includes(method)&&!role('student')||method==='schools_review_student_leave'&&!role('owner','administrator'))throw new ApiError(403);
     return rpc(method,{...body,p_school_id:school});}
   });
   return;
@@ -924,7 +925,9 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name&&(name==='My profile'?role('student'):manageStudentProfiles())&&(!selected||state.studentDetail===selected);
   const call=(method,params={})=>{if(!current())throw new ApiError(403);return rpc(method,{...params,p_school_id:school});};
   screen.innerHTML=title(name,name==='My profile'?'View your official details and ask the school to approve corrections.':name==='Student details'?'View and update approved details. Enrolment identifiers remain read-only.':'Review changes requested by students in this school.')+
-   (name==='Student details'?'<div class="row tenant-actions"><button type="button" class="quiet" data-target="Students">Back to students</button></div>':'')+
+   '<div class="row tenant-actions">'+(name==='Student details'?'<button type="button" class="quiet" data-target="Students">Back to students</button>':'')+
+   (seeStudentPerformance()?'<button type="button" class="quiet" aria-haspopup="dialog" data-student-performance="'+escapeText(selected??'own')+'">Student performance</button>':'')+'</div>'+
+   (seeStudentPerformance()?studentPerformanceDialog():'')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='student-profile';screen.append(pane);
   await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',
@@ -959,6 +962,14 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const element=document.createElement('div');element.className='card';screen.append(element);
  const schoolId=state.school.id,getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
  await hr.mountSchoolHr(element,{url:host,key,token:state.token,getToken,schoolId,userId:state.account?.id,roles:state.members.filter(m=>m.school_id===state.school.id).map(m=>m.role)});return;
+ }
+ if(name==='Learning'&&state.learningView==='in_class'&&can.Learning()&&teacherPanelAllowed('Learning')){
+  const school=state.school.id,branch=state.branch?.id??null;
+  const active=()=>still(run)&&state.school?.id===school&&state.screen==='Learning'&&state.learningView==='in_class'&&(state.branch?.id??null)===branch;
+  screen.innerHTML=title(name,intros[name])+learningModes()+'<section id="in-class-tests" class="card"><p role="status">Loading in-class tests…</p></section>';
+  const module=await import('./school-physical-assessments.mjs?v=1'),panel=$('in-class-tests');
+  if(active()&&panel)await module.mountPhysicalAssessments(panel,{school,branch,active,rpc,errorText:nameError});
+  return;
  }
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
@@ -1219,7 +1230,8 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
     '<button type="button" class="student-card-control" data-student-details="'+text(r.id)+'">'+identity+'<span class="student-card-open" aria-hidden="true">›</span>'+
      '<span class="student-card-number">'+text(r.student_number)+'</span></button>':
     '<details class="student-card-readonly"><summary class="student-card-control">'+identity+'<span class="student-card-open" aria-hidden="true">›</span></summary>'+
-     '<p class="student-card-number">Student number: '+text(r.student_number)+'</p></details>';
+     '<p class="student-card-number">Student number: '+text(r.student_number)+'</p>'+
+     (seeStudentPerformance()&&uuid(r.id)?'<button type="button" class="quiet" aria-haspopup="dialog" data-student-performance="'+text(r.id)+'">Student performance</button>':'')+'</details>';
    return '<li class="student-directory-card">'+card+'</li>';
   });
   const maySeeRecords=role(...managers,'teacher','student','parent')&&teacherPanelAllowed('Student records');
@@ -1228,7 +1240,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
    (manage?button('Student requests','Student requests'):'')+'</div>';
   return tools+(manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
    (cards.length?'<ul class="student-directory-grid" aria-label="Student directory">'+cards.join('')+'</ul>':empty('No accessible students yet.'))+
-   (maySeeRecords?'<dialog id="student-records-dialog" class="platform-dialog student-records-dialog" aria-labelledby="student-records-title"><header class="class-subject-link-header"><h2 id="student-records-title">Student records</h2><button type="button" class="quiet" data-close-student-records autofocus>Close</button></header><div data-student-records-body></div></dialog>':'');
+   (maySeeRecords?'<dialog id="student-records-dialog" class="platform-dialog student-records-dialog" aria-labelledby="student-records-title"><header class="class-subject-link-header"><h2 id="student-records-title">Student records</h2><button type="button" class="quiet" data-close-student-records autofocus>Close</button></header><div data-student-records-body></div></dialog>':'')+(seeStudentPerformance()?studentPerformanceDialog():'');
  }
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
  (rows.length?table(['Student','Class','Recorded status',...(editable?['Update']:[])],rows.map(r=>[text(r.display_name),text(lookup(classes,r.class_id)),current.has(r.id)?status(current.get(r.id)):'Not recorded',...(editable?['<form class="row" data-form="attendance"><input type="hidden" name="id" value="'+text(r.id)+'">'+select('Status','status',['present','late','absent','excused'].map(v=>option(v,short(v)).replace(' value="'+v+'"', ' value="'+v+'"'+(current.get(r.id)===v?' selected':''))).join(''))+'<button type="submit" class="quiet">Save</button><div role="status"></div></form>']:[])])):empty('No accessible students for the attendance register.'));}
@@ -1246,7 +1258,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  case 'Learning':{
  const teacher=teacherWorkspace(), choices=state.cache.assignmentChoices, quizzes=state.learningView==='quizzes';
  const linked=Array.isArray(choices)?choices:[];
- const modes='<div class="row" role="group" aria-label="Learning view"><button type="button" class="quiet" data-learning-view="assignments" aria-pressed="'+!quizzes+'">Assignments</button><button type="button" class="quiet" data-learning-view="quizzes" aria-pressed="'+quizzes+'">Quizzes</button></div>';
+ const modes=learningModes();
  const assignmentForm=(teacher||quizzes&&editable)?teacherAssignmentForm(choices,classes,branches,quizzes):!quizzes&&editable&&classes.length&&subjects.length?form('assignment','Add assignment',classPicker()+subjectPicker()+assignmentWritingFields()+field('Due (your local time)','datetime-local','due','')+assignmentSubmissionType()+select('Visibility','publish',option('false','Draft')+option('true','Publish')),'Save assignment'):'';
  const visible=rows.filter(r=>(r.submission_type==='quiz')===quizzes);
  return modes+assignmentForm+(visible.length?table([quizzes?'Quiz':'Assignment','Class','Subject','Due','Status','Responses'],visible.map(r=>{
@@ -1301,6 +1313,11 @@ function money(n,c){try{return new Intl.NumberFormat('en',{style:'currency',curr
 function assignmentWritingFields(quiz=false){
  return '<label class="span learning-writing-field">'+(quiz?'Quiz title':'Assignment title')+'<input name="title" type="text" required maxlength="120" placeholder="Enter a short subject line"></label>'+
   '<label class="span learning-writing-field">Instructions<textarea name="instructions" rows="7" maxlength="6000" placeholder="Write what students should do and how to submit it."></textarea></label>';
+}
+function learningModes(){
+ const choices=[['assignments','Assignments'],['quizzes','Quizzes']];
+ if(can.Learning()&&teacherPanelAllowed('Learning'))choices.push(['in_class','In-class tests']);
+ return '<div class="row" role="group" aria-label="Learning view">'+choices.map(([key,label])=>'<button type="button" class="quiet" data-learning-view="'+key+'" aria-pressed="'+(state.learningView===key)+'">'+label+'</button>').join('')+'</div>';
 }
 function assignmentSubmissionType(){return select('Submission type','submission_type',option('online','Online submission')+option('physical','Physical submission'));}
 function teacherAssignmentForm(choices,classes,branches,quizzes=false){
@@ -1730,6 +1747,8 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){setPlatformSchool(null);return}
  if(b.hasAttribute('data-open-schedule-lesson')&&state.screen==='Timetable'&&can.Timetable()){void openPage('Timetable','',null,null,null,'schedule');return;}
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
+ if(b.hasAttribute('data-student-performance')){void openStudentPerformance(b.dataset.studentPerformance,b);return;}
+ if(b.hasAttribute('data-close-student-performance')){if($('student-performance-dialog')?.open)$('student-performance-dialog').close();return;}
  if(b.hasAttribute('data-student-records')){void openStudentRecords();return;}
  if(b.hasAttribute('data-close-student-records')){$('student-records-dialog')?.close();return;}
  if(b.dataset.studentDetails&&state.screen==='Students'&&manageStudentProfiles()){
@@ -1796,7 +1815,7 @@ document.addEventListener('click',e=>{
  if(b.dataset.bankOptions)void openBankOptions(b.dataset.bankOptions);
  if(b.dataset.circulation)void libraryDetails(b.dataset.circulation);
  if(b.dataset.route)void routeDetails(b.dataset.route);
- if(b.dataset.learningView&&state.screen==='Learning'&&['assignments','quizzes'].includes(b.dataset.learningView)){
+ if(b.dataset.learningView&&state.screen==='Learning'&&(['assignments','quizzes'].includes(b.dataset.learningView)||b.dataset.learningView==='in_class'&&can.Learning()&&teacherPanelAllowed('Learning'))){
   if(state.learningView!==b.dataset.learningView){state.learningView=b.dataset.learningView;state.page.Learning=0;void openPage('Learning');}
   return;
  }
@@ -1919,6 +1938,34 @@ async function openSubjectProfile(id){
    onChange:changed=>{if(changed&&still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Subjects')void openPage('Subjects');}
   });
  }catch(error){if(current()&&dialog.open){dialog.querySelector('[data-subject-profile-body]').textContent=nameError(error);dialog.querySelector('[data-close-subject-profile]').addEventListener('click',()=>dialog.close(),{once:true});}}
+}
+function studentPerformanceDialog(){
+ return '<dialog id="student-performance-dialog" class="platform-dialog student-records-dialog" aria-labelledby="student-performance-title"><header class="class-subject-link-header"><h2 id="student-performance-title">Student performance</h2><button type="button" class="quiet" data-close-student-performance autofocus>Close</button></header><div data-student-performance-body></div></dialog>';
+}
+async function openStudentPerformance(value,trigger){
+ const dialog=$('student-performance-dialog'),school=state.school?.id,branch=state.branch?.id??null,screenAtStart=state.screen,run=controller();
+ const own=screenAtStart==='My profile'&&value==='own'&&role('student');
+ const fromProfile=screenAtStart==='Student details'&&uuid(value)&&state.studentDetail===value&&manageStudentProfiles();
+ const row=screenAtStart==='Students'&&uuid(value)?state.cache.list?.find(x=>x.id===value):null;
+ if(!school||!dialog||dialog.open||!seeStudentPerformance()||!(own||fromProfile||row))return;
+ const body=dialog.querySelector('[data-student-performance-body]'),marker=Symbol();
+ if(!body)return;
+ dialog._studentPerformance=marker;body.textContent='Loading performance…';
+ const current=()=>still(run)&&state.screen===screenAtStart&&state.school?.id===school&&(state.branch?.id??null)===branch&&seeStudentPerformance()&&dialog.open&&dialog._studentPerformance===marker;
+ dialog.addEventListener('close',()=>{
+  if(dialog._studentPerformance!==marker)return;
+  dialog._studentPerformance=null;body.replaceChildren();
+  if(still(run)&&trigger?.isConnected)trigger.focus();
+ },{once:true});
+ dialog.showModal();
+ try{
+  const {mountStudentPerformance}=await import('./school-student-performance.mjs?v=1');if(!current())return;
+  await mountStudentPerformance(body,{current,studentId:own?null:value,branchId:own?null:branch,
+    studentName:row?.display_name??'',errorText:nameError,
+    call:(method,params)=>{if(!current()||method!=='schools_assessment_performance')throw new ApiError(403);
+     return rpc(method,{...params,p_school_id:school,p_student_id:own?null:value,p_branch_id:own?null:branch});}
+  });
+ }catch(error){if(current())body.textContent=nameError(error);}
 }
 async function openStudentRecords(){
  const dialog=$('student-records-dialog'), school=state.school?.id, branch=state.branch?.id??null, run=controller();
