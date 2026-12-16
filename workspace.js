@@ -280,6 +280,7 @@ async function openPage(name,notice=''){
  if(!still(run))return;
  state.cache={branches,classes,students,subjects,list,extra};
  screen.innerHTML=title(name,intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(name==='Overview'?'':showPagePager(list.length,offset))+refreshButtons()+'</div>';
+ if(name==='School settings'&&role('owner'))void loadBankSettings(run);
  }catch(error){if(still(run)){if(error.status===401){resetSession('Session could not be verified. Please sign in again.');return}renderError(nameError(error));}}
 }
 const intros={
@@ -292,7 +293,7 @@ const intros={
  'Timetable':'School lessons and room assignments from the timetable database.',
  'Learning':'Assignments and published learning work.',
  'Exams':'Create exams and control when results are made visible.',
- 'Fees & finance':'Only record verified offline collections. This workspace does not collect online payments.',
+ 'Fees & finance':'Review balances and use offline payment instructions. Staff record only verified collections.',
  'Library':'Browse the school catalogue, view copies and track permitted loans.',
  'Transport':'Manage or view assigned routes, stops and allocations. No live location tracking is used.',
  'Communications':'In-app announcements, restricted by school and audience. They do not send emails or texts.',
@@ -346,7 +347,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
  case 'Fees & finance':return (editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
- (rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Receipts'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>']})):empty('No accessible invoices.'))+'<section id="fee-receipts" class="card" hidden></section>';
+ (rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Actions'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>'+(Number(r.outstanding_minor)>0?' <button type="button" class="quiet" data-bank-options="'+text(id)+'">Payment options</button>':'')]})):empty('No accessible invoices.'))+'<section id="fee-payment-options" class="card" hidden></section><section id="fee-receipts" class="card" hidden></section>';
  case 'Library':return (editable?form('title','Add book title',field('Title','text','title','required maxlength="140"')+field('Author','text','author','maxlength="120"')+field('ISBN','text','isbn','maxlength="25"'),'Add title'):'')+
  (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
  case 'Transport':return (editable?form('route','Add route',field('Route name','text','name','required maxlength="120"')+field('Vehicle label','text','vehicle','required maxlength="100"')+field('Capacity','number','capacity','required min="1" step="1"')+field('Existing driver account UUID (optional)','text','driver','maxlength="36"'),'Add route'):'')+(rows.length?table(['Route','Vehicle','Capacity','Stops and allocation'],rows.map(r=>[text(r.name),text(r.vehicle_label),text(r.capacity),'<button class="quiet" type="button" data-route="'+text(r.id)+'">View route</button>'])):empty('No accessible routes.'))+'<section class="card" id="route-detail" hidden></section>';
@@ -355,7 +356,7 @@ function draw(name,{list,branches,classes,students,subjects,extra}){
  (rows.length?rows.map(r=>'<article class="card"><div class="row between"><h2>'+text(r.title)+'</h2>'+status(r.audience||'all')+'</div><p>'+text(r.body)+'</p>'+(readIds.has(r.id)?'<span class="badge green">Read</span>':'<form data-form="readAnnouncement"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Mark read</button><div role="status"></div></form>')+'</article>').join(''):empty('No announcements for this account.'));}
  case 'Staff access':{const a=['principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','student','parent','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
  return form('membership','Assign or update access',field('Existing account UUID','text','user','required maxlength="36"')+select('Role','role',a.map(x=>option(x,short(x))).join(''))+select('Access','active',option('true','Active')+option('false','Inactive')),'Save membership')+(rows.length?table(['Account','Role','Access'],rows.map(r=>[text(r.user_id),status(r.role),status(r.active?'active':'inactive')])):empty('No accessible school memberships.'));}
- case 'School settings':return branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.');
+ case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Bank payment details</h2><p>Loading payment settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
 }
 function displayDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(+d)?'—':d.toLocaleString()}
@@ -465,6 +466,27 @@ async function submitRecord(formEl){
  }catch(error){if(still(ver)){if(error.status===401){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
  finally{button.disabled=false;}
 }
+async function openBankOptions(id){
+ if(state.screen!=='Fees & finance'||!uuid(id))return;
+ const school=state.school?.id, run=controller(), panel=$('fee-payment-options');
+ const invoice=state.cache.list.find(r=>(r.invoice_id??r.id)===id&&Number(r.outstanding_minor)>0);
+ if(!school||!panel||!invoice)return;
+ const selection=Symbol();panel._selection=selection;panel.hidden=false;panel.textContent='Checking available payment options…';
+ const current=()=>still(run)&&state.school?.id===school&&state.screen==='Fees & finance'&&panel._selection===selection;
+ const call=(name,args)=>{if(!current())throw new ApiError(403);return rpc(name,{...args,p_school_id:school})};
+ try{
+  const {mountPaymentOptions}=await import('./bank-payments.mjs');
+  if(current()){const heading=mountPaymentOptions(panel,{invoiceId:id,call,current,schoolLabel:state.school.name,invoiceReference:invoice.invoice_reference});heading.focus();}
+ }catch{if(current())panel.textContent='Payment options are unavailable. Try refreshing the invoice.';}
+}
+async function loadBankSettings(run){
+ const panel=$('bank-settings'), school=state.school?.id;
+ if(!panel||!school)return;
+ const current=()=>still(run)&&state.screen==='School settings'&&state.school?.id===school&&role('owner');
+ const call=(name,args)=>{if(!current())throw new ApiError(403);return rpc(name,{...args,p_school_id:school})};
+ try{const {mountBankSettings}=await import('./bank-payments.mjs');if(current())await mountBankSettings(panel,{call,current});}
+ catch{if(current())panel.textContent='Bank payment settings are unavailable.';}
+}
 async function details(kind,id){
  const ver=controller();const panel=$(kind==='receipts'?'fee-receipts':'exam-results');
  if(!panel)return;
@@ -532,6 +554,7 @@ document.addEventListener('click',e=>{
  if(b.dataset.linkKind&&b.dataset.linkId)void recordLinks(b.dataset.linkKind,b.dataset.linkId);
  if(b.dataset.results)void details('results',b.dataset.results);
  if(b.dataset.receipts)void details('receipts',b.dataset.receipts);
+ if(b.dataset.bankOptions)void openBankOptions(b.dataset.bankOptions);
  if(b.dataset.circulation)void libraryDetails(b.dataset.circulation);
  if(b.dataset.route)void routeDetails(b.dataset.route);
  if(b.dataset.homework)void homeworkDetails(b.dataset.homework);
