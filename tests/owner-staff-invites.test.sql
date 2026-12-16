@@ -31,7 +31,9 @@ insert into auth.users values
 ('20000000-0000-0000-0000-000000000001','owner@example.invalid',now()),
 ('20000000-0000-0000-0000-000000000002','target@example.invalid',null),
 ('20000000-0000-0000-0000-000000000003','wrong@example.invalid',now()),
-('20000000-0000-0000-0000-000000000004','blocked@example.invalid',now());
+('20000000-0000-0000-0000-000000000004','blocked@example.invalid',now()),
+('20000000-0000-0000-0000-000000000005','revoked@example.invalid',now()),
+('20000000-0000-0000-0000-000000000006','expired@example.invalid',now());
 insert into public.school_memberships values
 ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','owner',true),
 ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000004','teacher',false),
@@ -73,9 +75,15 @@ begin
  perform set_config('fixture.inactive',i->>'token',true);
  i:=public.schools_prepare_staff_invite(owner_id,tenant,'revoked@example.invalid','teacher');
  perform set_config('fixture.revoke',i->>'invite_id',true);
+ perform set_config('fixture.revoke_token',i->>'token',true);
+ i:=public.schools_prepare_staff_invite(owner_id,tenant,'expired@example.invalid','teacher');
+ perform set_config('fixture.expired_id',i->>'invite_id',true);
+ perform set_config('fixture.expired_token',i->>'token',true);
 end $$;
 
 reset role;
+update schools_private.staff_invites set created_at=now()-interval '2 days',expires_at=now()-interval '1 day'
+ where id=current_setting('fixture.expired_id')::uuid;
 do $$begin
  if exists(select 1 from public.school_memberships where school_id='10000000-0000-0000-0000-000000000001'
  and user_id='20000000-0000-0000-0000-000000000002') then raise exception 'Membership granted before acceptance'; end if;
@@ -89,6 +97,12 @@ begin
     (select array_agg(key order by key) from jsonb_object_keys(row_data) key) is distinct from
      array['created_at','expires_at','invite_id','role','status'] then raise exception 'Unexpected invitation data exposed'; end if;
  if public.schools_revoke_staff_invite(tenant,current_setting('fixture.revoke')::uuid) is distinct from true then raise exception 'Could not revoke pending invite'; end if;
+ perform set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000005',true);
+ begin perform public.schools_accept_staff_invite(current_setting('fixture.revoke_token'));
+ raise exception 'Revoked invite accepted'; exception when insufficient_privilege then null; end;
+ perform set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000006',true);
+ begin perform public.schools_accept_staff_invite(current_setting('fixture.expired_token'));
+ raise exception 'Expired invite accepted'; exception when insufficient_privilege then null; end;
  perform set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',true);
  begin perform public.schools_accept_staff_invite(current_setting('fixture.invite'));
  raise exception 'Wrong identity accepted'; exception when insufficient_privilege then null; end;
