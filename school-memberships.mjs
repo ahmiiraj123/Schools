@@ -373,7 +373,7 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
    const today=iso(new Date());
    try{
      if(platform){
-       const [plans,items,requests]=await Promise.all([rpc('schools_list_plans',{}),schoolId?rpc('schools_list_plan_assignments',{p_school_id:schoolId}):[],approvalWorkflow&&(schoolId||requestsOnly)?rpc('schools_admin_membership_requests',{}):[]]);
+       const [plans,items,requests]=await Promise.all([rpc('schools_list_plans',{}),schoolId&&!requestsOnly?rpc('schools_list_plan_assignments',{p_school_id:schoolId}):[],approvalWorkflow&&(schoolId||requestsOnly)?rpc('schools_admin_membership_requests',{}):[]]);
        data={plans:plans??[],items:items??[],current:[],requests:requests??[]};
      }else{
        if(!schoolId)throw Error('Missing school');
@@ -385,7 +385,7 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      if(message)next.push(note(message,'success'));
      if(platform){
        if(approvalWorkflow&&(schoolId||requestsOnly))next.push(approvals(today));
-       if(schoolId)next.push(approvalWorkflow?manageAssignments(today):assignmentPanel(today));
+       if(schoolId&&!requestsOnly)next.push(approvalWorkflow?manageAssignments(today):assignmentPanel(today));
        if(!requestsOnly&&!assignmentOnly)next.push(...catalogue());
        else if(!requestsOnly&&!schoolId)next.push(note('Select a school before assigning a membership.'));
      }else{

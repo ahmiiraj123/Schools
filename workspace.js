@@ -7,8 +7,9 @@ let host='', key='';
 try{const u=new URL(cfg.url);if(u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.key)){host=u.origin;key=cfg.key}}catch{}
 const tabSession=typeof schoolsTabSession==='function'?schoolsTabSession(window,cfg.sessionOrigin,host):{save(){},restore(){return null},clear(){}};
 const core={school_branches:'id,name',school_classes:'id,branch_id,name,academic_year',school_students:'id,class_id,user_id,student_number,display_name',school_admissions:'id,branch_id,applicant_name,stage,created_at',school_attendance:'student_id,day,status'};
-const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},planSchool:null,manageSchool:null,features:null,featureLoad:null,documentArchived:false};
+const state={token:'',account:null,school:null,schools:[],members:[],screen:'Overview',cache:{},page:{},epoch:0,timer:null,pending:false,mfaToken:'',platform:false,date:new Date().toISOString().slice(0,10),requests:new Map(),directoryQueries:{},platformScope:null,features:null,featureLoad:null,documentArchived:false};
 let requestEpoch=0;let reportCleanup=null;
+const pickerState={sequence:0,timer:null,offset:0,more:false,rows:[]};
 let platformRequestCount=null, platformCountSequence=0, platformCountTimer=null, platformCountRunning=false;
 function releaseReports(){if(typeof reportCleanup==='function')reportCleanup();reportCleanup=null;}
 const screen=$('screen');
@@ -19,10 +20,10 @@ function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="
 function statusText(node,msg){node.textContent=msg;}
 function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
 function resetSession(reason=''){
- tabSession.clear();stopPlatformRequests();
- releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
+ tabSession.clear();stopPlatformRequests();closeSchoolPicker();
+ releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
- $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
+ $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
 }
 class ApiError extends Error{constructor(status,code,serverMessage){super('Request failed');this.status=status;this.code=code;this.serverMessage=serverMessage}}
 async function api(route,{method='GET',body,token=state.token,timeoutMs=10000}={}){
@@ -113,7 +114,7 @@ async function refreshPlatformRequests(force=false){
   if(seq!==platformCountSequence||state.token!==token)return;
   platformRequestCount=null;
   if(error.status===403||error.code==='42501'){
-   state.platform=false;stopPlatformRequests();
+   state.platform=false;state.platformScope=null;stopPlatformRequests();closeSchoolPicker();renderSchoolPickerTrigger();
    $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('');
    $('tenant').disabled=state.schools.length<2;
    if(state.school?.id==='_platform'){
@@ -155,8 +156,66 @@ async function startSession(session,attempt){
  $('sidebar').hidden=false;$('open-nav').hidden=false;
  $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
  $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;
+ renderSchoolPickerTrigger();
  if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. Ask your school administrator to attach an active membership to this account.');}
  }catch(error){if(attempt===requestEpoch){await revoke(state.token);resetSession(nameError(error));}}
+}
+const schoolPickerSize=25;
+function inPlatform(){return state.platform&&state.school?.id==='_platform'}
+function renderSchoolPickerTrigger(){
+ const trigger=$('choose-school');if(!trigger)return;
+ trigger.hidden=!state.token||!(state.platform||state.schools.length>0);
+ const selected=inPlatform()?state.platformScope:state.school;
+ trigger.textContent=selected?.name??'Choose school';
+ trigger.title=selected?.name??'Choose school';
+ trigger.setAttribute('aria-label',selected?.name?'Choose school. Selected: '+selected.name:'Choose school');
+}
+function setPlatformSchool(choice,reopen=true){
+ if(!inPlatform())return;
+ if(choice&&!uuid(choice.id))return;
+ $('platform-plan-picker')?.close();state.platformScope=choice;
+ renderSchoolPickerTrigger();
+ if(reopen&&['School access','Membership plans','Requests','Audit history'].includes(state.screen))void openPage(state.screen);
+}
+function closeSchoolPicker(){
+ clearTimeout(pickerState.timer);pickerState.sequence++;pickerState.rows=[];pickerState.more=false;
+ if($('school-picker')?.open)$('school-picker').close();
+}
+function openSchoolPicker(){
+ const dialog=$('school-picker');
+ if(!state.token||!(state.platform||state.schools.length)||dialog.open)return;
+ $('school-picker-label').textContent=state.platform?'Search by school name or slug':'Search by school name';
+ $('school-picker-query').value='';dialog.showModal();$('school-picker-query').focus();
+ pickerState.offset=0;void loadSchoolPicker();
+}
+async function loadSchoolPicker(){
+ const dialog=$('school-picker'), seq=++pickerState.sequence, token=state.token, platform=state.platform;
+ if(!dialog.open||!token)return;
+ const current=()=>seq===pickerState.sequence&&token===state.token&&platform===state.platform&&dialog.open;
+ const search=$('school-picker-query').value.trim().slice(0,80), offset=pickerState.offset;
+ const status=$('school-picker-status'), rows=$('school-picker-rows'), next=$('school-picker-next'), prev=$('school-picker-prev');
+ pickerState.rows=[];pickerState.more=false;status.textContent='Searching schools…';rows.innerHTML='';next.hidden=prev.hidden=true;
+ try{
+  const allowed=platform?await rpc('schools_platform_school_picker',{p_query:search,p_limit:schoolPickerSize+1,p_offset:offset}):
+   state.schools.filter(s=>!search||[s.name,s.slug].some(value=>String(value??'').toLowerCase().includes(search.toLowerCase()))).slice(offset,offset+schoolPickerSize+1);
+  if(!current())return;
+  if(!Array.isArray(allowed))throw new ApiError(502);
+  pickerState.more=allowed.length>schoolPickerSize;pickerState.rows=allowed.slice(0,schoolPickerSize);
+  const selected=platform?state.platformScope?.id:state.school?.id;
+  const clear=platform&&inPlatform()?'<button type="button" class="quiet school-picker-option" data-school-picker-clear>All schools · clear selection</button>':'';
+  rows.innerHTML=clear+pickerState.rows.map((row,i)=>'<button type="button" class="quiet school-picker-option" data-school-picker-index="'+i+'"><strong>'+escapeText(row.name)+'</strong><span>'+escapeText([row.slug,row.status,row.id===selected?'Selected':null].filter(Boolean).join(' · '))+'</span></button>').join('');
+  status.textContent=pickerState.rows.length?'Showing '+(offset+1)+'–'+(offset+pickerState.rows.length)+' schools.':'No schools match your search.';
+  prev.hidden=offset===0;next.hidden=!pickerState.more;
+ }catch(error){if(current())status.textContent=nameError(error);}
+}
+function selectSchoolFromPicker(index){
+ if(!$('school-picker').open)return;
+ const row=pickerState.rows[index];if(!row)return;
+ closeSchoolPicker();
+ if(state.platform){
+  if(inPlatform())setPlatformSchool(row);
+  else{state.platformScope=row;switchTenant('_platform');}
+ }else if(state.schools.some(s=>s.id===row.id))switchTenant(row.id);
 }
 function drawer(open){$('sidebar').classList.toggle('open',open);$('open-nav').setAttribute('aria-expanded',String(open));if(open)$('close-nav').focus()}
 const short=(s)=>String(s??'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
@@ -205,7 +264,8 @@ function switchTenant(id){
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
  if(!target)return;state.school=target;$('tenant').value=id;
  state.screen=id==='_platform'?'Platform schools':target.gate?.access_allowed===true?'Overview':'Membership access';
- state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.planSchool=null;state.manageSchool=null;state.documentArchived=false;
+ state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.documentArchived=false;
+ closeSchoolPicker();renderSchoolPickerTrigger();
  state.features=null;const featureLoad=state.featureLoad=Symbol();
  drawer(false);renderNav();void openPage(state.screen);
  if(id!=='_platform'&&target.gate?.access_allowed===true)void rpc('schools_feature_flags',{p_school_id:id}).then(value=>{if(state.featureLoad!==featureLoad||state.school?.id!==id||!state.token)return;state.features=value;renderNav();}).catch(()=>{});
@@ -244,12 +304,13 @@ async function openPage(name,notice=''){
  }
  if(['School access','Platform overview','Audit history'].includes(name)){
   if(!state.platform||state.school?.id!=='_platform')return;
-  const tools=await import('./platform-admin.mjs?v=console-2');if(!still(run))return;
-  const token=state.token,chosen=state.manageSchool;
-  const descriptions={'School access':'Set up the first owner, choose school features, and review existing staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':'Review platform and school management events.'};
+  const tools=await import('./platform-admin.mjs?v=school-picker-1');if(!still(run))return;
+  const token=state.token,chosen=state.platformScope;
+  const routeCurrent=()=>still(run)&&inPlatform()&&state.screen===name&&state.platformScope?.id===chosen?.id;
+  const descriptions={'School access':'Set up the first owner, choose school features, and review existing staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':chosen?'Review management events for '+chosen.name+'.':'Review platform and school management events across all schools.'};
   screen.innerHTML=title(name,descriptions[name]);const root=document.createElement('section');root.className='card platform-admin-card';screen.append(root);
-  await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:()=>still(run)&&state.screen===name&&state.school?.id==='_platform',errorText:nameError,
-    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token}),inviteBlockedLabel:typeof cfg.sessionOrigin==='string'&&cfg.sessionOrigin===window.location?.origin?'New owner invitations need a verified school email sender. Until it is configured, link an existing confirmed Owner below.':'Use the dedicated Schools site to set up an invitation.',provisionOwner:cfg.firstOwnerInvitesReady===true&&cfg.sessionOrigin===window.location?.origin?body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token,timeoutMs:45000}):null});return;
+  await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:routeCurrent,errorText:nameError,
+    rpc:(route,body)=>{if(!routeCurrent())throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body,token});},inviteBlockedLabel:typeof cfg.sessionOrigin==='string'&&cfg.sessionOrigin===window.location?.origin?'New owner invitations need a verified school email sender. Until it is configured, link an existing confirmed Owner below.':'Use the dedicated Schools site to set up an invitation.',provisionOwner:cfg.firstOwnerInvitesReady===true&&cfg.sessionOrigin===window.location?.origin?body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token,timeoutMs:45000}):null});return;
  }
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
@@ -330,9 +391,9 @@ async function openPage(name,notice=''){
  };
  const boundRpc=(key,body)=>boundApi('/rest/v1/rpc/'+key,{method:'POST',body});
  if(requestsOnly)void refreshPlatformRequests();
- const chosen=requestsOnly?null:platform?state.planSchool:{id:actingSchool,name:state.school.name};
- screen.innerHTML=title(name,requestsOnly?'Review requests that need action from a platform administrator.':platform?'Create and assign memberships without initiating charges.':'View this school’s active plan and assignment history.')+
- (requestsOnly?refreshButtons():platform?'<section class="card">'+(chosen?'<p>Assigned school: <strong>'+escapeText(chosen.name)+'</strong></p><button type="button" class="quiet" data-clear-plan>Show catalogue only</button>':'<p>To assign a plan, open Platform schools and choose a school’s Membership button.</p><button type="button" class="quiet" data-target="Platform schools">Choose a school</button>')+'</section>':'');
+ const chosen=platform?state.platformScope:{id:actingSchool,name:state.school.name};
+ screen.innerHTML=title(name,requestsOnly?(chosen?'Viewing requests for '+chosen.name+'. The pending badge counts all schools.':'Review pending platform requests across all schools.'):platform?'Create and assign memberships without initiating charges.':'View this school’s active plan and assignment history.')+
+ (requestsOnly?refreshButtons():platform?'<section class="card">'+(chosen?'<p>Selected school: <strong>'+escapeText(chosen.name)+'</strong></p><button type="button" class="quiet" data-clear-plan>Clear school selection</button>':'<p>The plan catalogue is platform-wide. Choose a school to manage its membership.</p><button type="button" class="quiet" data-choose-school>Choose a school</button>')+'</section>':'');
  const element=document.createElement('div');element.className='card';element.style.marginTop='12px';screen.append(element);
  await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null,schoolName:chosen?.name,schoolStatus:chosen?.status,approvalWorkflow:platform,requestsOnly,onRequestChange:()=>refreshPlatformRequests(true)});return;
  }
@@ -346,7 +407,7 @@ async function openPage(name,notice=''){
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
  const needsSubject=['Timetable','Learning','Exams'].includes(name);
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
- const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=console-2')).schoolFeatureChecklist({}):'';
+ const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=school-picker-1')).schoolFeatureChecklist({}):'';
  if(!still(run))return;
  const [branches,classes,students,subjects,list,extra]=await Promise.all([
  base?q('school_branches',200):[],base?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],
@@ -471,9 +532,9 @@ async function submitRecord(formEl){
  const selected=new Set(new FormData(formEl).getAll('school_feature'));
  const id=await rpc('schools_create_school_with_features',{p_name:a.name.trim(),p_slug:a.slug.trim(),p_owner_user_id:null,p_branch_name:a.branch.trim(),p_features:Object.fromEntries(Object.values(schoolModuleFlags).map(flag=>[flag,selected.has(flag)]))});
  if(!uuid(id))throw new ApiError(409);
- if(still(ver)){state.manageSchool={id,name:a.name.trim(),status:'pending'};await openPage('School access','School created. Set up its first owner next.');}return;
+ if(still(ver)){setPlatformSchool({id,name:a.name.trim(),status:'pending'},false);await openPage('School access','School created. Set up its first owner next.');}return;
  }
- case 'schoolStatus':await rpc('schools_set_status',{p_school_id:a.id,p_status:a.status});break;
+ case 'schoolStatus':await rpc('schools_set_status',{p_school_id:a.id,p_status:a.status});if(still(ver)&&state.platformScope?.id===a.id)state.platformScope={...state.platformScope,status:a.status};break;
  case 'class':await rpc('schools_save_class',{...schoolKey,p_branch_id:a.branch,p_name:a.name.trim(),p_academic_year:a.year.trim()});break;
  case 'admission':await rpc('schools_save_admission',{...schoolKey,p_branch_id:a.branch,p_applicant_name:a.name.trim(),p_stage:a.stage});break;
  case 'admissionStage':{const prev=state.cache.list.find(r=>r.id===a.id);if(!prev)throw new ApiError(409);
@@ -562,7 +623,7 @@ async function openPlatformMembership(tenant){
  dialog.innerHTML='<div class="platform-subhead"><h2 id="platform-plan-heading">School membership</h2><button type="button" class="quiet" data-close-platform-plan>Close</button></div><div class="stack" data-plan-body role="region" aria-label="School membership options">Loading plans…</div>';
  document.body.append(dialog);dialog.querySelector('[data-close-platform-plan]').addEventListener('click',()=>dialog.close());
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
- const allowed=()=>dialog.open&&still(run)&&state.school?.id==='_platform'&&state.screen==='Platform schools';
+ const allowed=()=>dialog.open&&still(run)&&state.school?.id==='_platform'&&state.screen==='Platform schools'&&state.platformScope?.id===tenant.id;
  const boundApi=(path,options={})=>{if(!allowed())throw new ApiError(403);return api(path,{...options,token})};
  const boundRpc=(key,body)=>boundApi('/rest/v1/rpc/'+key,{method:'POST',body});
  const target=dialog.querySelector('[data-plan-body]');
@@ -636,6 +697,17 @@ async function details(kind,id){
  }
  }catch(error){if(still(ver)&&panel._details===lookupId)panel.innerHTML='<div class="note warn" role="alert">'+escapeText(nameError(error))+'</div>';}
 }
+$('choose-school').addEventListener('click',openSchoolPicker);
+$('school-picker-close').addEventListener('click',closeSchoolPicker);
+$('school-picker').addEventListener('close',()=>{clearTimeout(pickerState.timer);pickerState.sequence++;pickerState.rows=[];$('choose-school').focus();});
+$('school-picker-query').addEventListener('input',()=>{clearTimeout(pickerState.timer);pickerState.sequence++;pickerState.rows=[];$('school-picker-rows').innerHTML='';$('school-picker-prev').hidden=$('school-picker-next').hidden=true;pickerState.offset=0;pickerState.timer=setTimeout(()=>void loadSchoolPicker(),180);});
+$('school-picker-prev').addEventListener('click',()=>{if(pickerState.offset<schoolPickerSize)return;pickerState.offset-=schoolPickerSize;void loadSchoolPicker()});
+$('school-picker-next').addEventListener('click',()=>{if(!pickerState.more)return;pickerState.offset+=schoolPickerSize;void loadSchoolPicker()});
+$('school-picker-rows').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.hasAttribute('data-school-picker-clear')&&inPlatform()){closeSchoolPicker();setPlatformSchool(null);return;}
+ if(b.dataset.schoolPickerIndex!==undefined)selectSchoolFromPicker(Number(b.dataset.schoolPickerIndex));
+});
 window.addEventListener?.('focus',()=>void refreshPlatformRequests());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshPlatformRequests();});
 $('login').addEventListener('submit',submitLogin);
@@ -652,9 +724,10 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.hasAttribute('data-documents-archived')&&state.screen==='Documents'&&role('owner','administrator')){state.documentArchived=!state.documentArchived;state.page.Documents=0;void openPage('Documents');return}
  if(b.hasAttribute('data-export-documents')&&state.screen==='Documents'&&role('owner')){void exportDocumentIndex(b);return}
- if(b.dataset.manageSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const school=state.cache.list.find(r=>r.id===b.dataset.manageSchool);if(school){state.manageSchool={id:school.id,name:school.name,status:school.status};void openPage('School access')}return}
- if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){void openPlatformMembership(tenant)}return}
- if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){state.planSchool=null;state.manageSchool=null;state.documentArchived=false;void openPage('Membership plans');return}
+ if(b.hasAttribute('data-choose-school')){openSchoolPicker();return}
+ if(b.dataset.manageSchool&&inPlatform()&&state.screen==='Platform schools'){const school=state.cache.list.find(r=>r.id===b.dataset.manageSchool);if(school){setPlatformSchool(school,false);void openPage('School access')}return}
+ if(b.dataset.planSchool&&state.platform&&state.school?.id==='_platform'&&state.screen==='Platform schools'){const tenant=state.cache.list.find(s=>s.id===b.dataset.planSchool);if(tenant){setPlatformSchool(tenant,false);void openPlatformMembership(tenant)}return}
+ if(b.hasAttribute('data-clear-plan')&&state.platform&&state.school?.id==='_platform'){setPlatformSchool(null);return}
  if(b.dataset.target){drawer(false);$('workspace').focus();void openPage(b.dataset.target);return}
  if(b.hasAttribute('data-refresh')){void openPage(state.screen);return}
  if(b.dataset.page){state.page[state.screen]=Math.max(0,(state.page[state.screen]??0)+Number(b.dataset.page));void openPage(state.screen);return}

@@ -15,3 +15,11 @@
 @media(max-width:560px){.platform-banner{border-radius:16px}.platform-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.platform-feature-options{grid-template-columns:1fr}}
 
 .nav-request-count{margin-inline-start:.5rem;background:#1d5c45;color:#fff;font-size:.75rem;min-width:1.5rem;text-align:center}
+
+.school-picker-trigger{max-width:min(16rem,85vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.school-picker{max-height:calc(100dvh - 2rem);width:min(36rem,calc(100vw - 1rem));overflow:auto}
+.school-picker-rows{display:grid;gap:.45rem;margin-block:.5rem}
+.school-picker-option{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:start;gap:.2rem .75rem;min-height:44px;overflow-wrap:anywhere;width:100%}
+.school-picker-pager>*{min-height:44px}
+.school-picker-trigger[hidden],.school-picker-pager>[hidden]{display:none}
+@media(max-width:640px){.top{flex-wrap:wrap}.school-picker-trigger{min-height:44px}}
