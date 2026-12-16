@@ -96,3 +96,31 @@ test('only subject results already published are labelled Result released',async
  assert.doesNotMatch(rows()[1],/Result released/);
  assert.match(rows()[2],/Result released.*Correction waiting approval/);
 });
+
+test('exam remarks use the exact saved threshold and do not grade missing values',async()=>{
+ const {examResultRemark}=await import('../school-exams.mjs');
+ assert.equal(examResultRemark(49.99,50),'Fail');
+ assert.equal(examResultRemark(50,50),'Pass');
+ assert.equal(examResultRemark(90,50),'Pass');
+ assert.equal(examResultRemark('49.99','50.00'),'Fail');
+ assert.equal(examResultRemark(0,0),'Pass');
+ assert.equal(examResultRemark(null,50),'Not graded');
+ assert.equal(examResultRemark(52,null),'Not set');
+});
+
+test('result card lists only visible published papers and keeps separate pupils with identical names',async()=>{
+ const {examReportCards,examListMarkup}=await import('../school-exams.mjs');
+ const exam={id:'g',name:'Midterm',class_name:'8A',passing_percentage:60,papers:[
+  {id:'p',subject:'Maths',published:true},{id:'q',subject:'English',published:false},{id:'r',subject:'Science',published:true}]};
+ const calls=[];
+ const cards=await examReportCards(exam,async id=>{
+  calls.push(id);
+  return id==='p'?[{student_id:'a',student_name:'Alex',score_percent:60},{student_id:'b',student_name:'Alex',score_percent:59}]:[];
+ });
+ assert.deepEqual(calls,['p','r']);
+ assert.equal(cards.length,2);
+ assert.deepEqual(cards.map(card=>card.rows.map(r=>[r.subject,r.remark])),[
+  [['Maths','Pass'],['Science','Not graded']],[['Maths','Fail'],['Science','Not graded']]]);
+ assert.match(examListMarkup([exam],{view:'past-results'}),/Download result card/);
+ assert.doesNotMatch(examListMarkup([exam],{view:'work'}),/Download result card/);
+});
