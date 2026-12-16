@@ -256,3 +256,7 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .timetable-today-period small{display:block}
 .timetable-today-period>div:last-child{display:flex;gap:.35rem .65rem;align-items:center;justify-content:flex-end;flex-wrap:wrap}
 @media(max-width:440px){.timetable-today-period{grid-template-columns:1fr}.timetable-today-period>div:last-child{justify-content:flex-start}}
+
+.timetable-toolbar,.timetable-views,.timetable-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.timetable-toolbar{justify-content:space-between;margin:0 0 .9rem}
+.timetable-view-button[aria-pressed=true]{background:#e9efff;color:#283d83;border-color:#a5b6e5;font-weight:700}
