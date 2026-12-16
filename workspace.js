@@ -24,12 +24,12 @@ function resetSession(reason=''){
  $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
 class ApiError extends Error{constructor(status,code){super('Request failed');this.status=status;this.code=code}}
-async function api(route,{method='GET',body,token=state.token}={}){
+async function api(route,{method='GET',body,token=state.token,timeoutMs=10000}={}){
  if(!host)throw new ApiError(0,'not_configured');
  const headers={apikey:key};
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
- const res=await fetch(host+route,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
+ const res=await fetch(host+route,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
  if(!res.ok){let error;try{error=await res.json()}catch{}throw new ApiError(res.status,error?.code)}
  if(res.status===204)return null;
  const text=await res.text();
@@ -185,7 +185,7 @@ async function openPage(name,notice=''){
   const descriptions={'School access':'Set up the first owner, choose school features, and review existing staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':'Review platform and school management events.'};
   screen.innerHTML=title(name,descriptions[name]);const root=document.createElement('section');root.className='card platform-admin-card';screen.append(root);
   await tools.mountPlatformAdmin(root,{view:name,school:chosen,active:()=>still(run)&&state.screen===name&&state.school?.id==='_platform',errorText:nameError,
-    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token}),provisionOwner:body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token})});return;
+    rpc:(route,body)=>api('/rest/v1/rpc/'+route,{method:'POST',body,token}),provisionOwner:cfg.sessionOrigin===window.location?.origin?body=>api('/functions/v1/schools-first-owner',{method:'POST',body,token,timeoutMs:45000}):null});return;
  }
  if(name==='Staff time'){
  const records=await loadStaffTime(offset);if(!still(run))return;
