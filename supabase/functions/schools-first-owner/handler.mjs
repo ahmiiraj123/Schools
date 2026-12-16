@@ -11,7 +11,7 @@ const allowedOrigin=value=>{
 const safeRedirect=(value,origin)=>{
  try{
   const u=new URL(value);
-  return u.origin===origin&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/(?:[a-z0-9-]+\/)*account\.html$/i.test(u.pathname)?u.href:null;
+  return u.origin===origin&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/(?:[a-z0-9-]+\/)*account(?:\.html)?$/i.test(u.pathname)?u.href:null;
  }catch{return null}
 };
 async function readSmallBody(req){
