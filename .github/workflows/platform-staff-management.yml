@@ -1,0 +1,36 @@
+name: Schools platform staff management fixtures
+on:
+  push:
+    branches: [schools-super-admin-memberships]
+  pull_request:
+    paths: ['supabase/migrations/*platform_staff_management.sql','tests/platform-staff-management.test.sql','.github/workflows/platform-staff-management.yml']
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports: ['5432:5432']
+        options: '--health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10'
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: fixture-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify MFA, tenant scoping, existing owners and audit
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/auth_stub.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/auth_jwt_stub.sql
+          psql -v ON_ERROR_STOP=1 -c 'alter table auth.users add column email text, add column email_confirmed_at timestamptz, add column deleted_at timestamptz, add column banned_until timestamptz'
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215231700_schools_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215234200_schools_operational_writes.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216001110_schools_platform_staff_management.sql
+          psql -v ON_ERROR_STOP=1 -f tests/platform-staff-management.test.sql
