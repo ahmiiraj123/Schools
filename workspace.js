@@ -494,7 +494,7 @@ const can={
 };
 const read={
  'Leave':()=>role('student','owner','administrator'),
- 'My profile':()=>role('student'),'My performance':()=>role('student'),
+ 'My profile':()=>role('student','teacher'),'My performance':()=>role('student'),
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -972,6 +972,16 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const data=await loadAcademicSettings();if(!still(run))return;
  state.cache=data;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawAcademicSettings(data)+refreshButtons()+'</div>';return;
+ }
+ if(name==='My profile'&&role('teacher')){
+  const schoolId=state.school.id;
+  const current=()=>still(run)&&state.school?.id===schoolId&&state.screen==='My profile'&&role('teacher');
+  const getToken=tokenForSchoolPage(current);
+  screen.innerHTML=title('My profile','Manage your personal teacher profile.');
+  const pane=document.createElement('section');pane.className='card teacher-my-profile';screen.append(pane);
+  const {mountTeacherMyProfile}=await import('./school-teacher-my-profile.mjs?v=1');
+  if(current())await mountTeacherMyProfile(pane,{schoolId,getToken,url:host,key,current});
+  return;
  }
  if(['Student details','My profile'].includes(name)){
   const school=state.school.id,branch=state.branch?.id??null,selected=name==='Student details'?state.studentDetail:null;
