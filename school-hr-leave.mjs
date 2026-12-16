@@ -1,4 +1,4 @@
-export async function mountSchoolHr(root, {url,key,token,schoolId,userId,roles=[]}) {
+export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,schoolId,userId,roles=[]}) {
  const elt=(tag,text)=>{const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n;};
  const container=elt('section'), status=elt('p','Loading staff and leave…');
  status.setAttribute('role','status');
@@ -10,7 +10,7 @@ export async function mountSchoolHr(root, {url,key,token,schoolId,userId,roles=[
  if(!uuid.test(schoolId||'') || !uuid.test(userId||'') || !token){status.textContent='Sign in and select a school.';return;}
  const read=async(path,method='GET',body)=>{
    const response=await fetch(new URL('/rest/v1/'+path,url),{method,credentials:'omit',cache:'no-store',
-     headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},
+     headers:{apikey:key,Authorization:'Bearer '+await getToken(),'Content-Type':'application/json',Prefer:'return=representation'},
      ...(body?{body:JSON.stringify(body)}:{})});
    const data=await response.json().catch(()=>null);
    if(!response.ok)throw Object.assign(new Error('Request failed'),{code:data?.code});return data;

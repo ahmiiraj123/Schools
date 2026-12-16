@@ -7,7 +7,7 @@ function field(root,label,type){const wrapper=add(root,"p");const l=add(wrapper,
 function option(i,value,label){const o=add(i,"option",label);o.value=value;}
 const formatDate=x=>new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"}).format(new Date(x));
 function local(x){const t=new Date(x);return new Date(t.getTime()-60000*t.getTimezoneOffset()).toISOString().slice(0,16);}
-window.mountSchoolsCalendarProgression=function(container,{url,key,token,schoolId,roles}) {
+window.mountSchoolsCalendarProgression=function(container,{url,key,token,getToken=()=>token,schoolId,roles}) {
  const origin=new URL(url);if(origin.protocol!=="https:"||!/^[a-z0-9]+\.supabase\.co$/.test(origin.hostname)||!/^sb_publishable_/.test(key)||!token||!/^[0-9a-f-]{36}$/i.test(schoolId))throw Error("A verified school session is required.");
  const ctrl=new AbortController(),signal=ctrl.signal,can=roles.some(r=>allowed.includes(r));
  container.replaceChildren();const root=add(container,"section");add(root,"h2","Calendar and progression");const nav=add(root,"nav");nav.setAttribute("aria-label","Calendar and progression views");
@@ -15,7 +15,7 @@ window.mountSchoolsCalendarProgression=function(container,{url,key,token,schoolI
  let generation=0;
  async function api(table,select,filters={},method="GET",data){
   const u=new URL("/rest/v1/"+table,origin);u.searchParams.set("school_id","eq."+schoolId);if(select)u.searchParams.set("select",select);for(const [k,v] of Object.entries(filters))u.searchParams.set(k,v);
-  const res=await fetch(u,{method,signal,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json",Prefer:"return=representation"},body:data===undefined?undefined:JSON.stringify(data)});
+  const res=await fetch(u,{method,signal,headers:{apikey:key,Authorization:"Bearer "+await getToken(),"Content-Type":"application/json",Prefer:"return=representation"},body:data===undefined?undefined:JSON.stringify(data)});
   if(!res.ok){const reason=await res.json().catch(()=>({}));throw Error(reason.code==="23505"?"This student already has a recorded decision for that class.":res.status===401?"Your session expired. Sign in again.":"Couldn’t complete the request. Check the fields and your access.");}return res.json();
  }
  async function screen(which){

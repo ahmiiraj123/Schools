@@ -19,17 +19,83 @@ function authMessage(text){$('auth-message').textContent=text}
 function finishOpening(signedIn){const opening=$('session-opening');if(opening)opening.hidden=true;$('gate').hidden=signedIn;}
 function renderError(text){screen.innerHTML=title(state.screen,'')+'<div class="note warn" role="alert">'+escapeText(text)+'</div><button class="quiet" type="button" data-refresh>Try again</button>'}
 function statusText(node,msg){node.textContent=msg;}
-function expiry(session){clearTimeout(state.timer);const seconds=Number(session.expires_in);if(seconds>0&&seconds<86400)state.timer=setTimeout(()=>resetSession('Session expired. Sign in again.'),seconds*1000)}
+const ONLINE_IDLE_MS=24*60*60*1000, REFRESH_MARGIN_MS=30*1000;
+let authSession=null, refreshRun=null;
+const tokenHistory=new Set();
+function claims(token){
+ try{
+  const fragment=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  return JSON.parse(atob(fragment));
+ }catch{return null;}
+}
+function expiryAt(session){
+ const now=Date.now(),lifetime=Number(session.expires_in),end=Number(session.expires_at)*1000, jwt=Number(claims(session.access_token)?.exp)*1000;
+ return Math.min(Number.isFinite(end)&&end>0?end:Infinity,Number.isFinite(jwt)&&jwt>0?jwt:Infinity,
+  lifetime>0&&Number.isFinite(lifetime)?now+lifetime*1000:now+60*60*1000);
+}
+function ownsSessionToken(token){return !!token&&(token===state.token||tokenHistory.has(token));}
+function noteOnline(session=authSession){
+ if(!session||session!==authSession)return;
+ session.lastOnline=Date.now();
+ if(session.verified)tabSession.save(session);
+}
+function scheduleSessionRefresh(retry=false){
+ clearTimeout(state.timer);const session=authSession;if(!session)return;
+ const now=Date.now(),idle=session.lastOnline+ONLINE_IDLE_MS-now;
+ const wait=session.refresh_token?Math.max(1000,retry?30000:session.expiresAt-now-REFRESH_MARGIN_MS):Math.max(1000,session.expiresAt-now);
+ state.timer=setTimeout(()=>{if(authSession!==session)return;if($('screen').hidden&&session.verified){void resumeWorkspaceConnection();return;}void refreshWorkspaceSession().catch(()=>{});},Math.max(0,Math.min(wait,idle)));
+}
+function expiry(session,restored=false){
+ const lastOnline=restored?session.lastOnline:Date.now();
+ authSession={access_token:session.access_token,refresh_token:typeof session.refresh_token==='string'?session.refresh_token:'',
+  expiresAt:restored?session.expiresAt:expiryAt(session),lastOnline,verified:restored};
+ tokenHistory.clear();
+ scheduleSessionRefresh();
+}
+async function refreshWorkspaceSession(force=false){
+ const session=authSession;if(!session)return state.token;
+ const now=Date.now();
+ if(now-session.lastOnline>=ONLINE_IDLE_MS){resetSession('Schools was offline for 24 hours. Sign in again.');throw new ApiError(401,'session_expired');}
+ if(!force&&session.expiresAt-now>REFRESH_MARGIN_MS)return session.access_token;
+ if(!session.refresh_token){
+  if(session.expiresAt>now)return session.access_token;
+  resetSession('Session expired. Sign in again.');throw new ApiError(401,'session_expired');
+ }
+ if(refreshRun?.session===session)return refreshRun.promise;
+ const attempt=requestEpoch;
+ const run={session,promise:null};refreshRun=run;
+ run.promise=(async()=>{
+  try{
+   const result=await apiRaw('/auth/v1/token?grant_type=refresh_token',{method:'POST',token:'',body:{refresh_token:session.refresh_token}});
+   if(authSession!==session||attempt!==requestEpoch)throw new ApiError(401,'session_changed');
+   const previous=claims(session.access_token),next=claims(result?.access_token);
+   if(!previous||!next||!previous.sub||!previous.session_id||previous.sub!==next.sub||previous.session_id!==next.session_id
+    ||previous.aal!==next.aal||!['aal1','aal2'].includes(next.aal)||typeof result.refresh_token!=='string'||!result.refresh_token
+    ||expiryAt(result)<=Date.now())throw new ApiError(401,'refresh_identity_changed');
+   tokenHistory.add(session.access_token);if(tokenHistory.size>72)tokenHistory.delete(tokenHistory.values().next().value);
+   state.token=session.access_token=result.access_token;session.refresh_token=result.refresh_token;session.expiresAt=expiryAt(result);
+   noteOnline(session);scheduleSessionRefresh();return state.token;
+  }catch(error){
+   if(authSession===session&&attempt===requestEpoch){
+    if(error.code==='refresh_identity_changed'||[400,401,403].includes(error.status)&&error.code!=='over_request_rate_limit')
+     resetSession('Session expired or was revoked. Sign in again.');
+    else scheduleSessionRefresh(true);
+   }
+   throw error;
+  }finally{if(refreshRun===run)refreshRun=null;}
+ })();
+ return run.promise;
+}
 function resetSession(reason=''){
  $('school-onboarding-invites')?.remove?.();
  $('student-login-notice')?.remove?.();
- tabSession.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
+ tabSession.clear();authSession=null;refreshRun=null;tokenHistory.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
  releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
- $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
+ $('login').reset();if(host)$('login').querySelector('button[type=submit]').disabled=false;$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
 }
 class ApiError extends Error{constructor(status,code,serverMessage){super('Request failed');this.status=status;this.code=code;this.serverMessage=serverMessage}}
-async function api(route,{method='GET',body,token=state.token,timeoutMs=10000}={}){
+async function apiRaw(route,{method='GET',body,token=state.token,timeoutMs=10000}={}){
  if(!host)throw new ApiError(0,'not_configured');
  const headers={apikey:key};
  if(token)headers.Authorization='Bearer '+token;
@@ -40,7 +106,52 @@ async function api(route,{method='GET',body,token=state.token,timeoutMs=10000}={
  const text=await res.text();
  return text?JSON.parse(text):null;
 }
+async function api(route,options={}){
+ const token=Object.hasOwn(options,'token')?options.token:state.token;
+ if(!ownsSessionToken(token)||route.startsWith('/auth/v1/logout'))return apiRaw(route,{...options,token});
+ const session=authSession,attempt=requestEpoch,method=options.method??'GET';
+ const obtain=async()=>{
+  try{return await refreshWorkspaceSession();}
+  catch(error){if(session===authSession&&session?.expiresAt>Date.now()&&!error.status)return session.access_token;throw error;}
+ };
+ let current=await obtain();
+ if(session!==authSession||attempt!==requestEpoch||!current)throw new ApiError(401,'session_changed');
+ try{
+  const value=await apiRaw(route,{...options,token:current});if(session===authSession&&attempt===requestEpoch)noteOnline(session);return value;
+ }catch(error){
+  if(error.status!==401||session!==authSession||attempt!==requestEpoch)throw error;
+  if(!session?.refresh_token)throw error;
+  // A 401 can mean the server expired the JWT early. Never replay writes.
+  current=await refreshWorkspaceSession(true);
+  if(session!==authSession||attempt!==requestEpoch||method!=='GET')throw new ApiError(409,'session_retry');
+  const value=await apiRaw(route,{...options,token:current});if(session===authSession&&attempt===requestEpoch)noteOnline(session);return value;
+ }
+}
+function workspaceFetch(input,options={}){
+ return workspaceFetchFor(authSession,input,options);
+}
+async function workspaceFetchFor(session,input,options={}){
+ const attempt=requestEpoch;
+ const target=new URL(input,host);
+ if(!session||session!==authSession||target.origin!==host)throw new ApiError(401,'session_changed');
+ const access=await refreshWorkspaceSession();
+ if(session!==authSession||attempt!==requestEpoch||!access||options.signal?.aborted)throw new ApiError(401,'session_changed');
+ const headers=new Headers(options.headers);headers.set('Authorization','Bearer '+access);
+ const response=await fetch(input,{...options,headers});
+ if(response.ok&&session===authSession&&attempt===requestEpoch)noteOnline(session);
+ return response;
+}
+function sessionTokenProvider(){
+ const session=authSession,attempt=requestEpoch;
+ return async()=>{
+  if(!session||session!==authSession||attempt!==requestEpoch)throw new ApiError(401,'session_changed');
+  const token=await refreshWorkspaceSession();
+  if(session!==authSession||attempt!==requestEpoch||!token)throw new ApiError(401,'session_changed');
+  return token;
+ };
+}
 function nameError(error){
+ if(error.code==='session_retry')return 'Your session was renewed. Try the action again.';
  if(error.status===0)return 'The workspace service is not configured.';
  if(error.status===401)return 'Your credentials or session could not be verified. Please sign in again.';
  if(error.status===403||error.code==='42501')return 'Your account does not have permission for this action.';
@@ -127,10 +238,10 @@ async function refreshPlatformRequests(force=false){
  platformCountRunning=true;
  try{
   const value=await rpc('schools_admin_request_counts',{});
-  if(seq!==platformCountSequence||state.token!==token||!state.platform)return;
+  if(seq!==platformCountSequence||!ownsSessionToken(token)||!state.platform)return;
   platformRequestCount=Number.isSafeInteger(value?.total)&&value.total>=0?value.total:null;
  }catch(error){
-  if(seq!==platformCountSequence||state.token!==token)return;
+  if(seq!==platformCountSequence||!ownsSessionToken(token))return;
   platformRequestCount=null;
   if(error.status===403||error.code==='42501'){
    state.platform=false;state.platformScope=null;stopPlatformRequests();closeSchoolPicker();renderSchoolPickerTrigger();
@@ -153,8 +264,8 @@ function startPlatformRequests(){
  void refreshPlatformRequests(true);
  if(typeof window.setInterval==='function')platformCountTimer=window.setInterval(()=>void refreshPlatformRequests(),30000);
 }
-async function startSession(session,attempt){
- state.token=session.access_token;expiry(session);
+async function startSession(session,attempt,restored=false){
+ state.token=session.access_token;expiry(session,restored);const openingSession=authSession;
  try{
  const user=await api('/auth/v1/user');
  if(attempt!==requestEpoch)return;
@@ -170,7 +281,7 @@ async function startSession(session,attempt){
  state.members=Array.isArray(members)?members:[];
  state.schools=gate.map(row=>({id:row.school_id,name:row.school_name,gate:row}));
  state.platform=Array.isArray(platform);startPlatformRequests();
- tabSession.save(session);
+ openingSession.verified=true;noteOnline(openingSession);
  finishOpening(true);screen.hidden=false;$('signout').hidden=false;
  $('sidebar').hidden=false;$('open-nav').hidden=false;
  $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
@@ -179,11 +290,15 @@ async function startSession(session,attempt){
  if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. If your school invited you, accept the invitation when it appears.');}
  void showOnboardingInvites(attempt);
  void showBlockedStudentNotice(attempt);
- }catch(error){if(attempt===requestEpoch){await revoke(state.token);resetSession(nameError(error));}}
+ }catch(error){if(attempt===requestEpoch){
+  if(restored&&authSession===openingSession&&(error.status===undefined||error.status===429||error.status>=500)){
+   scheduleSessionRefresh(true);const opening=$('session-opening')?.querySelector('[role=status]');if(opening)opening.textContent='Schools is reconnecting to restore your session…';
+  }else{const token=state.token;resetSession(nameError(error));void revoke(token);}
+ }}
 }
 async function showOnboardingInvites(attempt){
  const account=state.account?.id, token=state.token;
- const active=()=>attempt===requestEpoch&&state.account?.id===account&&state.token===token&&!!token;
+ const active=()=>attempt===requestEpoch&&state.account?.id===account&&ownsSessionToken(token)&&!!token;
  try{
   const items=await api('/rest/v1/rpc/schools_my_onboarding_invites',{method:'POST',body:{},token});
   if(!active()||!Array.isArray(items)||!items.length)return;
@@ -202,7 +317,7 @@ async function showOnboardingInvites(attempt){
 }
 async function showBlockedStudentNotice(attempt){
  const account=state.account?.id,token=state.token;
- const current=()=>attempt===requestEpoch&&state.account?.id===account&&state.token===token&&!!token;
+ const current=()=>attempt===requestEpoch&&state.account?.id===account&&ownsSessionToken(token)&&!!token;
  const fetchRequests=(values={})=>api('/rest/v1/rpc/schools_my_student_access_requests',{method:'POST',body:values,token});
  try{
   const rows=await fetchRequests();if(!current()||!Array.isArray(rows)||!rows.length)return;
@@ -318,7 +433,7 @@ const can={
  Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
 const read={
- 'My profile':()=>role('student'),'Student profile requests':manageStudentProfiles,'Student login requests':manageStudentProfiles,
+ 'My profile':()=>role('student'),'Student requests':manageStudentProfiles,
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -327,7 +442,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student profile requests','Student login requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','Student requests','My profile','Attendance','Timetable','Timetable draft','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Academic reports','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]()));}
 function renderNav(){
@@ -358,7 +473,7 @@ async function openBranchPicker(){
  if(!d.open)d.showModal();$('search-branches').focus();
  try{
   const rows=await records('school_branches','id,name',{school,order:'name.asc,id.asc',limit:1000,allBranches:true});
-  if(seq!==branchSequence||state.school?.id!==school||state.token!==token||!d.open)return;
+  if(seq!==branchSequence||state.school?.id!==school||!ownsSessionToken(token)||!d.open)return;
   branchRows=Array.isArray(rows)?rows.filter(x=>uuid(x.id)&&typeof x.name==='string'):[];showBranchChoices();
  }catch(error){if(seq===branchSequence&&d.open)$('branch-picker-status').textContent=nameError(error);}
 }
@@ -368,8 +483,8 @@ async function selectBranchScope(id){
  if(id&&!choice)return;
  const seq=++branchSequence;
  try{
-  branchTools??=await import('./school-branch-scope.mjs?v=4');
-  if(seq!==branchSequence||state.school?.id!==school||state.token!==token||!branchManager())return;
+  branchTools??=await import('./school-branch-scope.mjs?v=5');
+  if(seq!==branchSequence||state.school?.id!==school||!ownsSessionToken(token)||!branchManager())return;
   state.branch=choice?{...choice,schoolId:school}:null;
   const d=$('branch-picker');if(d?.open)d.close();
   releaseReports();state.cache={};state.page={};state.directoryQueries={};state.studentDetail=null;
@@ -398,6 +513,10 @@ const external={
  'Staff access':{table:'school_memberships',columns:'user_id,role,active',order:'role.asc,user_id.asc'},
  'School settings':{table:'school_branch_preferences',columns:'branch_id,public_label,contact_email'}
 };
+function tokenForSchoolPage(current){
+ const getFresh=sessionTokenProvider();
+ return async()=>{if(!current())throw new ApiError(403);const token=await getFresh();if(!current()||!token)throw new ApiError(403);return token;};
+}
 async function openPage(name,notice='',admissionStudent=null,classId=null,plannerBranch=null){
  const planner=['Timetable settings','Create timetable','Timetable draft'].includes(name)&&state.school?.gate?.access_allowed===true&&can.Classes();
  if(!entries().includes(name)&&!planner&&!(name==='Student details'&&state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true))return;
@@ -605,7 +724,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(configured&&origin===configured&&host&&isCurrent()){
   try {
    const policy=await import('./school-policy-transfer.mjs');
-   if(isCurrent()&&policy.allowed(origin,configured))reportCleanup=policy.mount($('policyTransfer'),{rpc,rows:row.docs,origin,configured,host,key,token:state.token,schoolId,isCurrent});
+   if(isCurrent()&&policy.allowed(origin,configured))reportCleanup=policy.mount($('policyTransfer'),{rpc,rows:row.docs,origin,configured,host,key,token:state.token,getToken:tokenForSchoolPage(isCurrent),schoolId,isCurrent});
   } catch { /* Preserve the metadata register when transfers are unavailable. */ }
  }
  return;
@@ -613,6 +732,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(['Inventory','Visitors','Payroll','Academic reports','Family services','Calendar & progression','Canteen','Hostel','Nurse follow-ups'].includes(name)){
  const token=state.token, schoolId=state.school?.id;
  const ownRoles=state.members.filter(m=>m.school_id===schoolId).map(m=>m.role);
+ const getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
  const routeApi=(path,options={})=>{
   if(!still(run)||state.school?.id!==schoolId||state.screen!==name)throw new ApiError(403);
   return api(path,{...options,token});
@@ -622,25 +742,25 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const pane=document.createElement('div');pane.className='card';screen.append(pane);
  if(name==='Inventory'||name==='Visitors'){
   const mod=await import('./school-inventory-visitors.mjs');if(!still(run))return;
-  await mod.mountSchoolInventoryVisitors(pane,{url:host,key,token,schoolId,roles:ownRoles,mode:name==='Visitors'?'visitors':'inventory'});
+  await mod.mountSchoolInventoryVisitors(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles,mode:name==='Visitors'?'visitors':'inventory'});
  }else if(name==='Canteen'||name==='Hostel'){
   const mod=await import('./school-campus-services.mjs');if(!still(run))return;
-  await mod.mountSchoolCampusServices(pane,{url:host,key,token,schoolId,roles:ownRoles,mode:name==='Hostel'?'hostel':'canteen'});
+  await mod.mountSchoolCampusServices(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles,mode:name==='Hostel'?'hostel':'canteen'});
  }else if(name==='Calendar & progression'){
   await import('./school-calendar-progression.js');if(!still(run))return;
-  reportCleanup=window.mountSchoolsCalendarProgression(pane,{url:host,key,token,schoolId,roles:ownRoles});
+  reportCleanup=window.mountSchoolsCalendarProgression(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else if(name==='Nurse follow-ups'){
   if(!ownRoles.includes('nurse'))return;
   const availability=await routeRpc('schools_welfare_context',{p_school:schoolId});if(!still(run))return;
   if(availability?.enabled!==true){pane.innerHTML='<p class="empty">Nurse follow-up scheduling is not enabled for this school.</p>';return;}
   const mod=await import('./school-welfare.mjs');if(!still(run))return;
-  await mod.mountSchoolWelfare(pane,{url:host,key,token,schoolId,roles:ownRoles});
+  await mod.mountSchoolWelfare(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else if(name==='Payroll'){
   const mod=await import('./school-payroll.mjs');if(!still(run))return;
   await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:ownRoles.some(r=>['owner','administrator','accountant','hr_manager'].includes(r)),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
  }else if(name==='Academic reports'){
   await import('./academic-reports.js');if(!still(run))return;
-  reportCleanup=window.mountSchoolsAcademicReports(pane,{url:host,key,token,schoolId,roles:ownRoles});
+  reportCleanup=window.mountSchoolsAcademicReports(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else await mountFamily(pane,{api:routeApi,rpc:routeRpc,schoolId,roles:ownRoles,userId:state.account?.id});
  return;
  }
@@ -649,22 +769,28 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  state.cache=data;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+drawAcademicSettings(data)+refreshButtons()+'</div>';return;
  }
- if(name==='Student login requests'){
-  const school=state.school.id,branch=state.branch?.id??null,token=state.token;
+ if(name==='Student requests'){
+  const school=state.school.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&manageStudentProfiles();
-  const {mountStudentLoginReview}=await import('./school-student-login-requests.mjs?v=1');if(!current())return;
-  screen.innerHTML=title(name,'Review requests from students whose school login is deactivated.')+
+  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=2'),import('./school-student-login-requests.mjs?v=1')]);
+  if(!current())return;
+  const call=(method,values)=>{if(!current())throw new ApiError(403);return rpc(method,{...values,p_school_id:school,p_branch_id:branch});};
+  screen.innerHTML=title(name,'Review profile changes and access requests in one place.')+
    '<div class="row tenant-actions">'+button('Back to students','Students')+'</div>';
-  const pane=document.createElement('div');pane.className='stack';screen.append(pane);
-  await mountStudentLoginReview(pane,{current,errorText:nameError,call:values=>{
-   if(!current())throw new ApiError(403);
-   return api('/rest/v1/rpc/schools_review_student_access_requests',{method:'POST',body:{...values,p_school_id:school,p_branch_id:branch},token});
-  }});
+  const profile=document.createElement('section');profile.className='card student-requests-group';profile.setAttribute('aria-label','Profile changes');
+  const access=document.createElement('section');access.className='card student-requests-group';access.setAttribute('aria-label','Login access');
+  const accessTitle=document.createElement('h2');accessTitle.textContent='Login access requests';access.append(accessTitle);
+  const accessItems=document.createElement('div');accessItems.className='stack';access.append(accessItems);
+  const groups=document.createElement('div');groups.className='stack student-requests-groups';groups.append(profile,access);screen.append(groups);
+  await Promise.all([
+   profileModule.mountStudentProfileRequests(profile,{current,errorText:nameError,call:(method,values)=>call(method+'_scoped',values)}),
+   loginModule.mountStudentLoginReview(accessItems,{current,errorText:nameError,call:values=>call('schools_review_student_access_requests',values)})
+  ]);
   return;
  }
- if(['Student details','My profile','Student profile requests'].includes(name)){
+ if(['Student details','My profile'].includes(name)){
   const school=state.school.id,selected=name==='Student details'?state.studentDetail:null;
-  const {mountStudentProfile,mountStudentProfileRequests}=await import('./school-student-profile.mjs?v=2');
+  const {mountStudentProfile}=await import('./school-student-profile.mjs?v=2');
   if(!still(run))return;
   const current=()=>still(run)&&state.school?.id===school&&state.screen===name&&(name==='My profile'?role('student'):manageStudentProfiles())&&(!selected||state.studentDetail===selected);
   const call=(method,params={})=>{if(!current())throw new ApiError(403);return rpc(method,{p_school_id:school,...params});};
@@ -672,8 +798,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    (name==='Student details'?'<div class="row tenant-actions"><button type="button" class="quiet" data-target="Students">Back to students</button></div>':'')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='card student-profile';screen.append(pane);
-  if(name==='Student profile requests')await mountStudentProfileRequests(pane,{call,current,errorText:nameError});
-  else await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',
+  await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',
    sendGuardian:name==='Student details'&&role('owner')&&cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin
     ?payload=>{if(!current()||payload.student_id!==selected||!role('owner'))throw new ApiError(403,'not_authorized');
      return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{...payload,school_id:school},timeoutMs:45000});
@@ -702,7 +827,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const hr=await import('./school-hr-leave.mjs');if(!still(run))return;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
  const element=document.createElement('div');element.className='card';screen.append(element);
- await hr.mountSchoolHr(element,{url:host,key,token:state.token,schoolId:state.school.id,userId:state.account?.id,roles:state.members.filter(m=>m.school_id===state.school.id).map(m=>m.role)});return;
+ const schoolId=state.school.id,getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
+ await hr.mountSchoolHr(element,{url:host,key,token:state.token,getToken,schoolId,userId:state.account?.id,roles:state.members.filter(m=>m.school_id===state.school.id).map(m=>m.role)});return;
  }
  const base=['Overview','Classes','Admissions','Students','Attendance','Timetable','Learning','Exams','Fees & finance','School settings'].includes(name);
  const needsStudentChoices=name==='Fees & finance'&&can[name]();
@@ -731,7 +857,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
  if(name==='Staff access'&&role('owner')){
   const token=state.token, id=state.school?.id, panel=$('staff-invite');
-  const active=()=>still(run)&&state.token===token&&state.school?.id===id&&state.screen===name&&role('owner')&&panel?.isConnected;
+  const active=()=>still(run)&&state.school?.id===id&&state.screen===name&&role('owner')&&panel?.isConnected;
   const ui=await import('./school-staff-invites.mjs?v=2');if(!active())return;
   const ready=cfg.onboardingInvitesReady===true&&window.location?.origin==='https://schools-workspace-live.pages.dev'&&cfg.sessionOrigin===window.location.origin;
   ui.mountStaffInvite(panel,{ready,active,send:body=>{
@@ -744,7 +870,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    for(const el of screen.querySelectorAll('[data-staff-label]')){const label=names.get(el.dataset.staffLabel);if(label)el.textContent=label;}
   }).catch(()=>{});
  }
- }catch(error){if(still(run)){if(error.status===401){resetSession('Session could not be verified. Please sign in again.');return}renderError(nameError(error));}}
+ }catch(error){if(still(run)){if(error.status===401&&!authSession?.refresh_token){resetSession('Session could not be verified. Please sign in again.');return}renderError(nameError(error));}}
 }
 const intros={
  'Overview':'Your authorised school modules and real records.',
@@ -927,7 +1053,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
    return '<li class="student-directory-card">'+card+'</li>';
   });
   return (manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+
-   (manage?'<div class="row tenant-actions">'+button('Review profile requests','Student profile requests')+button('Login access requests','Student login requests')+'</div>':'')+
+   (manage?'<div class="row tenant-actions">'+button('Student requests','Student requests')+'</div>':'')+
    (cards.length?'<ul class="student-directory-grid" aria-label="Student directory">'+cards.join('')+'</ul>':empty('No accessible students yet.'));
  }
  case 'Attendance':{const current=new Map(extra.map(a=>[a.student_id,a.status]));return '<section class="card"><label for="day">Attendance date</label><input type="date" id="day" value="'+text(state.date)+'"></section>'+
@@ -1130,7 +1256,7 @@ async function submitRecord(formEl){
  default:return;
  }
  if(still(ver)){if(intent)state.requests.delete(intent.id);await openPage(state.screen,'Saved to the school workspace.',null,state.classDetail);if(resultTarget&&state.screen==='Exams')void details('results',resultTarget);if(linkTarget&&['Classes','Students'].includes(state.screen))void recordLinks(...linkTarget);if(circulationTarget&&state.screen==='Library')void libraryDetails(circulationTarget);if(routeTarget&&state.screen==='Transport')void routeDetails(routeTarget);if(homeworkTarget&&state.screen==='Learning')void homeworkDetails(homeworkTarget);if(refundTarget&&state.screen==='Fees & finance')void details('receipts',refundTarget);}
- }catch(error){if(still(ver)){if(error.status===401){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
+ }catch(error){if(still(ver)){if(error.status===401&&!authSession?.refresh_token){resetSession('Session could not be verified. Sign in again.');return}statusText(feedback,nameError(error));}}
  finally{button.disabled=false;}
 }
 async function openPlatformMembership(tenant){
@@ -1335,8 +1461,21 @@ function openWorkspace(){
  if(!restored){finishOpening(false);return;}
  const attempt=++requestEpoch;
  state.pending=true;submit.disabled=true;
- void startSession(restored,attempt).finally(()=>{submit.disabled=false;if(attempt===requestEpoch)state.pending=false});
+ void startSession(restored,attempt,true).finally(()=>{if(attempt===requestEpoch){state.pending=false;submit.disabled=!!authSession&&!state.account;}});
 }
+async function resumeWorkspaceConnection(){
+ const session=authSession;if(!session||state.pending)return;
+ if(!session.verified||!state.account||$('screen').hidden){
+  const attempt=++requestEpoch;state.pending=true;
+  try{await startSession(session,attempt,true);}
+  finally{if(attempt===requestEpoch){state.pending=false;$('login').querySelector('button[type=submit]').disabled=!!authSession&&$('screen').hidden;}}
+  return;
+ }
+ try{if(await refreshWorkspaceSession())await api('/auth/v1/user');}catch{}
+}
+window.addEventListener?.('online',()=>void resumeWorkspaceConnection());
+window.addEventListener?.('focus',()=>void resumeWorkspaceConnection());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void resumeWorkspaceConnection()});
 openWorkspace();
 
 
@@ -1744,7 +1883,7 @@ async function admissionsResultTransfer({action,applicationId,file,school,token,
   body.append('file',file,'previous-result-card.pdf');
  }else{headers['Content-Type']='application/json';body=JSON.stringify(params);}
  const opts={cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(45000),referrerPolicy:'no-referrer'};
- const response=await fetch(host+route,{...opts,method:'POST',headers,body});
+ const response=await workspaceFetch(host+route,{...opts,method:'POST',headers,body});
  if(!response.ok)throw new ApiError(response.status);
  if(!current())throw new ApiError(403);
  if(action!=='download')return response.json();

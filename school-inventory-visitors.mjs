@@ -1,4 +1,4 @@
-export async function mountSchoolInventoryVisitors(root,{url,key,token,schoolId,roles=[],mode='inventory'}){
+export async function mountSchoolInventoryVisitors(root,{url,key,token,getToken=()=>token,schoolId,roles=[],mode='inventory'}){
  const elem=(tag,text)=>{const t=document.createElement(tag);if(text!==undefined)t.textContent=text;return t;};
  const visit=mode==='visitors', box=elem('section'), list=elem('div'), state=elem('p','Loading…');
  state.setAttribute('role','status');box.append(elem('h2',visit?'Visitor register':'Inventory'),state,list);root.replaceChildren(box);
@@ -6,7 +6,7 @@ export async function mountSchoolInventoryVisitors(root,{url,key,token,schoolId,
  if(!roles.some(x=>allow.includes(x))||!token||!schoolId){state.textContent='You do not have access to this register.';return;}
  const school='school_id=eq.'+encodeURIComponent(schoolId);
  const api=async(path,method='GET',body)=>{
-  const res=await fetch(new URL('/rest/v1/'+path,url),{method,credentials:'omit',cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});
+  const res=await fetch(new URL('/rest/v1/'+path,url),{method,credentials:'omit',cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+await getToken(),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});
   const result=await res.json().catch(()=>null);if(!res.ok)throw Object.assign(Error('Request rejected'),{code:result?.code});return result;
  };
  const field=(form,label,tag,props={})=>{const l=elem('label',label+' '), n=Object.assign(elem(tag),props);l.append(n);form.append(l);return n;};

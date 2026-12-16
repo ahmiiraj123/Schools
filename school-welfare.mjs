@@ -1,10 +1,10 @@
-export async function mountSchoolWelfare(root,{url,key,token,schoolId,roles=[]}){
+export async function mountSchoolWelfare(root,{url,key,token,getToken=()=>token,schoolId,roles=[]}){
  const n=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
  const box=n('section'), state=n('p','Checking availability…'), items=n('div');
  state.setAttribute('role','status');box.append(n('h2','Nurse follow-ups'),state,items);root.replaceChildren(box);
  if(!token||!schoolId||!roles.includes('nurse')){state.textContent='Not available for this account.';return;}
  async function api(path,method='GET',body){
-  const res=await fetch(new URL('/rest/v1/'+path,url),{method,credentials:'omit',cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});
+  const res=await fetch(new URL('/rest/v1/'+path,url),{method,credentials:'omit',cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+await getToken(),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});
   const payload=await res.json().catch(()=>null);
   if(!res.ok)throw Object.assign(Error('Request rejected'),{code:payload?.code});return payload;
  }
