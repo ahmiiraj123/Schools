@@ -206,3 +206,7 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .attendance-period-list{display:flex;flex-wrap:wrap;gap:.5rem}
 .attendance-period-list button{min-height:44px}
 .attendance-period-list [aria-pressed=true]{background:#e6f3ff;color:#204c78;border-color:#8bbadd;font-weight:750}
+
+.class-subject-list li:has(.class-subject-card){padding:0;border:0;min-width:0;max-width:100%}
+.class-subject-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem .8rem;min-height:44px;max-width:100%;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.class-subject-card small{color:var(--muted)}
