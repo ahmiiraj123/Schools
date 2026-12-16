@@ -133,7 +133,7 @@ test('super admin upgrade targets existing assignment and approval targets reque
  await mountMembershipPlans(root,{platform:true,schoolId:'school-a',schoolStatus:'active',assignmentOnly:true,approvalWorkflow:true,rpc:async(name,args)=>{
    if(name==='schools_list_plans')return list;
    if(name==='schools_list_plan_assignments')return [ass];
-   if(name==='schools_admin_membership_requests')return [{id:'request-a',school_id:'school-a',school_name:'Fixture Academy',plan_id:'active1',plan_name:'Essential',status:'pending'}];
+   if(name==='schools_admin_membership_requests')return [{id:'request-a',school_id:'school-a',school_name:'Fixture Academy',plan_id:'active1',plan_name:'Essential',status:'pending',starts_on:'2090-12-16',ends_on:'2091-01-16'}];
    if(name==='schools_admin_manage_membership'){calls.push(args);return {};}throw Error('Unexpected RPC');
  }});
  assert.doesNotMatch(root.textContent,/Assign a membership/);
@@ -144,34 +144,88 @@ test('super admin upgrade targets existing assignment and approval targets reque
  const approval=all(root,e=>e.tagName==='form'&&!!button(e,'Approve request'))[0];
  await approval.dispatch('submit');
  assert.equal(calls[1].p_request_id,'request-a');assert.equal(calls[1].p_action,'approve');
- assert.match(calls[1].p_starts_on,/^\d{4}-\d{2}-\d{2}$/);
+ assert.deepEqual(calls[1],{p_school_id:'school-a',p_action:'approve',p_request_id:'request-a'});
+ assert.equal(first(approval,'input'),undefined);
+ assert.match(root.textContent,/Requested start: 16 Dec 2090 · End: 16 Jan 2091/);
 });
 
-test('same-month resume uses original assignment and tells admin why ordinary approval failed',async()=>{
+test('same-month resume uses original assignment and hides ordinary approval',async()=>{
  const doc=new Doc(),root=doc.createElement('div'),calls=[];
  const today=new Date().toISOString().slice(0,10);
  const original={...plan('assignment-a','active'),plan_name:'Basic',plan_id:'basic',starts_on:today.slice(0,7)+'-01',ends_on:periodEnd(today,'monthly'),ended_at:today+'T00:15:00Z'};
  await mountMembershipPlans(root,{platform:true,schoolId:'school-a',schoolStatus:'active',assignmentOnly:true,approvalWorkflow:true,rpc:async(name,args)=>{
    if(name==='schools_list_plans')return list;
    if(name==='schools_list_plan_assignments')return [original];
-   if(name==='schools_admin_membership_requests')return [{id:'request-a',school_id:'school-a',plan_id:'active1',plan_name:'Essential',status:'pending',resume_assignment:original}];
+   if(name==='schools_admin_membership_requests')return [{id:'request-a',school_id:'school-a',plan_id:'active1',plan_name:'Essential',status:'pending',starts_on:today,ends_on:periodEnd(today,'monthly'),resume_assignment:original}];
    if(name==='schools_admin_manage_membership'){
      calls.push(args);
-     if(args.p_action==='approve')throw Object.assign(Error('Untrusted details'),{code:'22023',serverMessage:'Only one membership start is allowed per calendar month; upgrade the existing membership or start next month'});
      return {};
    }
    throw Error('Unexpected RPC');
  }});
  const getForm=label=>all(root,e=>e.tagName==='form'&&!!button(e,label))[0];
- const approval=getForm('Approve request'),[start,end]=all(approval,e=>e.tagName==='input'&&e.type==='date');
- assert.equal(start.value,periodEnd(today.slice(0,7)+'-01','monthly'));
- start.value=today;end.value=original.ends_on;
- await approval.dispatch('submit');
- assert.match(root.textContent,/already started a membership in that calendar month/);
- assert.doesNotMatch(root.textContent,/Untrusted details/);
+ assert.equal(getForm('Approve request'),undefined);
+ assert.match(root.textContent,/Approve by reusing the existing membership/);
  await getForm('Approve and resume existing membership').dispatch('submit');
- assert.deepEqual(calls[1],{p_school_id:'school-a',p_action:'approve_resume',p_assignment_id:'assignment-a',p_request_id:'request-a'});
+ assert.deepEqual(calls[0],{p_school_id:'school-a',p_action:'approve_resume',p_assignment_id:'assignment-a',p_request_id:'request-a'});
  const direct=getForm('Resume existing membership');first(direct,'select').value='active1';
  await direct.dispatch('submit');
- assert.deepEqual(calls[2],{p_school_id:'school-a',p_action:'resume',p_plan_id:'active1',p_assignment_id:'assignment-a'});
+ assert.deepEqual(calls[1],{p_school_id:'school-a',p_action:'resume',p_plan_id:'active1',p_assignment_id:'assignment-a'});
+});
+
+test('expired requests show fixed term and can be declined but never approved',async()=>{
+ const doc=new Doc(),root=doc.createElement('div'),calls=[];
+ await mountMembershipPlans(root,{platform:true,approvalWorkflow:true,requestsOnly:true,rpc:async(name,args)=>{
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_admin_membership_requests')return [{id:'old-request',school_id:'school-a',plan_id:'active1',status:'pending',starts_on:'2000-12-16',ends_on:'2001-01-16'}];
+   if(name==='schools_admin_manage_membership'){calls.push(args);return {};}
+ }});
+ assert.match(root.textContent,/request has expired/);
+ assert.match(root.textContent,/Requested start: 16 Dec 2000 · End: 16 Jan 2001/);
+ assert.equal(button(root,'Approve request'),undefined);
+ assert.equal(button(root,'Approve and resume existing membership'),undefined);
+ assert.ok(button(root,'Decline request'));
+ assert.equal(calls.length,0);
+});
+
+test('known calendar conflict without a resumable assignment shows review guidance only',async()=>{
+ const doc=new Doc(),root=doc.createElement('div'),calls=[];
+ const today=new Date().toISOString().slice(0,10);
+ await mountMembershipPlans(root,{platform:true,approvalWorkflow:true,requestsOnly:true,rpc:async(name,args)=>{
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_admin_membership_requests')return [{id:'pending-request',school_id:'school-a',plan_id:'active1',status:'pending',starts_on:today,ends_on:periodEnd(today,'monthly'),started_this_month:true,resume_assignment:null}];
+   if(name==='schools_admin_manage_membership'){calls.push(args);return {};}
+ }});
+ assert.match(root.textContent,/Review the school’s membership history/);
+ assert.equal(button(root,'Approve request'),undefined);
+ assert.equal(button(root,'Approve and resume existing membership'),undefined);
+ assert.ok(button(root,'Decline request'));
+ assert.equal(calls.length,0);
+});
+
+test('approval can reuse a term from the request month even after the UTC month changes',async()=>{
+ const doc=new Doc(),root=doc.createElement('div');
+ const current=new Date(), priorStart=new Date(Date.UTC(current.getUTCFullYear(),current.getUTCMonth()-1,1)).toISOString().slice(0,10);
+ const today=current.toISOString().slice(0,10);
+ await mountMembershipPlans(root,{platform:true,approvalWorkflow:true,requestsOnly:true,rpc:async name=>{
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_admin_membership_requests')return [{id:'request',school_id:'school-a',plan_id:'active1',status:'pending',starts_on:priorStart,ends_on:periodEnd(today,'monthly'),resume_assignment:{id:'assignment',plan_name:'Basic',starts_on:priorStart,ends_on:periodEnd(today,'monthly'),ended_at:today+'T00:00:00Z'}}];
+ }});
+ assert.ok(button(root,'Approve and resume existing membership'));
+ assert.equal(button(root,'Approve request'),undefined);
+});
+
+test('requests only stays separate from the plan catalogue and signals after a decision',async()=>{
+ const doc=new Doc(),root=doc.createElement('div');
+ const today=new Date().toISOString().slice(0,10);
+ let pending=true,notified=0;
+ await mountMembershipPlans(root,{platform:true,approvalWorkflow:true,requestsOnly:true,onRequestChange:()=>notified++,rpc:async(name)=>{
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_admin_membership_requests')return pending?[{id:'request',school_id:'school-a',plan_id:'active1',status:'pending',starts_on:today,ends_on:periodEnd(today,'monthly')}]:[];
+   if(name==='schools_admin_manage_membership'){pending=false;return {};}
+ }});
+ assert.match(root.textContent,/Membership approvals/);
+ assert.doesNotMatch(root.textContent,/Plan catalogue|Create a membership plan/);
+ await first(root,'form').dispatch('submit');
+ assert.match(root.textContent,/No pending requests/);assert.equal(notified,1);
 });

@@ -12,7 +12,7 @@ const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
 let features={library:true,transport:true,inventory:true,visitors:true,canteen:true,hostel:true};
-let gateState='active', gateMount;
+let gateState='active', gateMount, badgeResult={total:2,membership:2},badgeStatus=200;
 let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, otherOpen=true, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
@@ -25,6 +25,7 @@ const fetch=async (url,options)=>{
   if(path.startsWith('/rest/v1/schools?'))return jsonResponse(200,memberships?[{id:'tenant-a',name:'Authorised school'},{id:'tenant-b',name:'Extra school'}]:[]);
   if(path.includes('school_memberships?'))return jsonResponse(200,memberships?[{school_id:'tenant-a',role,active:true}]:[]);
   if(path.endsWith('/schools_membership_gate'))return jsonResponse(200,memberships?[{school_id:'tenant-a',school_name:'Authorised school',role,access_allowed:gateState==='active',state:gateState,can_request:gateState==='none'}]:[]);
+  if(path.endsWith('schools_admin_request_counts'))return jsonResponse(badgeStatus,badgeResult);
   if(path.includes('schools_platform_schools'))return isPlatform?jsonResponse(200,[{id:'tenant-a',name:'Platform fixture',slug:'fixture',status:'active'}]):jsonResponse(403,{code:'42501'});
   if(expire)return jsonResponse(401,{code:'mock'});
   if(path.includes('schools_feature_flags'))return jsonResponse(200,features);
@@ -89,7 +90,7 @@ const reportsMock=async()=>{window.mountSchoolsAcademicReports=(_el,options)=>{r
 
 const mountPlanMock=async()=>({mountMembershipGate:(_el,options)=>{gateMount=options},mountMembershipPlans:async (el,options)=>{membershipMount=options}});
 const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock',
-  app.replaceAll("import('./school-memberships.mjs?v=membership-approval-2')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant,details};'
+  app.replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,details};'
 )(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock);
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
@@ -258,3 +259,15 @@ assert.equal(requests.slice(beforeGate).some(r=>r.path.includes('school_students
 gateState='pending';await ctx.openPage('Membership access');assert.equal(gateMount.gate.state,'pending');
 gateState='active';await ctx.openPage('Membership access');assert.equal(ctx.state.screen,'Overview');
 assert.match($('nav').innerHTML,/Attendance/);
+
+ctx.resetSession();memberships=false;isPlatform=true;await signin();
+await ctx.openPage('Requests');
+assert.match($('screen').innerHTML,/Review requests that need action/);
+assert.equal(membershipMount.requestsOnly,true);
+assert.match($('nav').innerHTML,/data-target="Requests"/);
+const requestBadge=$('nav').querySelector('[data-platform-request-count]');
+assert.equal(requestBadge.textContent,'2');assert.equal(requestBadge.hidden,false);
+badgeStatus=503;await ctx.refreshPlatformRequests(true);assert.equal(requestBadge.hidden,true);assert.equal(requestBadge.textContent,'');
+badgeStatus=200;badgeResult={total:1,membership:1};await ctx.refreshPlatformRequests(true);assert.equal(requestBadge.textContent,'1');
+badgeStatus=403;await ctx.refreshPlatformRequests(true);assert.equal(ctx.state.platform,false);
+assert.doesNotMatch($('nav').innerHTML,/data-target="Requests"/);assert.equal(requestBadge.hidden,true);

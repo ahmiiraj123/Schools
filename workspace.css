@@ -13,3 +13,5 @@
 .platform-onboard{display:grid;gap:14px;margin:14px 0}.platform-onboard section{padding:15px;border:1px solid var(--line);border-radius:13px;background:#f8fafc}.platform-onboard h3,.platform-onboard p{margin:0 0 8px}
 .platform-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}.platform-dialog .platform-subhead{margin-top:0}
 @media(max-width:560px){.platform-banner{border-radius:16px}.platform-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.platform-feature-options{grid-template-columns:1fr}}
+
+.nav-request-count{margin-inline-start:.5rem;background:#1d5c45;color:#fff;font-size:.75rem;min-width:1.5rem;text-align:center}
