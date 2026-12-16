@@ -301,7 +301,7 @@ const intros={
  'School settings':'Set each branch’s public display label and contact email.',
  'Academic settings':'Manage school identity, branch names, academic years and terms.',
  'Nurse follow-ups':'Scheduling only. Do not enter medical or safeguarding notes.',
- 'Documents':'Maintain a private school document index. This version stores titles and categories only, not files.',
+ 'Documents':'Maintain a private school document index. File transfer is limited to generic policy PDFs where enabled.',
  'Canteen':'View your school’s published menus; staff can update food listings. No orders or payments are taken here.',
  'Hostel':'Manage rooms, bed capacity and allocations with your school’s staff access.',
  'Calendar & progression':'View school events and, with permission, record progression and alumni status.',
