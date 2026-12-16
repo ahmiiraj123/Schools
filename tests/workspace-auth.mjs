@@ -486,11 +486,14 @@ await new Promise(resolve=>setImmediate(resolve));
 assert.equal(ctx.state.classDetail,countedClass);
 assert.match($('screen').innerHTML,/<strong>125<\/strong><span>Total students<\/span>/);
 const classMath='00000000-0000-4000-8000-000000000099',classScience='00000000-0000-4000-8000-000000000098';
-assert.match($('screen').innerHTML,/data-class-subject-link="[^"]+"><strong>Mathematics<\/strong><small>Alex Teacher<\/small>/);
+assert.match($('screen').innerHTML,/data-class-subject-link="[^"]+" aria-haspopup="dialog"><strong>Mathematics<\/strong><small>Alex Teacher<\/small>/);
 assert.match($('screen').innerHTML,/<strong>Science<\/strong><small>Not assigned<\/small>/);
 assert.doesNotMatch($('screen').innerHTML,/Teacher links|alex@example\.test/);
+assert.match($('screen').innerHTML,/<dialog id="record-links"/);
+assert.doesNotMatch($('screen').innerHTML,/<section id="record-links"/);
 document.events.click({target:{closest:selector=>selector==='button'?{dataset:{classSubjectLink:classScience},hasAttribute:()=>false}:null}});
 await new Promise(resolve=>setImmediate(resolve));
+assert.equal($('record-links').open,true);
 assert.match($('record-links').innerHTML,/Science · Grade 8 A|Assign teacher/);
 assert.doesNotMatch($('record-links').innerHTML,/name="subject"[^>]+000000000099/);
 const subjectAssign=el();subjectAssign.dataset={form:'teacherSubject'};
@@ -500,7 +503,10 @@ assert.equal(JSON.parse(requests.findLast(r=>r.path.endsWith('schools_set_class_
 assert.match($('screen').innerHTML,/<strong>Science<\/strong><small>Alex Teacher<\/small>/);
 
 assert(requests.some(r=>r.path.endsWith('schools_class_roster_counts')&&JSON.parse(r.body).p_class_ids.includes(countedClass)));
+$('record-links').close();
+assert.equal($('record-links').open,false);
 await ctx.recordLinks('teacher',countedClass,classMath);
+assert.equal($('record-links').open,true);
 assert.match($('record-links').innerHTML,/Alex Teacher/);
 assert.match($('record-links').innerHTML,/Unlink teacher/);
 assert.doesNotMatch($('record-links').innerHTML,/Existing school account UUID/);

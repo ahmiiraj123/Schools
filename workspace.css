@@ -210,3 +210,10 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .class-subject-list li:has(.class-subject-card){padding:0;border:0;min-width:0;max-width:100%}
 .class-subject-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem .8rem;min-height:44px;max-width:100%;text-align:start;white-space:normal;overflow-wrap:anywhere}
 .class-subject-card small{color:var(--muted)}
+
+.class-subject-link-dialog{max-height:calc(100dvh - 2rem);overflow:auto}
+.class-subject-link-header{display:flex;align-items:start;justify-content:space-between;gap:.75rem;margin-bottom:1rem}
+.class-subject-link-header h2{margin:0;overflow-wrap:anywhere}
+.class-subject-link-dialog .form-grid{border:0;padding:0}
+.class-subject-link-dialog ul{padding:0;list-style:none}
+.class-subject-link-dialog li+li{border-top:1px solid var(--line);padding-top:.75rem}
