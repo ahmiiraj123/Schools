@@ -1101,6 +1101,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  state.cache={branches,classes,students,subjects,list,extra,schoolSetup,teachers,classYear,assignmentChoices};
  screen.innerHTML=title(name,name==='Students'&&teacherWorkspace()?'Students from your linked classes.':intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(['Overview','Timetable'].includes(name)?'':showPagePager(list.length,offset))+(name==='Students'&&uuid(admissionStudent)?'<button class="quiet" type="button" data-refresh>Show all students</button>':refreshButtons())+'</div>';
  if(name==='Timetable'){if(scheduling)setupLessonRoom();else await setupPublishedSchedule(run,'school-timetable');}
+ if(name==='Fees & finance')void setupMonthlyFeeReport(run,students);
  if(teacherLearning)setupTeacherAssignmentForm(run,assignmentChoices);
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
  if(name==='Staff access'&&role('owner')){
@@ -1235,7 +1236,9 @@ async function classDirectoryPage(run,notice,classId,offset){
   '<div class="class-overview-grid'+(!rosterAllowed?' class-overview-single':'')+'">'+studentsSection+
   '<div class="stack class-detail-academic"><section class="card"><h2>Subjects</h2><div id="class-subject-summary">'+(subjects===null?empty('Subjects could not load.'):(teacherWorkspace()?teacherClassSubjectSummary(classSubjects,teacherSubjects,subjectRooms):classSubjectSummary(classSubjects,subjectEdges,teachers,canManage,subjectRooms)))+'</div></section>'+
   '<section class="card"><h2>Subject timings</h2><p class="muted">From the timetable'+(zone?' · '+text(zone):'')+'</p>'+
-  (periods===null||zone===null?empty('Subject timings could not load.'):renderClassPeriods(periods,zone,teacherNames))+'</section></div></div>'+refreshButtons();
+  (periods===null||zone===null?empty('Subject timings could not load.'):renderClassPeriods(periods,zone,teacherNames))+'</section></div></div>'+
+ (role('owner','administrator')?'<section id="class-monthly-fee" class="card"><p role="status">Loading class fee…</p></section>':'')+refreshButtons();
+ if(role('owner','administrator'))void setupClassMonthlyFee(school,classId,current);
 }
 function periodZone(zone){try{new Intl.DateTimeFormat('en',{timeZone:zone});return zone;}catch{return null}}
 function classClockParts(when,zone){
@@ -1389,8 +1392,8 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
 
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
- case 'Fees & finance':return (editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
- (rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Actions'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>'+(Number(r.outstanding_minor)>0?' <button type="button" class="quiet" data-bank-options="'+text(id)+'">Payment options</button>':'')]})):empty('No accessible invoices.'))+'<section id="fee-payment-options" class="card" hidden></section><section id="fee-receipts" class="card" hidden></section>';
+ case 'Fees & finance':return '<section id="monthly-fee-report" class="card"><p role="status">Loading monthly fees…</p></section>'+(editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Amount in minor units (e.g. £10 = 1000)','number','amount','required min="1" step="1"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
+ '<h2>All invoices and receipts</h2>'+(rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Actions'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency)),text(money(r.paid_minor,r.currency)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency)),text(money(r.outstanding_minor,r.currency)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>'+(Number(r.outstanding_minor)>0?' <button type="button" class="quiet" data-bank-options="'+text(id)+'">Payment options</button>':'')]})):empty('No accessible invoices.'))+'<section id="fee-payment-options" class="card" hidden></section><section id="fee-receipts" class="card" hidden></section>';
  case 'Library':return (editable?form('title','Add book title',field('Title','text','title','required maxlength="140"')+field('Author','text','author','maxlength="120"')+field('ISBN','text','isbn','maxlength="25"'),'Add title'):'')+
  (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
  case 'Transport':return (editable?form('route','Add route',field('Route name','text','name','required maxlength="120"')+field('Vehicle label','text','vehicle','required maxlength="100"')+field('Capacity','number','capacity','required min="1" step="1"')+field('Existing driver account UUID (optional)','text','driver','maxlength="36"'),'Add route'):'')+(rows.length?table(['Route','Vehicle','Capacity','Stops and allocation'],rows.map(r=>[text(r.name),text(r.vehicle_label),text(r.capacity),'<button class="quiet" type="button" data-route="'+text(r.id)+'">View route</button>'])):empty('No accessible routes.'))+'<section class="card" id="route-detail" hidden></section>';
@@ -1749,6 +1752,43 @@ async function openPlatformMembership(tenant){
  try{const catalog=await import('./school-memberships.mjs?v=membership-approval-4');if(!allowed())return;
  await catalog.mountMembershipPlans(target,{api:boundApi,rpc:boundRpc,platform:true,assignmentOnly:true,schoolId:tenant.id,schoolName:tenant.name,schoolStatus:tenant.status,approvalWorkflow:true,onRequestChange:()=>refreshPlatformRequests(true)});
  }catch(error){if(allowed())target.textContent=nameError(error);}
+}
+const monthlyFeeFilters=new Map();
+function schoolFinanceContext(school){
+ return records('school_settings','timezone,currency',{school,limit:1,allBranches:true}).then(rows=>({zone:rows?.[0]?.timezone??'UTC',currency:rows?.[0]?.currency??'GBP'}));
+}
+async function setupMonthlyFeeReport(run,students){
+ const school=state.school.id,branch=state.branch?.id??null,staff=can['Fees & finance'](), panel=$('monthly-fee-report');
+ const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen==='Fees & finance';
+ if(!panel)return;
+ const key=[school,branch,state.account?.id].join('/');
+ if(!monthlyFeeFilters.has(key))monthlyFeeFilters.set(key,{});
+ try{
+  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=1'),schoolFinanceContext(school)]);
+  if(!active())return;
+  const call=(name,body)=>{if(!active())throw new ApiError(403);return rpc(name,{p_school_id:school,...body});};
+  await ui.mountMonthlyFeeReport(panel,{active,staff,students,...ctx,remember:monthlyFeeFilters.get(key),
+   errorText:e=>e.code==='22023'&&e.serverMessage?e.serverMessage:nameError(e),
+   read:(month,status,offset)=>call('schools_monthly_fee_report',{p_branch_id:branch,p_month:month,p_status:status,p_limit:51,p_offset:offset}),
+   add:data=>{if(!staff||!can['Fees & finance']())throw new ApiError(403);return call('schools_add_next_month_fee',{...data,p_branch_id:branch});},
+   openInvoice:row=>{if(!active())return;if(!state.cache.list.some(x=>(x.invoice_id??x.id)===row.id))state.cache.list.push(row);
+    if(staff)void details('receipts',row.id).then(()=>$('fee-receipts')?.scrollIntoView?.({block:'nearest'}));
+    else if(Number(row.outstanding_minor)>0)void openBankOptions(row.id).then(()=>$('fee-payment-options')?.scrollIntoView?.({block:'nearest'}));
+    else void details('receipts',row.id).then(()=>$('fee-receipts')?.scrollIntoView?.({block:'nearest'}));}
+  });
+ }catch(error){if(active())panel.textContent=nameError(error);}
+}
+async function setupClassMonthlyFee(school,classId,active){
+ const panel=$('class-monthly-fee');if(!panel)return;
+ try{
+  const ui=await import('./school-monthly-fees.mjs?v=1');if(!active())return;
+  await ui.mountClassMonthlyFee(panel,{active,
+   errorText:e=>e.code==='22023'&&e.serverMessage?e.serverMessage:nameError(e),
+   load:async()=>{const [ctx,rates]=await Promise.all([schoolFinanceContext(school),records('school_class_monthly_fees','starts_month,amount_minor,currency',{school,allBranches:true,filters:{class_id:classId},limit:30,order:'starts_month.desc'})]);return {...ctx,rates};},
+   save:(month,minor)=>{if(!active()||!role('owner','administrator'))throw new ApiError(403);
+     return rpc('schools_set_monthly_class_fee',{p_school_id:school,p_class_id:classId,p_month:month,p_amount_minor:minor});}
+  });
+ }catch(e){if(active())panel.textContent=nameError(e);}
 }
 async function openBankOptions(id){
  if(state.screen!=='Fees & finance'||!uuid(id))return;
