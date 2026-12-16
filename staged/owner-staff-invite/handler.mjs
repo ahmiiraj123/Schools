@@ -70,3 +70,21 @@ export function createStaffInviteHandler({enabled=false,authBootstrapReady=false
    return respond(201,{invite_id:invite.invite_id,expires_at:invite.expires_at,status:'submitted_for_delivery'});
  };
 }
+
+/** Connect the staged handler to distinct Supabase auth contexts; do not pass service RPC into userRpc. */
+export function inviteRpcDependencies({userRpc,serviceRpc}){
+ const unpack=({data,error})=>{if(error)throw Error('Invite request rejected');return data;};
+ return {
+   async authorizeOwner(jwt,schoolId){
+     return unpack(await userRpc(jwt,'schools_assert_staff_inviter',{p_school_id:schoolId}));
+   },
+   async prepareInvite({actor,schoolId,email,role}){
+     return unpack(await serviceRpc('schools_prepare_staff_invite',{
+       p_actor:actor,p_school_id:schoolId,p_email:email,p_role:role,
+     }));
+   },
+   async revokeInvite(jwt,schoolId,inviteId){
+     return unpack(await userRpc(jwt,'schools_revoke_staff_invite',{p_school_id:schoolId,p_invite_id:inviteId}));
+   },
+ };
+}
