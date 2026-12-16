@@ -39,6 +39,6 @@ test('filters privilege elevation before any auth/DB access and revokes on rejec
  assert.equal((await unauthorized(req())).status,403);
  let revoked=false;
  const bad=createStaffInviteHandler({...mock,sendApprovedInvite:async()=>false,
-  revokeInvite:async (jwt,tenant,row)=>{assert.deepEqual([jwt,tenant,row],[bearer,school,id]);revoked=true;}});
+  revokeInvite:async (jwt,tenant,row)=>{assert.deepEqual([jwt,tenant,row],[bearer,school,id]);revoked=true;return true;}});
  assert.equal((await bad(req())).status,502);assert.equal(revoked,true);
 });
