@@ -1,11 +1,14 @@
 'use strict';
 (() => {
- const canonical='https://ahmiiraj123.github.io/Schools/account.html';
+ const legacyCanonical='https://ahmiiraj123.github.io/Schools/account.html';
+ const cloudCanonical='https://schools-workspace-live.pages.dev/account';
+ const current=location.origin+location.pathname;
+ const canonical=current===legacyCanonical?legacyCanonical:(current===cloudCanonical||current===cloudCanonical+'.html'?cloudCanonical:'');
  const expectedOrigin="https://rjtqpzdybheyvbobelml.supabase.co";
- if(location.origin+location.pathname!==canonical)return;
+ if(!canonical)return;
  const originalHash=location.hash, hasQuery=!!location.search;
  // Do not parse token-like query parameters: Pages logs requests, but HTTP never includes fragments.
- if(originalHash||hasQuery){
+ if(originalHash||hasQuery||current!==canonical){
   try{history.replaceState(null,'',canonical)}catch{location.replace(canonical);return;}
  }
  const $=id=>document.getElementById(id), recovery=$('recovery-form'), setPassword=$('password-form'), status=$('account-status');
