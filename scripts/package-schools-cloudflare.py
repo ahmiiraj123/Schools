@@ -1,5 +1,5 @@
 from pathlib import Path
-import base64, hashlib, re, shutil, subprocess, sys
+import base64, hashlib, json, os, re, shutil, subprocess, sys
 
 out=Path('cloudflare-dist')
 out.mkdir(exist_ok=False)
@@ -30,4 +30,10 @@ for p in publish:
                 hashes.append("'sha256-"+base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()+"'")
 csp="default-src 'none'; script-src 'self' "+' '.join(sorted(set(hashes)))+"; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://rjtqpzdybheyvbobelml.supabase.co; worker-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
 (out/'_headers').write_text("/*\n  Content-Security-Policy: "+csp+"\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  X-Robots-Tag: noindex, nofollow\n",encoding='utf-8')
+origin=os.environ.get('SCHOOLS_SESSION_ORIGIN','')
+if origin:
+    if not re.fullmatch(r'https://[a-z0-9][a-z0-9-]{1,62}\.pages\.dev',origin):
+        sys.exit('Expected the exact, dedicated Schools Pages hostname')
+    with (out/'school-config.js').open('a',encoding='utf-8') as f:
+        f.write("\nwindow.SCHOOLS_PILOT.sessionOrigin = "+json.dumps(origin)+";\n")
 print('Packaged only these web assets:',*sorted(publish),sep='\n')
