@@ -51,7 +51,21 @@ function price(v){
  const format=currencyFormat(v.currency), major=Number(v.price_minor)/10**decimals(v.currency);
  return format.format(major)+(v.billing_interval==='yearly'?' / year':' / month');
 }
+const adminErrors=new Map([
+ ['Only one membership start is allowed per calendar month; upgrade the existing membership or start next month','This school already started a membership in that calendar month. If the earlier term is still open, resume it or change its plan. Otherwise, choose a start date in a later eligible month.'],
+ ['Assignment overlaps existing entitlement','These dates overlap an existing membership. Edit that membership, or choose dates that do not overlap.'],
+ ['Select valid membership dates','Enter valid dates with the end date after today.'],
+ ['Invalid membership dates','Enter an end date after the start date.'],
+ ['Choose an ended membership that started this month and is still within its original term','This membership can no longer be resumed. Refresh and choose an eligible membership or a later start date.'],
+ ['Pending request not found','This request is no longer pending. Refresh to see its current status.'],
+ ['Active or scheduled membership not found','This membership is no longer active or scheduled. Refresh to see its current status.'],
+ ['Plan not active','That plan is no longer active. Choose another plan or decline the request.'],
+ ['School not active','This school is not active. Check its status before changing memberships.'],
+ ['Platform authorization required','This action requires verified Platform Admin access.'],
+]);
 function readableError(error,fallback){
+ if(error?.code==='22023'||error?.code==='42501')return adminErrors.get(error.serverMessage)??fallback;
+
  if(error?.name==='MembershipValidation')return error.message;
  return fallback;
 }
@@ -226,15 +240,19 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
  function changeMembership(action,school,params={}){
    return rpc('schools_admin_manage_membership',{p_school_id:school,p_action:action,...params});
  }
- function adminForm({heading,action,schoolId:school=schoolId,assignment=null,request=null,today}){
+ function canResume(item,today){
+   return !!item?.id&&!!item.ended_at&&item.starts_on<=today&&item.ends_on>today&&item.starts_on.slice(0,7)===today.slice(0,7);
+ }
+ function nextMonth(today){return periodEnd(today.slice(0,7)+'-01','monthly');}
+ function adminForm({heading,action,schoolId:school=schoolId,assignment=null,request=null,today,startOn=today}){
    const f=el('form',undefined,'membership-form'), feedback=note('');
    const active=data.plans.filter(p=>p.status==='active');
-   const choose=['assign','upgrade'].includes(action);
+   const choose=['assign','upgrade','resume'].includes(action);
    const dates=['assign','edit_dates','approve'].includes(action);
    const choices=active.filter(p=>action!=='upgrade'||p.id!==assignment?.plan_id);
    const pick=select([['','Select an active plan'],...choices.map(p=>[p.id,p.name+' · '+price(p)])]);
    if(choose){pick.required=true;f.append(field('Active membership plan',pick));}
-   const start=input('date',assignment?.starts_on??today), end=input('date',assignment?.ends_on??'');
+   const start=input('date',assignment?.starts_on??startOn), end=input('date',assignment?.ends_on??'');
    let editedEnd=false;
    const autoEnd=()=>{const p=active.find(p=>p.id===(request?.plan_id??pick.value));if(p&&!editedEnd&&action!=='edit_dates')end.value=periodEnd(start.value,p.billing_interval);};
    if(dates){
@@ -242,12 +260,14 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      pick.addEventListener('change',()=>{editedEnd=false;autoEnd();});start.addEventListener('change',autoEnd);end.addEventListener('input',()=>{editedEnd=true;});autoEnd();
      f.append(add(group(),field('Start date',start),field('End date (not included)',end)));
    }
+   if(action==='assign'||action==='approve')f.append(note('Only one membership can start in a calendar month. For earlier access, use an eligible existing term instead of creating another.'));
+   if(action==='resume'||action==='approve_resume')f.append(note('Restores access for the existing term through '+displayDate(assignment.ends_on)+' (end date not included). It does not create a second membership.'));
    if(action==='end'||action==='reject'){
      const confirm=input('checkbox');confirm.required=true;
      f.append(add(el('label',undefined,'membership-trial'),confirm,el('span',action==='end'?'Confirm ending or cancelling this membership':'Confirm declining this request')));
    }
    if(choose&&!choices.length){f.replaceChildren(note('No other active plans are available.'));return f;}
-   const success={assign:'Membership assigned.',upgrade:'Plan updated on the existing membership.',edit_dates:'Membership dates updated.',end:'Membership ended or cancelled.',approve:'Request approved.',reject:'Request declined.'};
+   const success={assign:'Membership assigned.',upgrade:'Plan updated on the existing membership.',edit_dates:'Membership dates updated.',end:'Membership ended or cancelled.',approve:'Request approved.',approve_resume:'Request approved and existing membership resumed.',resume:'Existing membership resumed.',reject:'Request declined.'};
    handleForm(f,btn(heading,action==='end'||action==='reject'?'secondary':'primary'),feedback,async()=>{
      if(dates&&(!start.value||!end.value||end.value<=start.value))throw invalid('Enter an end date after the start date.');
      if(choose&&!choices.some(p=>p.id===pick.value))throw invalid('Select an active plan.');
@@ -270,7 +290,11 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      const heading=(r.school_name||'School')+' · '+(r.plan_name||'Requested plan');
      add(details,el('summary',heading));
      if(!data.plans.some(p=>p.id===r.plan_id&&p.status==='active'))details.append(note('This plan is no longer active. Decline this request so the owner can choose again.'));
-     else details.append(adminForm({heading:'Approve request',action:'approve',schoolId:r.school_id,request:r,today}));
+     else {
+       const resume=r.resume_assignment;
+       if(canResume(resume,today))details.append(adminForm({heading:'Approve and resume existing membership',action:'approve_resume',schoolId:r.school_id,assignment:resume,request:r,today}));
+       details.append(adminForm({heading:'Approve request',action:'approve',schoolId:r.school_id,request:r,today,startOn:(canResume(resume,today)||r.started_this_month===true)?nextMonth(today):today}));
+     }
      details.append(adminForm({heading:'Decline request',action:'reject',schoolId:r.school_id,request:r,today}));
      block.append(details);
    }
@@ -290,8 +314,14 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      selected.append(row);
    }
    if(!ongoing.some(a=>assignmentState(a,today)==='Current')&&(!schoolStatus||schoolStatus==='active')){
+     const candidate=data.items.find(a=>canResume(a,today)&&!overlapsAssignment(ongoing,a.starts_on,a.ends_on));
+     if(candidate){
+       const r=el('details',undefined,'membership-details');
+       selected.append(add(r,el('summary','Resume or upgrade '+candidate.plan_name),adminForm({heading:'Resume existing membership',action:'resume',assignment:candidate,today})));
+     }
      const d=el('details',undefined,'membership-details');
-     selected.append(add(d,el('summary','Assign a membership'),adminForm({heading:'Assign membership',action:'assign',today})));
+     const started=data.items.some(a=>a.starts_on<=today&&a.starts_on.slice(0,7)===today.slice(0,7));
+     selected.append(add(d,el('summary','Assign a membership'),adminForm({heading:'Assign membership',action:'assign',today,startOn:started?nextMonth(today):today})));
    }
    selected.append(history(data.items,today));return selected;
  }

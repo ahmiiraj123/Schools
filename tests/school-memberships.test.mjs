@@ -146,3 +146,32 @@ test('super admin upgrade targets existing assignment and approval targets reque
  assert.equal(calls[1].p_request_id,'request-a');assert.equal(calls[1].p_action,'approve');
  assert.match(calls[1].p_starts_on,/^\d{4}-\d{2}-\d{2}$/);
 });
+
+test('same-month resume uses original assignment and tells admin why ordinary approval failed',async()=>{
+ const doc=new Doc(),root=doc.createElement('div'),calls=[];
+ const today=new Date().toISOString().slice(0,10);
+ const original={...plan('assignment-a','active'),plan_name:'Basic',plan_id:'basic',starts_on:today.slice(0,7)+'-01',ends_on:periodEnd(today,'monthly'),ended_at:today+'T00:15:00Z'};
+ await mountMembershipPlans(root,{platform:true,schoolId:'school-a',schoolStatus:'active',assignmentOnly:true,approvalWorkflow:true,rpc:async(name,args)=>{
+   if(name==='schools_list_plans')return list;
+   if(name==='schools_list_plan_assignments')return [original];
+   if(name==='schools_admin_membership_requests')return [{id:'request-a',school_id:'school-a',plan_id:'active1',plan_name:'Essential',status:'pending',resume_assignment:original}];
+   if(name==='schools_admin_manage_membership'){
+     calls.push(args);
+     if(args.p_action==='approve')throw Object.assign(Error('Untrusted details'),{code:'22023',serverMessage:'Only one membership start is allowed per calendar month; upgrade the existing membership or start next month'});
+     return {};
+   }
+   throw Error('Unexpected RPC');
+ }});
+ const getForm=label=>all(root,e=>e.tagName==='form'&&!!button(e,label))[0];
+ const approval=getForm('Approve request'),[start,end]=all(approval,e=>e.tagName==='input'&&e.type==='date');
+ assert.equal(start.value,periodEnd(today.slice(0,7)+'-01','monthly'));
+ start.value=today;end.value=original.ends_on;
+ await approval.dispatch('submit');
+ assert.match(root.textContent,/already started a membership in that calendar month/);
+ assert.doesNotMatch(root.textContent,/Untrusted details/);
+ await getForm('Approve and resume existing membership').dispatch('submit');
+ assert.deepEqual(calls[1],{p_school_id:'school-a',p_action:'approve_resume',p_assignment_id:'assignment-a',p_request_id:'request-a'});
+ const direct=getForm('Resume existing membership');first(direct,'select').value='active1';
+ await direct.dispatch('submit');
+ assert.deepEqual(calls[2],{p_school_id:'school-a',p_action:'resume',p_plan_id:'active1',p_assignment_id:'assignment-a'});
+});
