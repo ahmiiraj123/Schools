@@ -23,14 +23,14 @@ function resetSession(reason=''){
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;drawer(false);authMessage(reason);
 }
-class ApiError extends Error{constructor(status,code){super('Request failed');this.status=status;this.code=code}}
+class ApiError extends Error{constructor(status,code,serverMessage){super('Request failed');this.status=status;this.code=code;this.serverMessage=serverMessage}}
 async function api(route,{method='GET',body,token=state.token,timeoutMs=10000}={}){
  if(!host)throw new ApiError(0,'not_configured');
  const headers={apikey:key};
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
  const res=await fetch(host+route,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
- if(!res.ok){let error;try{error=await res.json()}catch{}throw new ApiError(res.status,error?.code)}
+ if(!res.ok){let error;try{error=await res.json()}catch{}throw new ApiError(res.status,error?.code,error?.message)}
  if(res.status===204)return null;
  const text=await res.text();
  return text?JSON.parse(text):null;
@@ -190,7 +190,7 @@ async function openPage(name,notice=''){
    state.members=state.members.filter(m=>m.school_id!==schoolId).concat(Array.isArray(members)?members:[]);
    switchTenant(schoolId);return;
   }
-  const {mountMembershipGate}=await import('./school-memberships.mjs?v=membership-approval-1');if(!still(run))return;
+  const {mountMembershipGate}=await import('./school-memberships.mjs?v=membership-approval-2');if(!still(run))return;
   screen.innerHTML=title('School membership','Your sign-in is complete. A current membership is required to open the school workspace.');
   const pane=document.createElement('div');pane.className='stack';screen.append(pane);
   mountMembershipGate(pane,{gate:row,request:planId=>{if(!still(run))throw new ApiError(403);return rpc('schools_request_membership',{p_school_id:schoolId,p_plan_id:planId});},refresh:()=>{if(still(run))void openPage(name);}});return;
@@ -275,7 +275,7 @@ async function openPage(name,notice=''){
  const platform=name==='Membership plans';
  if(platform&&!state.platform||!platform&&!role('owner'))return;
  const token=state.token, actingSchool=state.school?.id;
- const catalog=await import('./school-memberships.mjs?v=membership-approval-1');
+ const catalog=await import('./school-memberships.mjs?v=membership-approval-2');
  if(!still(run))return;
  const boundApi=(path,options={})=>{
   if(!still(run)||state.school?.id!==actingSchool||state.screen!==name)throw new ApiError(403);
@@ -518,7 +518,7 @@ async function openPlatformMembership(tenant){
  const boundApi=(path,options={})=>{if(!allowed())throw new ApiError(403);return api(path,{...options,token})};
  const boundRpc=(key,body)=>boundApi('/rest/v1/rpc/'+key,{method:'POST',body});
  const target=dialog.querySelector('[data-plan-body]');
- try{const catalog=await import('./school-memberships.mjs?v=membership-approval-1');if(!allowed())return;
+ try{const catalog=await import('./school-memberships.mjs?v=membership-approval-2');if(!allowed())return;
  await catalog.mountMembershipPlans(target,{api:boundApi,rpc:boundRpc,platform:true,assignmentOnly:true,schoolId:tenant.id,schoolName:tenant.name,schoolStatus:tenant.status,approvalWorkflow:true});
  }catch(error){if(allowed())target.textContent=nameError(error);}
 }
