@@ -60,3 +60,6 @@
 
 .planner-room-list{list-style:none;margin:12px 0;padding:0}.planner-room-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0}.planner-room-list li strong{overflow-wrap:anywhere}.planner-room-list button{min-height:44px}.planner-fields button{align-self:end}.school-overview [hidden],.planner-head [hidden],[data-preview-plan] label[hidden]{display:none!important}
 @media(max-width:420px){.planner-room-list li{grid-template-columns:minmax(0,1fr) auto}.planner-room-list li button{grid-column:1/-1;justify-self:start}}
+
+.ttable-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.ttable-actions button{min-height:42px}.timetable-groups{display:grid;gap:14px}.ttable-class h2{margin:0 0 10px}.ttable-class h2 small{font-size:.65em;color:var(--muted);font-weight:500;margin-left:.6em}.ttable-day{padding-top:8px}.ttable-day h3{margin:0}.ttable-day .table td:first-child{white-space:nowrap}.ttable-print{display:none}
+@media print{body.ttable-printing> :not(.ttable-print){display:none!important}.ttable-printing .ttable-print{display:block!important;padding:0 10px;color:#111;background:white}.ttable-print .ttable-class{box-shadow:none;border:1px solid #bbb;margin-bottom:14px}.ttable-print .ttable-day{break-inside:avoid}.ttable-print .scroll{overflow:visible}}

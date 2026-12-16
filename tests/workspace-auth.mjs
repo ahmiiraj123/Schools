@@ -31,6 +31,7 @@ const mockOverview=branch=>({
  absent:[{display_name:'<Synthetic pupil>',class_name:'Grade 8',branch_name:'Barnala & Co.'}],
  upcoming:[{subject:'Physics',class_name:'Grade 8',branch_name:'Barnala & Co.',room:'R-8',begins_at:'2026-12-16T12:00:00Z'}]
 });
+let heldTimetableDraft=null, workbenchMount, generatorMount, publishedMount;
 const fetch=async (url,options)=>{
   const path=url.slice(origin.length);requests.push({path,...options});
   if(path.includes('grant_type=password'))return jsonResponse(200,{access_token:'aal1',expires_in:10,user:{factors:useMfa?[{id:'factor',status:'verified',factor_type:'totp'}]:[]}});
@@ -85,6 +86,12 @@ const fetch=async (url,options)=>{
    {user_id:'00000000-0000-4000-8000-000000000002',display_name:'Alex Teacher',email:'alex@example.test',membership_active:true,assigned:true},
    {user_id:'00000000-0000-4000-8000-000000000006',display_name:'Inactive Teacher',membership_active:false,assigned:true}
   ]);
+  if(path.endsWith('schools_timetable_draft_checkout')){
+    const args=JSON.parse(options.body);
+    if(args.p_action==='generate')heldTimetableDraft={revision:1,draft_id:'fixture',mode:'weekly',start:'2099-01-05',draft:{slots:[]}};
+    return jsonResponse(200,heldTimetableDraft);
+  }
+  if(path.endsWith('schools_timetable_week_view'))return jsonResponse(200,{from:'2099-01-05',through:'2099-01-11',time_zone:'UTC',slots:[]});
   if(path.includes('schools_draft_timetable'))return jsonResponse(200,[{begins_at:'2099-01-05T10:00:00Z',ends_at:'2099-01-05T11:00:00Z'}]);
   if(path.includes('schools_save_timetable_batch'))return timetableConflict?jsonResponse(409,{code:'23P01'}):jsonResponse(200,1);
   if(path.includes('schools_welfare_context'))return jsonResponse(200,{enabled:false,roster:[]});
@@ -126,9 +133,12 @@ const studentMock=async()=>({mountStudentProfile:async (_el,opts)=>{studentMount
 let attendanceMount;
 const attendanceMock=async()=>({mountSchoolsAttendance:async (_el,opts)=>{attendanceMount=opts}});
 const admissionsMock=async()=>({mountAdmissions:(_el,opts)=>{admissionsMount=opts;return ()=>reportCleanup++}});
-const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule',
-  app.replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=lesson-register-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=visible-stages-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
-)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock,async()=>({renderSchoolAdminOverview}));
+const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock','platformMock','studentMock','admissionsMock','attendanceMock','overviewModule','reviewModule','createModule',
+  app.replaceAll("import('./school-timetable-review.mjs?v=1')","reviewModule()").replaceAll("import('./school-timetable-planner.mjs?v=3')","createModule()").replaceAll("import('./school-admin-overview.mjs?v=1')","overviewModule()").replaceAll("import('./school-attendance.mjs?v=lesson-register-1')","attendanceMock()").replaceAll("import('./school-admissions.mjs?v=visible-stages-1')","admissionsMock()").replaceAll("import('./school-student-profile.mjs?v=1')","studentMock()").replaceAll("import('./platform-admin.mjs?v=school-picker-1')","platformMock()").replaceAll("import('./school-memberships.mjs?v=membership-approval-4')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,refreshPlatformRequests,libraryDetails,routeDetails,homeworkDetails,switchTenant,recordLinks,details,openSchoolPicker,loadSchoolPicker,selectSchoolFromPicker};'
+)(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock,platformMock,studentMock,admissionsMock,attendanceMock,async()=>({renderSchoolAdminOverview}),async()=>({
+ mountDraftWorkbench:(_root,opts)=>{workbenchMount=opts;return ()=>{};},
+ mountPublishedTimetable:(_root,opts)=>{publishedMount=opts;return ()=>{};}
+}),async()=>({mountTimetablePlanner:(_root,opts)=>{generatorMount=opts;return ()=>{};}}));
 const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
 await ctx.openPage('Attendance');
@@ -223,22 +233,16 @@ correction.data.entry='shift-example';await ctx.submitRecord(correction);assert(
 ctx.resetSession();role='teacher';await signin();await ctx.openPage('Staff time');assert.doesNotMatch($('screen').innerHTML,/Manager action|Save audited clock-out/);
 correctionMark=requests.length;await ctx.submitRecord(correction);assert.equal(requests.length,correctionMark);
 ctx.resetSession();role='owner';await signin();
-await ctx.openPage('Timetable draft');assert.match($('screen').innerHTML,/Enter the planning window in school time/);
-const times=$('screen').querySelector('form[data-form=timetablePreview]');
-const chooser=times.querySelector('[name=class]');chooser.value='one';await chooser.events.change();
-assert.match(times.querySelector('[name=teacher]').innerHTML,/00000000-0000-4000-8000-000000000002/);
-times.dataset={form:'timetablePreview'};times.data={class:'one',teacher:'00000000-0000-4000-8000-000000000002',subject:'subject-example',room:'Lab',from:'2099-01-04',to:'2099-01-06',start:'10:00',end:'15:00',minutes:'60',count:'2',weekday_1:'yes'};
-let previewStart=requests.length;await ctx.submitRecord(times);
-assert(requests.slice(previewStart).some(r=>r.path.includes('schools_draft_timetable')));
-assert(!requests.slice(previewStart).some(r=>r.path.includes('schools_save_timetable_batch')));
-assert.match($('timetable-draft-result').innerHTML,/1 of 2 requested slots/);assert.match($('timetable-draft-result').innerHTML,/10:00 UTC/);
-const saveDraft=el();saveDraft.dataset={form:'timetableCommit'};saveDraft.data={};previewStart=requests.length;await ctx.submitRecord(saveDraft);
-assert(!requests.slice(previewStart).some(r=>r.path.includes('schools_save_timetable_batch')));
-saveDraft.data.confirm='yes';timetableConflict=true;await ctx.submitRecord(saveDraft);assert.match(saveDraft.querySelector('[role=status]').textContent,/Generate a new draft|generate a new draft/);
-timetableConflict=false;const conflictEnd=requests.length;await ctx.submitRecord(saveDraft);assert(!requests.slice(conflictEnd).some(r=>r.path.includes('schools_save_timetable_batch')));
-await ctx.submitRecord(times);await ctx.submitRecord(saveDraft);
-assert.equal(ctx.state.screen,'Timetable');assert.match($('screen').innerHTML,/1 reviewed lessons saved/);
-assert(requests.some(r=>r.path.includes('schools_save_timetable_batch')&&JSON.parse(r.body).p_starts[0]==='2099-01-05T10:00:00Z'));
+await ctx.openPage('Create timetable');
+assert.match($('screen').innerHTML,/review it in Timetable draft/);
+await generatorMount.rpc('schools_timetable_draft_checkout',{p_branch_id:'first',p_action:'generate',p_revision:0,p_input:{mode:'weekly',start:'2099-01-05'}});
+generatorMount.navigate('Timetable draft','first');await new Promise(resolve=>setImmediate(resolve));
+assert.equal(ctx.state.screen,'Timetable draft');assert.equal(workbenchMount.initial,'first');
+assert.doesNotMatch($('screen').innerHTML,/Generate draft|timetablePreview|reviewed batch/);
+assert.equal((await workbenchMount.rpc('schools_timetable_draft_checkout',{p_branch_id:'first',p_action:'read'})).draft_id,'fixture');
+assert(!requests.filter(r=>r.path.endsWith('schools_timetable_draft_checkout')).some(r=>JSON.parse(r.body).p_action==='publish'));
+await ctx.openPage('Timetable');assert.ok(publishedMount.active());await publishedMount.call('2099-01-05');
+assert(requests.some(r=>r.path.endsWith('schools_timetable_week_view')&&JSON.parse(r.body).p_from==='2099-01-05'));
 await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,true);assert.equal(payrollMount.canPrepare,true);
 ctx.resetSession();role='hr_manager';await signin();await ctx.openPage('Payroll');assert.equal(payrollMount.canApprove,false);assert.equal(payrollMount.canPrepare,true);
 ctx.resetSession();role='nurse';await signin();await ctx.openPage('Nurse follow-ups');
