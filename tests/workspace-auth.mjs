@@ -11,6 +11,7 @@ const nodes={},$=id=>nodes[id]??=el(),document={addEventListener(){},getElementB
 const origin='https://fixture.supabase.co';
 const window={SCHOOLS_PILOT:{url:origin,key:'sb_publishable_fixture'}};
 const requests=[];
+let features={library:true,transport:true};
 let role='owner', memberships=true, expire=false, useMfa=false, emptyDirectory=false, holdTeacher=null, failTeacher=false, failRefund=false, timeOpen=false, otherOpen=true, timetableConflict=false, isPlatform=false, hasResponse=false, hasFeedback=false;
 const jsonResponse=(status,data)=>new Response(JSON.stringify(data),{status});
 const fetch=async (url,options)=>{
@@ -24,6 +25,7 @@ const fetch=async (url,options)=>{
   if(path.includes('school_memberships?'))return jsonResponse(200,memberships?[{school_id:'tenant-a',role,active:true}]:[]);
   if(path.includes('schools_platform_schools'))return isPlatform?jsonResponse(200,[{id:'tenant-a',name:'Platform fixture',slug:'fixture',status:'active'}]):jsonResponse(403,{code:'42501'});
   if(expire)return jsonResponse(401,{code:'mock'});
+  if(path.includes('schools_feature_flags'))return jsonResponse(200,features);
   if(path.includes('school_assignments'))return jsonResponse(200,[{id:'assignment',class_id:'one',title:'Fictional activity',published:true,due_at:'2099-01-02T14:00:00Z'}]);
   if(path.includes('school_assignment_submissions')){
     if(options.method==='POST')hasResponse=true;
@@ -85,9 +87,9 @@ const reportsMock=async()=>{window.mountSchoolsAcademicReports=(_el,options)=>{r
 
 const mountPlanMock=async()=>({mountMembershipPlans:async (el,options)=>{membershipMount=options}});
 const ctx=new Function('document','window','fetch','clearTimeout','setTimeout','FormData','mountPlanMock','payrollMock','inventoryMock','reportsMock','campusMock','calendarMock',
-  app.replace("import('./school-memberships.mjs')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant,details};'
+  app.replace("import('./school-memberships.mjs?v=console-2')","mountPlanMock()").replace("import('./school-payroll.mjs')","payrollMock()").replace("import('./school-inventory-visitors.mjs')","inventoryMock()").replace("import('./academic-reports.js')","reportsMock()").replace("import('./school-campus-services.mjs')","campusMock()").replace("import('./school-calendar-progression.js')","calendarMock()")+'\nreturn {state,submitLogin,submitMfa,openPage,submitRecord,resetSession,libraryDetails,routeDetails,homeworkDetails,switchTenant,details};'
 )(document,window,fetch,()=>{},()=>0,class Stub{constructor(form){return Object.entries(form.data)}},mountPlanMock,payrollMock,inventoryMock,reportsMock,campusMock,calendarMock);
-const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}})};
+const signin=async()=>{$('email').value='fixture@example.test';$('password').value='fixture';await ctx.submitLogin({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve))};
 await signin();
 await ctx.openPage('Attendance');
 assert.equal(ctx.state.schools.length,1);
@@ -107,7 +109,11 @@ const routeRequest=requests.find(r=>r.path.includes('school_transport_routes'));
 assert.match(decodeURIComponent(routeRequest.path),/select=id,name,vehicle_label,capacity,driver_user_id/);
 assert(requests.some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='library'));
 assert(requests.some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='transport'));
-ctx.resetSession();role='accountant';await signin();let financeStart=requests.length;await ctx.openPage('Fees & finance');
+ctx.resetSession();features={library:false,transport:false};await signin();
+assert.doesNotMatch($('nav').innerHTML,/data-target="(Library|Transport)"/);
+const disabledStart=requests.length;await ctx.openPage('Library');await ctx.openPage('Transport');
+assert(!requests.slice(disabledStart).some(r=>/school_library|school_transport/.test(r.path)));
+ctx.resetSession();features={library:true,transport:true};role='accountant';await signin();let financeStart=requests.length;await ctx.openPage('Fees & finance');
 assert.match($('screen').innerHTML,/Issue invoice/);
 assert(requests.slice(financeStart).some(r=>r.path.includes('schools_directory_choices')&&JSON.parse(r.body).p_purpose==='finance'));
 assert(!requests.slice(financeStart).some(r=>r.path.includes('/school_students?')));
