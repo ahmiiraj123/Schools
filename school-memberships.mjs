@@ -31,10 +31,6 @@ function displayDate(v){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(v??''))return '—';
  return new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(v+'T12:00:00Z'));
 }
-function ukToday(){
- const bits=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
- return ['year','month','day'].map(n=>bits.find(x=>x.type===n).value).join('-');
-}
 export function periodEnd(start,interval){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(start??''))return '';
  const year=Number(start.slice(0,4)),month=Number(start.slice(5,7))-1,day=Number(start.slice(8,10));
@@ -211,7 +207,7 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
      handleForm(f,btn('Save school membership','primary'),feedback,async()=>{
        if(!active.some(p=>p.id===choice.value)||!start.value||!end.value||end.value<=start.value)throw invalid('Choose an active plan and an end date after the start date.');
        const existing=overlapsAssignment(data.items,start.value,end.value);
-       if(existing)throw invalid('These dates overlap '+existing.plan_name+'. Choose dates starting on or after '+displayDate(existing.ends_on)+' or ending before it starts.');
+       if(existing)throw invalid('These dates overlap '+existing.plan_name+'. Choose dates starting on or after '+displayDate(existing.ends_on)+' or ending on or before it starts.');
        await rpc('schools_assign_plan',{p_school_id:schoolId,p_plan_id:choice.value,p_starts_on:start.value,p_ends_on:end.value,p_trial:trial.checked});
        return 'School membership saved. No payment was taken.';
      },'Could not save the assignment. Your selections are still here. Check the dates and refresh if another operator changed the school or plan.');
@@ -220,7 +216,7 @@ export async function mountMembershipPlans(root,{api,rpc,platform=false,schoolId
    if(!assignmentOnly)selected.append(history(data.items,today));return selected;
  }
  async function refresh(message=''){
-   const today=ukToday();
+   const today=iso(new Date());
    try{
      if(platform){
        const [plans,items]=await Promise.all([rpc('schools_list_plans',{}),schoolId?rpc('schools_list_plan_assignments',{p_school_id:schoolId}):[]]);
