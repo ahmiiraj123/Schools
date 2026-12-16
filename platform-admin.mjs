@@ -1,7 +1,7 @@
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const roles=['principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
 const label=v=>String(v??'').replace(/[_.]/g,' ').replace(/^./,c=>c.toUpperCase());
-const number=v=>Number.isFinite(Number(v))?new Intl.NumberFormat('en-GB').format(Number(v)):'—';
+const number=v=>v!==undefined&&v!==null&&Number.isFinite(Number(v))?new Intl.NumberFormat('en-GB').format(Number(v)):'—';
 const date=v=>{const d=new Date(v);return v&&!isNaN(d)?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/London'}).format(d):'—'};
 const table=(head,rows)=>'<div class="scroll"><table class="table"><thead><tr>'+head.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(x=>'<tr>'+x.map(y=>'<td>'+y+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 const no=t=>'<p class="empty">'+esc(t)+'</p>';
@@ -40,7 +40,7 @@ export async function mountPlatformAdmin(element,{view,rpc,school,active,errorTe
   return '<h2>'+esc(school.name)+'</h2>'+(locked?note('This school is suspended. Access changes are disabled.'):ownerForm)+
    (rows.length?table(['School account','Role','Access','Change access'],rows.slice(0,50).map(x=>{
     const action=locked||x.role==='owner'||!roles.includes(x.role)||!uuid(x.user_id)?'—':
-     '<form data-platform-edit="staff" class="row"><input type="hidden" name="user" value="'+esc(x.user_id)+'"><label>Role <select name="role">'+roles.map(v=>opt(v,label(v),v===x.role)).join('')+'</select></label><label>Access <select name="active">'+opt('true','Active',x.active)+opt('false','Inactive',!x.active)+'</select></label><button class="quiet">Save</button></form>';
+     '<form data-platform-edit="staff" class="row"><input type="hidden" name="user" value="'+esc(x.user_id)+'"><input type="hidden" name="role" value="'+esc(x.role)+'"><label>Access <select name="active">'+opt('true','Active',x.active)+opt('false','Inactive',!x.active)+'</select></label><button class="quiet">Save</button></form>';
     return [esc(x.email??'Email unavailable'),esc(label(x.role)),x.active?'Active':'Inactive',action];
    })):no('No staff accounts assigned.'))+pager(offset,rows.length);
  };
@@ -67,7 +67,7 @@ export async function mountPlatformAdmin(element,{view,rpc,school,active,errorTe
     await rpc('schools_platform_set_staff_membership',{p_school_id:school.id,p_user_id:user,p_role:role,p_active:enabled==='true'});
    } else return;
    if(active())await render(kind==='owner'?'First owner assigned.':'Staff access saved.');
-  }catch(error){if(active())message.textContent=error?.status===409||error?.code==='23505'?'This school already has an active owner, or access changed. Refresh and try again.':errorText(error);}
+  }catch(error){if(active())message.textContent=(error?.status===409||error?.code==='23505'||error?.code==='23514'&&kind==='owner')?'This school already has an active owner, or access changed. Refresh and try again.':error?.code==='P0002'&&kind==='owner'?'No confirmed account matches that email. Create and verify the account first.':errorText(error);}
   finally{loading=false;button.disabled=false;}
  });
  await render();
