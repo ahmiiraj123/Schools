@@ -43,6 +43,10 @@ select n,
  '20000000-0000-0000-0000-000000000001',case n when 58 then 'student.enroll' when 57 then 'document.metadata.export' else 'school.create' end,
  '30000000-0000-0000-0000-000000000001',timestamptz '2026-01-01','30000000-0000-0000-0000-000000000001'
 from generate_series(1,58) n;
+update schools_private.audit_log set action='platform.membership.teacher.activate' where id=56;
+update schools_private.audit_log set action='platform.membership.teacher.deactivate' where id=55;
+update schools_private.audit_log set action='platform.owner.assign_first' where id=54;
+update schools_private.audit_log set action='platform.membership.parent.activate' where id=57;
 
 \ir ../supabase/migrations/20261216004000_super_admin_overview.sql
 
@@ -82,7 +86,9 @@ begin
     or j::text like '%Never expose%'
  then raise exception 'Unexpected overview shape, total or scoped counts'; end if;
  select to_jsonb(row) into a from public.schools_super_admin_activity(null,1,0) row;
- if a->>'id' is distinct from '56' or (select array_agg(key order by key) from jsonb_object_keys(a) key)
+ if a->>'id' is distinct from '56' or a->>'action' is distinct from 'platform.staff.activate' or
+    (select action from public.schools_super_admin_activity(null,1,1)) is distinct from 'platform.staff.deactivate' or
+    (select action from public.schools_super_admin_activity(null,1,2)) is distinct from 'platform.owner.assign_first' or (select array_agg(key order by key) from jsonb_object_keys(a) key)
     is distinct from array['action','id','occurred_at','school_id','school_name']
  then raise exception 'Unexpected audit shape or allowlist'; end if;
  if (select count(*) from public.schools_super_admin_activity(selected,51,0))<>51
