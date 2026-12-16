@@ -382,7 +382,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, scoped=state.branch?.id??null, token=state.token;
   const active=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===scoped&&state.screen===name&&can.Classes();
   const call=(route,values)=>{if(!active()||(scoped&&values.p_branch_id!==scoped))throw new ApiError(403);return api('/rest/v1/rpc/'+route,{method:'POST',body:{...values,p_school_id:school},token});};
-  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=1'):import('./school-timetable-planner.mjs?v=3'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
+  const [ui,branches]=await Promise.all([name==='Timetable draft'?import('./school-timetable-review.mjs?v=2'):import('./school-timetable-planner.mjs?v=3'),records('school_branches','id,name',{school,limit:250,order:'name.asc,id.asc',allBranches:true})]);
   if(!active())return;
   const allowed=branches.filter(b=>!scoped||scoped===b.id);
   screen.innerHTML=title(name,name==='Timetable settings'?'Configure teacher qualifications, weekly lessons and a branch break.':name==='Timetable draft'?'Review and adjust the saved draft for this branch.':'Generate a timetable and review it in Timetable draft before publishing.')+
@@ -1194,12 +1194,18 @@ openWorkspace();
 
 
 async function setupPublishedSchedule(run,label){
- const work=await import('./school-timetable-review.mjs?v=1');
+ const work=await import('./school-timetable-review.mjs?v=2');
  if(!still(run)||state.screen!=='Timetable')return;
  const root=$('published-timetable'),school=state.school.id,branch=state.branch?.id??null,token=state.token;
  if(!root)return;
  const active=()=>still(run)&&state.screen==='Timetable'&&state.school?.id===school&&(state.branch?.id??null)===branch&&root.isConnected;
- const clean=work.mountPublishedTimetable(root,{active,label,errorText:nameError,
+ const canDelete=role('owner','administrator');
+ const clean=work.mountPublishedTimetable(root,{active,label,errorText:nameError,branch:state.branch?.name??null,
+  chooseBranch:canDelete&&!branch?openBranchPicker:null,
+  remove:canDelete&&branch?({from,days,fingerprint})=>{
+   if(!active()||!role('owner','administrator'))throw new ApiError(403);
+   return api('/rest/v1/rpc/schools_remove_timetable_periods',{method:'POST',body:{p_school_id:school,p_branch_id:branch,p_from:from,p_days:days,p_fingerprint:fingerprint},token});
+  }:null,
   call:date=>{if(!active())throw new ApiError(403);return api('/rest/v1/rpc/schools_timetable_week_view',{method:'POST',body:{p_school_id:school,p_branch_id:branch,p_from:date},token});}});
  const earlier=reportCleanup;reportCleanup=()=>{if(typeof earlier==='function')earlier();clean();};
 }
