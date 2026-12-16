@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mountSchoolHr} from '../school-hr-leave.mjs';
+
+function element(tag) {
+ const n={tag,children:[],textContent:'',value:'',
+  append(...nodes){this.children.push(...nodes);},
+  replaceChildren(...nodes){this.children=nodes;},
+  contains(other){return this===other||this.children.some(child=>child.contains?.(other));},
+  querySelector(sel){return sel==='[role=status]'?find(this,x=>x.role==='status'):null;},
+  setAttribute(k,v){this[k]=v;},
+  add(o){this.append(o);if(!this.value)this.value=o.value;}
+ };
+ return n;
+}
+function find(node,predicate){
+ if(predicate(node))return node;
+ for(const child of node.children??[]){const got=find(child,predicate);if(got)return got;}
+}
+const school='10000000-0000-0000-0000-000000000001';
+const teacher='10000000-0000-0000-0000-000000000002';
+const request='10000000-0000-0000-0000-000000000003';
+const date='2099-01-01';
+test('teacher with no directory entry can request owned staff leave and refresh using live session token',async()=>{
+ const oldDoc=globalThis.document,oldOption=globalThis.Option,oldFetch=globalThis.fetch;
+ const requests=[];
+ let count=0,pending=false;
+ globalThis.document={createElement:element};globalThis.Option=class{constructor(text,value){this.textContent=text;this.value=value;}};
+ globalThis.fetch=async (url,opts)=>{
+  requests.push({url:String(url),method:opts.method,body:opts.body?JSON.parse(opts.body):null,token:opts.headers.Authorization});
+  let payload=[];
+  if(String(url).endsWith('/rpc/schools_request_staff_leave')){
+   pending=true;payload=request;
+  }
+  if(String(url).includes('/school_leave_requests?')&&pending)payload=[{id:request,employee_id:teacher,starts_on:date,ends_on:date,category:'personal'}];
+  if(String(url).includes('/school_staff_directory?')&&pending)payload=[{user_id:teacher,staff_role:'teacher',display_name:'Teacher'}];
+  return {ok:true,json:async()=>payload};
+ };
+ try{
+  const root=element('main');
+  await mountSchoolHr(root,{url:'https://schools.example',key:'key',token:'initial',getToken:()=>String(++count),schoolId:school,userId:teacher,roles:['teacher']});
+  const form=find(root,x=>x.tag==='form'&&find(x,y=>y.textContent==='Request leave for yourself'));
+  assert.ok(form,'a teacher without a staff directory record can open the form');
+  for(const child of form.children){
+   if(child.tag!=='label')continue;
+   const control=child.children[0];control.value=control.type==='date'?date:'personal';
+  }
+  await form.onsubmit({preventDefault(){}});
+  const post=requests.find(x=>x.method==='POST');
+  assert.ok(post.url.endsWith('rpc/schools_request_staff_leave'));
+  assert.deepEqual(post.body,{p_school_id:school,p_starts_on:date,p_ends_on:date,p_category:'personal'});
+  assert.ok(find(root,x=>x.textContent.includes('Leave request submitted for approval.')));
+  assert.ok(find(root,x=>x.textContent.includes('personal · pending')));
+  assert.ok(requests.length>=6);
+  assert.ok(requests.every((r,i)=>r.token==='Bearer '+(i+1)),'uses the supplied token helper even after repaint');
+  assert.ok(!find(root,x=>x.textContent==='Save decision'));
+ }finally{globalThis.document=oldDoc;globalThis.Option=oldOption;globalThis.fetch=oldFetch;}
+});

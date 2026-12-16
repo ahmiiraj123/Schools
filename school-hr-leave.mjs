@@ -30,7 +30,7 @@ export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,scho
    const byId = new Map(decisions.map(x=>[x.request_id,x]));
    status.textContent=hr?'Up to 100 staff records and 50 recent leave requests.':'Your staff record and recent leave requests.';
    const feedback=elt('p');feedback.setAttribute('role','status');container.append(feedback);
-   const refresh=async(msg)=>{await mountSchoolHr(root,{url,key,token,schoolId,userId,roles});const s=root.querySelector('[role=status]');if(s)s.textContent=msg+' '+s.textContent;};
+   const refresh=async(msg)=>{await mountSchoolHr(root,{url,key,token,getToken,schoolId,userId,roles});const s=root.querySelector('[role=status]');if(s)s.textContent=msg+' '+s.textContent;};
    if(hr){
      const form=elt('form');form.append(elt('h3','Set up a staff record'));
      const enrolled=new Set(directory.map(row=>row.user_id));
@@ -48,10 +48,10 @@ export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,scho
      }
      controls.append(form);
    }
-   if(directory.some(x=>x.user_id===userId)||hr){
-     const form=elt('form');form.append(elt('h3','Request leave for yourself'));
+   if(roles.some(role=>staffRoles.includes(role))){
+     const form=elt('form');form.append(elt('h3','Request leave for yourself'),elt('p','Your request stays pending until an authorised colleague approves it.'));
      const from=field(form,'Start date','input',{required:true,type:'date'}), to=field(form,'End date','input',{required:true,type:'date'}), category=choices(form,'Category',['annual','personal','other']);
-     submit(form,'Request leave',async()=>{if(to.value<from.value)throw new Error('Incorrect date order');await read('school_leave_requests','POST',{school_id:schoolId,starts_on:from.value,ends_on:to.value,category:category.value});await refresh('Leave requested.');});
+     submit(form,'Request leave',async()=>{if(!root.contains(form)||!from.value||!to.value||to.value<from.value)throw new Error('Incorrect date order');const id=await read('rpc/schools_request_staff_leave','POST',{p_school_id:schoolId,p_starts_on:from.value,p_ends_on:to.value,p_category:category.value});if(!uuid.test(id||''))throw new Error('Leave request unconfirmed');if(root.contains(form))await refresh('Leave request submitted for approval.');});
      controls.append(form);
    }
    const ds=elt('section'); ds.append(elt('h3','Staff directory'));container.append(ds);

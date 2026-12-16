@@ -998,7 +998,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null,schoolName:chosen?.name,schoolStatus:chosen?.status,approvalWorkflow:platform,requestsOnly,onRequestChange:()=>refreshPlatformRequests(true)});return;
  }
  if(name==='Staff & leave'){
- const hr=await import('./school-hr-leave.mjs');if(!still(run))return;
+ const hr=await import('./school-hr-leave.mjs?v=staff-self-leave-1');if(!still(run))return;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
  const element=document.createElement('div');element.className='card';screen.append(element);
  const schoolId=state.school.id,getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
