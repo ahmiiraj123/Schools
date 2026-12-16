@@ -13,25 +13,32 @@ export function moneyMinor(input,allowZero=false){
  const [whole,frac='']=v.split('.');const n=Number(whole)*100+Number(frac.padEnd(2,'0'));
  return n>1000000000||(!allowZero&&n===0)?null:n;
 }
+export function classRateMarkup({amountMinor,currency='GBP',notice=''}) {
+ const configured=Number.isInteger(amountMinor)&&amountMinor>0;
+ return '<div class="class-fee-title"><h2>Monthly class fee</h2><span class="class-fee-state">'+
+  (configured?esc(fmt(amountMinor,currency))+' per student / month':'Not set')+'</span></div>'+
+  '<form data-rate-form class="class-fee-form"><label for="class-rate-amount">Amount ('+esc(currency)+')</label>'+
+  '<div class="class-fee-control"><input id="class-rate-amount" name="amount" type="number" inputmode="decimal" min="0" max="10000000" step="0.01" required placeholder="0.00"'+
+  (Number.isInteger(amountMinor)?' value="'+esc((amountMinor/100).toFixed(2))+'"':'')+'>'+
+  '<button class="action" type="submit">Save fee</button></div>'+
+  '<p class="muted">Applies to new bills from this month. Existing bills stay unchanged. Enter 0 to stop new bills.</p></form>'+
+  '<p role="status" data-rate-status'+(notice?'':' hidden')+'>'+esc(notice)+'</p>';
+}
 export async function mountClassMonthlyFee(root,{active,load,save,errorText}){
  let busy=false;
  async function render(notice=''){
   const info=await load();if(!active())return;
   const m=localMonth(info.zone),currency=info.currency||'GBP';
-  const rates=each(info.rates),cur=rates.find(r=>r.starts_month<=m+'-01');
-  root.innerHTML='<h2>Monthly class fee</h2><p>'+ (cur?.amount_minor>0?'Current rate: '+esc(fmt(cur.amount_minor,cur.currency))+' per student.':'No automatic fee is active for this class.')+'</p>'+
-   '<form data-rate-form><label>Monthly fee ('+esc(currency)+')<input name="amount" type="number" min="0" max="10000000" step="0.01" required value="'+esc(cur?(cur.amount_minor/100).toFixed(2):'')+'"></label>'+
-   '<label>Start month<input name="month" type="month" min="'+esc(m)+'" value="'+esc(nextMonth(m))+'" required></label>'+
-   '<p class="muted">A student joining mid-month is billed the full fee. Start in a future month to avoid duplicating manually issued tuition. Zero switches off new automatic bills from the selected month. Existing invoices do not change.</p>'+
-   '<label><input type="checkbox" required> Save this billing rate and generate bills when it takes effect</label><button class="action" type="submit">Save monthly rate</button></form>'+
-   (rates.some(r=>r.starts_month>m+'-01')?'<details><summary>Scheduled rates</summary><ul>'+rates.filter(r=>r.starts_month>m+'-01').map(r=>'<li>'+esc(r.starts_month.slice(0,7))+' · '+esc(fmt(r.amount_minor,r.currency))+'</li>').join('')+'</ul></details>':'')+
-   '<p role="status" data-rate-status>'+esc(notice)+'</p>';
+  const cur=each(info.rates).find(r=>r.starts_month<=m+'-01');
+  root.innerHTML=classRateMarkup({amountMinor:cur?.amount_minor==null?null:Number(cur.amount_minor),currency,notice});
   const f=root.querySelector('form'),status=root.querySelector('[data-rate-status]'),b=f.querySelector('button');
   f.addEventListener('submit',async e=>{
    e.preventDefault();if(busy||!active())return;
-   const amount=moneyMinor(f.elements.amount.value,true);if(amount===null){status.textContent='Enter a valid amount.';return;}
-   busy=true;b.disabled=true;status.textContent='Saving monthly fee…';
-   try{const n=await save(f.elements.month.value+'-01',amount);if(active())await render(n?'Rate saved. '+n+' current-month bills created.':'Monthly fee saved.');}
+   const amount=moneyMinor(f.elements.amount.value,true);
+   status.hidden=false;
+   if(amount===null){status.textContent='Enter a valid amount.';return;}
+   busy=true;b.disabled=true;status.textContent='Saving fee…';
+   try{const n=await save(amount);if(active())await render(amount===0?'New bills are off for this class.':n?'Fee saved. '+n+' new bills created.':'Monthly fee saved.');}
    catch(e){if(active())status.textContent=errorText(e);}
    finally{busy=false;b.disabled=false;}
   });

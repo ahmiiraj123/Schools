@@ -19,6 +19,8 @@ await db.exec(src('20261215233000_schools_fee_ledger.sql'));
 const refunds=src('20261216000050_schools_fee_refunds.sql');
 await db.exec(refunds.slice(0,refunds.indexOf('create or replace function public.schools_record_fee_payment'))+'commit;');
 try {await db.exec(src('20261217008500_schools_monthly_class_fees.sql'));} catch(e){if(e.code!=='ENOENT')throw e;}
+try {await db.exec(src('20261217009000_schools_simple_class_fee.sql'));} catch(e){if(e.code!=='ENOENT')throw e;}
 await db.exec(readFileSync(new URL('monthly_class_fees.sql',import.meta.url),'utf8'));
 console.log('Full current-month fees, stable invoices on transfer and exactly-once extras verified.');
+await db.exec(readFileSync(new URL('simple_class_fee.sql',import.meta.url),'utf8'));
 await db.close();

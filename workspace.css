@@ -308,3 +308,13 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .student-overview-grid>section>button{margin-top:auto}
 .student-overview-list{list-style:none;margin:0;padding:0}
 .student-overview-list li{padding:.35rem 0}
+
+/* Compact monthly fee control on a class profile. */
+.class-fee-card{display:grid;gap:.8rem;margin-block:.9rem}
+.class-fee-title{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;flex-wrap:wrap}
+.class-fee-title h2,.class-fee-form p,.class-fee-card>p{margin:0}
+.class-fee-state{font-weight:650;font-variant-numeric:tabular-nums}
+.class-fee-form{display:grid;gap:.45rem;max-width:36rem}
+.class-fee-control{display:flex;gap:.55rem;align-items:stretch}
+.class-fee-control input{min-width:0;max-width:13rem}
+.class-fee-control button{white-space:nowrap}
