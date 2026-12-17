@@ -86,14 +86,62 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   p.textContent=lockedClass?'Showing attendance for the selected class only.':caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
  }
 
- function summary(title,stats){
+ function summary(title,stats,drilldown=null){
   const area=el('section',undefined,'card attendance-summary'), grid=el('div',undefined,'attendance-summary-grid');
   if(!stats||!Number.isInteger(stats.total))return area;
-  area.append(el('h2',title),grid);
-  for(const [key,title] of units){
-   const item=el('div',undefined,'attendance-metric attendance-'+key);
-   item.append(el('strong',Number.isSafeInteger(stats[key])&&stats[key]>=0?String(stats[key]):'—'),el('span',title));grid.append(item);
+  const details=el('section',undefined,'card attendance-students');
+  details.hidden=true;
+  let request=0,hot=null;
+  const reset=()=>{
+   request++;details.hidden=true;details.replaceChildren();
+   hot?.setAttribute('aria-expanded','false');
+   const previous=hot;hot=null;previous?.focus?.();
+  };
+  function open(key,caption,tile){
+   if(!drilldown||!active(drilldown.serial))return;
+   if(tile===hot){reset();return;}
+   const revision=++request;
+   hot?.setAttribute('aria-expanded','false');hot=tile;tile.setAttribute('aria-expanded','true');details.hidden=false;
+   const heading=el('h3',key==='total'?'All students':caption+' students');
+   heading.tabIndex=-1;
+   const context=el('p',drilldown.day+' (UTC) · '+(drilldown.className||'Selected branch view'),'muted');
+   const items=el('ul',undefined,'attendance-student-grid attendance-drilldown-list');
+   const feedback=message(''),actions=el('div',undefined,'row');
+   const close=button('Close student list',reset);
+   details.replaceChildren(heading,context,items,feedback,actions,close);heading.focus?.();
+   let cursor=0,loaded=0,more=true,busy=false;
+   const liveRequest=()=>active(drilldown.serial)&&revision===request;
+   async function loadMore(){
+    if(!liveRequest()||busy||!more)return;
+    busy=true;actions.replaceChildren();feedback.textContent='Loading students…';
+    try{
+     const page=await rpc('schools_attendance_status_roster',{...scope(),p_day:drilldown.day,p_branch_id:branchId,
+      p_class_id:drilldown.classId,p_status:key,p_limit:pageSize,p_offset:cursor});
+     if(!liveRequest())return;
+     if(!Array.isArray(page?.roster)||typeof page.has_more!=='boolean'||(page.has_more&&!page.roster.length))throw Error();
+     for(const row of page.roster){
+      const status=markKey(row.status);
+      const item=el('li',undefined,'attendance-student'),nameLine=el('div',undefined,'attendance-student-title');
+      nameLine.append(el('strong',name(row.display_name)||'Student'),el('small',[row.student_number,row.class_name,row.branch_name].filter(Boolean).join(' · '),'muted'),
+       el('span',label(status),'attendance-chip attendance-'+status));
+      item.append(nameLine);items.append(item);
+     }
+     loaded+=page.roster.length;cursor+=page.roster.length;more=page.has_more;
+     feedback.textContent=loaded?(more?'Showing '+loaded+' students. More are available.':loaded+' '+(loaded===1?'student':'students')+' shown.'):'No students match this status.';
+     if(more)actions.append(button('Show more students',loadMore));
+    }catch{if(liveRequest()){feedback.textContent='The student list could not load.';actions.append(button('Retry student list',loadMore));}}
+    finally{busy=false;}
+   }
+   void loadMore();
   }
+  area.append(el('h2',title),grid);
+  for(const [key,caption] of units){
+   const css='attendance-metric attendance-'+key;
+   const item=drilldown?button(undefined,()=>open(key,caption,item),css+' attendance-metric-button'):el('div',undefined,css);
+   if(drilldown){item.setAttribute('aria-expanded','false');item.setAttribute('aria-label',caption+': '+stats[key]+'. Show students');}
+   item.append(el('strong',Number.isSafeInteger(stats[key])&&stats[key]>=0?String(stats[key]):'—'),el('span',caption));grid.append(item);
+  }
+  if(drilldown)area.append(details);
   return area;
  }
  function classCards(classes){
@@ -293,10 +341,10 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
     if(lockedClass&&!c){output.replaceChildren(message('Attendance for this class is not available in the selected branch and date.'));return;}
     if(chosenClass&&!c){goList();return;}
     if(!c){
-     panels=[summary('Overall attendance',dashboard.summary),message('Each student counts once. With multiple periods, the first applicable status is Present, Late, Unmarked, Absent, then Excused.'),classCards(dashboard.classes)];
+     panels=[summary('Overall attendance',dashboard.summary,caps.admin?{serial,day:chosenDate,classId:null}:null),message('Each student counts once. With multiple periods, the first applicable status is Present, Late, Unmarked, Absent, then Excused.'),classCards(dashboard.classes)];
      if(!dashboard.classes.length)panels.push(message(caps.admin?'No classes are available in this date and branch view.':'No lessons are assigned to you on this date in this branch. Choose another date or ask your school administrator to check the timetable.'));
     }else if(!chosenSubject){
-     panels=[...(lockedClass?[]:[button('Back to classes',goList)]),summary(name(c.name)+' attendance summary',c.summary),subjectCards(c)];
+     panels=[...(lockedClass?[]:[button('Back to classes',goList)]),summary(name(c.name)+' attendance summary',c.summary,caps.admin?{serial,day:chosenDate,classId:c.id,className:c.name}:null),subjectCards(c)];
     }else{
      const subject=c.subjects?.find(r=>r.id===chosenSubject);
      if(!subject){goSubjects();return;}

@@ -18,6 +18,7 @@ async function fixture(roles,scheduled=periods,accessible=classes,publicationOve
  await mountSchoolsAttendance(root,{school,roles,branchId:branch,...scope,rpc:async(fn,args)=>{
   calls.push([fn,args]);switch(fn){
    case 'schools_attendance_subject_dashboard':return {classes:accessible,summary:data.summary};
+   case 'schools_attendance_status_roster':return {roster:(rosterOverride??[]).slice(args.p_offset,args.p_offset+args.p_limit),has_more:(rosterOverride??[]).length>args.p_offset+args.p_limit};
    case 'schools_attendance_lessons':return scheduled;
    case 'schools_attendance_lesson_workspace':{
     const period=periods.find(item=>item.id===args.p_lesson_id)??periods[0];
@@ -166,3 +167,24 @@ const batch=large.calls.find(r=>r[0]==='schools_mark_lesson_attendance_bulk')[1]
 assert.equal(batch.length,54);assert.equal(batch.find(m=>m.student_id===id(200)).status,'late');
 assert.ok(batch.some(m=>m.student_id===id(255)&&m.status==='present'));
 assert.ok(!batch.some(m=>[id(202),id(203)].includes(m.student_id)));
+
+const statusRows=Array.from({length:51},(_,i)=>({student_id:id(1000+i),display_name:'Absent student '+(i+1),class_name:'Year 7A',branch_name:'Test branch',status:'absent'}));
+{
+ const {root,calls}=await fixture(['owner'],periods,classes,{},statusRows);
+ const absent=child(root,'Absent');const tile=find(root,n=>n.tag==='button'&&n.kids.includes(absent));
+ assert.ok(tile,'Admin absent tile is interactive');tile.event.click();await tick();
+ assert.ok(child(root,'Absent student 1'));assert.ok(!child(root,'Absent student 51'));
+ child(root,'Show more students').event.click();await tick();
+ assert.ok(child(root,'Absent student 1'));assert.ok(child(root,'Absent student 51'));
+ const reads=calls.filter(([fn])=>fn==='schools_attendance_status_roster').map(([,x])=>x);
+ assert.deepEqual(reads.map(x=>x.p_offset),[0,50]);assert.ok(reads.every(x=>x.p_branch_id===branch&&x.p_status==='absent'&&x.p_class_id===null&&x.p_day));
+}
+{
+ const {root,calls}=await fixture(['administrator'],periods,classes,{},statusRows,{initialClass:one});
+ const tile=find(root,n=>n.tag==='button'&&n.kids?.some(k=>k.textContent==='Absent'));tile.event.click();await tick();
+ assert.equal(calls.find(([fn])=>fn==='schools_attendance_status_roster')[1].p_class_id,one);
+}
+{
+ const {root}=await fixture(['teacher']);
+ assert.ok(!find(root,n=>n.tag==='button'&&n.kids?.some(k=>k.textContent==='Absent')));
+}
