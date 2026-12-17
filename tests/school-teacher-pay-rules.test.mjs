@@ -18,6 +18,8 @@ test('teacher pay amounts use exact currency minor units and only supported pay 
  assert.ok(validateTeacherPayRule('per_day','2500.1','JPY').error);
  assert.ok(validateTeacherPayRule('per_day','0','GBP').error);
  assert.ok(validateTeacherPayRule('per_day','5','ZZZ').error);
+ assert.deepEqual(validateTeacherPayRule('monthly','40000','PKR'),{p_basis:'monthly',p_rate_minor:4000000,p_currency:'PKR'});
+ assert.deepEqual(validateTeacherPayRule('per_hour','100','PKR'),{p_basis:'per_hour',p_rate_minor:10000,p_currency:'PKR'});
  assert.ok(validateTeacherPayRule('both','500','PKR').error);
 });
 test('an unconfigured teacher has no default basis/rate; edits save only that teacher and result refreshes the summary',async()=>{
@@ -34,7 +36,7 @@ test('an unconfigured teacher has no default basis/rate; edits save only that te
  await find(root,n=>n.tag==='form').submit({preventDefault(){}});
  assert.deepEqual(calls[1],{route:'schools_save_teacher_pay_rule',payload:{p_school_id:schoolId,p_teacher_id:teacherId,p_basis:'per_period',p_rate_minor:13550,p_currency:'PKR'}});
  assert.ok(find(root,n=>n.textContent.includes('per period')));
- assert.ok(find(root,n=>n.textContent==='Pay rule saved.'));
+ assert.ok(find(root,n=>n.textContent==='Salary saved.'));
 });
 test('payroll picker does not read a pay rate until a teacher is selected, and load errors never expose editable fields',async()=>{
  const root=doc.createElement('main'),calls=[];

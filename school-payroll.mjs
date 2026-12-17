@@ -4,35 +4,22 @@ export function payrollRuleGross(rateMinor,completedUnits,max=1000000000000) {
  const total=Number(rateMinor)*Number(raw);
  return Number.isSafeInteger(total)&&total<=max?total:null;
 }
-export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canApprove=false,mountPayRules=null}) {
+export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canApprove=false,canOpenTeachers=false}) {
  const el=(tag,text)=>{const v=document.createElement(tag);if(text!==undefined)v.textContent=text;return v};
  const state=el('p','Loading payroll…'),view=el('section'),runsPanel=el('section');
+ root.classList?.add('payroll-workspace');runsPanel.className='card stack payroll-runs-panel';view.className='stack';
+ if(document.head&&!document.querySelector?.('link[data-payroll-style]')){
+  const css=el('link');css.rel='stylesheet';css.href='./school-payroll-workspace.css?v=1';css.setAttribute('data-payroll-style','');document.head.append(css);
+ }
  state.setAttribute('role','status');
  runsPanel.append(el('h2',canPrepare?'Pay runs':'My payslips'),el('p','Internal records only. Approving a payroll does not pay staff or calculate taxes.'),state,view);
- let selected='runs',generation=0,runsLoaded=false;
- const hasCatalog=canPrepare&&typeof mountPayRules==='function';
- const rulesPane=el('section'),nav=el('div'),rulesBtn=el('button','Pay rules'),runsBtn=el('button','Pay runs');
- if(hasCatalog){
-  nav.className='row';nav.setAttribute('role','group');nav.setAttribute('aria-label','Payroll sections');
-  for(const b of [rulesBtn,runsBtn]){b.type='button';b.className='quiet';}
-  nav.append(rulesBtn,runsBtn);
-  rulesBtn.addEventListener('click',()=>{if(selected!=='rules')void switchView('rules');});
-  runsBtn.addEventListener('click',()=>{if(selected!=='runs')void switchView('runs');});
-  root.replaceChildren(nav,rulesPane,runsPanel);
+ if(canPrepare){
+  const intro=el('section');intro.className='card stack payroll-salary-note';
+  intro.append(el('h2','Teacher salaries'),el('p','Set each teacher’s monthly, daily or hourly rate in Teachers → Salary. This panel is for payroll drafts and payslips.'));
+  const link=el('button','Open Teachers');link.type='button';link.className='quiet';link.dataset.target='Teachers';
+  if(canOpenTeachers)intro.append(link);
+  root.replaceChildren(intro,runsPanel);
  }else root.replaceChildren(runsPanel);
- async function switchView(next){
-  const n=++generation;selected=next;
-  rulesBtn.setAttribute('aria-pressed',String(next==='rules'));runsBtn.setAttribute('aria-pressed',String(next==='runs'));
-  rulesPane.hidden=next!=='rules';runsPanel.hidden=next!=='runs';
-  if(next==='rules'){
-   const current=()=>n===generation&&selected==='rules'&&root.isConnected&&rulesPane.isConnected;
-   rulesPane.textContent='Loading pay rules…';
-   try{await mountPayRules(rulesPane,current);}catch{if(current())rulesPane.textContent='Could not load pay rules. Reopen this panel to retry.';}
-  }else{
-   rulesPane.replaceChildren();
-   if(!runsLoaded)await loadRuns();
-  }
- }
  const encode=encodeURIComponent, base='/rest/v1/', scope='school_id=eq.'+encode(schoolId);
  const money=(x,c)=>{const f=new Intl.NumberFormat(undefined,{style:'currency',currency:c});return f.format(Number(x)/10**f.resolvedOptions().maximumFractionDigits)};
  const renderWait=async fn=>{state.textContent='Saving…';try{await fn();await refresh();state.textContent='Saved.';}catch{state.textContent='Could not save. Check the entries and your permissions.'}};
@@ -59,12 +46,13 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
    try{
     const rule=await rpc('schools_teacher_pay_rule',{p_school_id:schoolId,p_teacher_id:id});
     if(!editor.isConnected||n!==generation)return;
-    if(rule?.configured!==true||!['per_day','per_period'].includes(rule.basis))return;
+    if(rule?.configured!==true||!['monthly','per_day','per_hour','per_period'].includes(rule.basis))return;
     if(rule.currency!==run.currency){note.textContent='This teacher’s rate uses '+rule.currency+'. Open payroll in that currency to use it.';return;}
     currentRule=rule;
-    const unit=rule.basis==='per_day'?'day':'period',digits=Number(rule.minor_digits);
+    const unit={monthly:'month',per_day:'day',per_hour:'hour',per_period:'period'}[rule.basis],digits=Number(rule.minor_digits);
     const amount=new Intl.NumberFormat(undefined,{style:'currency',currency:rule.currency,
      minimumFractionDigits:digits,maximumFractionDigits:digits}).format(Number(rule.rate_minor)/10**digits);
+    if(['monthly','per_hour'].includes(rule.basis)){note.textContent='Configured salary: '+amount+' per '+unit+'. Enter the approved gross for this payroll period.';return;}
     note.textContent='Configured rate: '+amount+' per '+unit+'. Enter the approved number of payable '+unit+'s.';
     const label=el('label','Payable '+unit+'s'),units=el('input'),use=el('button','Use calculated gross');
     units.type='number';units.min='0';units.step='1';units.inputMode='numeric';use.type='button';use.className='quiet';label.append(units);controls.append(label,use);
@@ -80,13 +68,24 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
  }
  async function refresh(){
   const runs=await api(base+'school_payroll_runs?'+scope+'&order=starts_on.desc&limit=30');
-  const list=el('section');
+  if(!Array.isArray(runs))throw Error('Missing payroll periods');
+  const list=el('section');list.className='stack payroll-run-list';
+  if(canPrepare){
+   const counts=el('div');counts.className='payroll-run-metrics';
+   for(const [label,count] of [['Drafts',runs.filter(r=>r.status==='draft').length],['Approved or closed',runs.filter(r=>['approved','closed'].includes(r.status)).length]]){
+    const card=el('div');card.className='payroll-run-metric';card.append(el('strong',String(count)),el('span',label));counts.append(card);
+   }
+   list.append(counts,el('p','Counts reflect the latest '+runs.length+' loaded periods.'));
+  }
   if(canPrepare)list.append(form([['start','Period start','date'],['end','Period end (inclusive)','date'],['currency','Currency code','text',null,'GBP']],
    'Open payroll period',v=>rpc('schools_open_payroll',{p_school_id:schoolId,p_starts_on:v.start,p_ends_on:v.end,p_currency:v.currency.trim().toUpperCase()})));
   if(!runs.length)list.append(el('p',canPrepare?'No payroll periods.':'No approved payslips.'));
   for(const r of runs){
-   const panel=el('details'),summary=el('summary',r.starts_on+' to '+r.ends_on+' · '+r.status),detail=el('div');
-   panel.append(summary,detail);list.append(panel);
+   const panel=el('details'),summary=el('summary'),detail=el('div');
+   panel.className='payroll-run';summary.className='payroll-run-summary';detail.className='stack payroll-run-detail';
+   const title=el('strong',r.starts_on+' to '+r.ends_on),badge=el('span',r.status==='draft'?'Draft':String(r.status??'').replaceAll('_',' '));
+   badge.className=r.status==='draft'?'payroll-run-badge draft':'payroll-run-badge';
+   const currency=el('small',r.currency);summary.append(title,currency,badge);panel.append(summary,detail);list.append(panel);
    panel.addEventListener('toggle',async()=>{
     if(!panel.open)return;
     detail.replaceChildren(el('p','Loading…'));
@@ -101,7 +100,7 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
        const editor=form([['employee','Employee',null,options.map(x=>[x.user_id,x.display_name])],['gross','Gross in minor units','number'],['deductions','Deductions in minor units','number']],
         'Save payroll line',v=>rpc('schools_save_payroll_line',{p_school_id:schoolId,p_run_id:r.id,p_employee_id:v.employee,p_gross_minor:Number(v.gross),p_deductions_minor:Number(v.deductions)}));
        detail.append(editor);
-       if(mountPayRules)payRuleCalculator(editor,r);
+       payRuleCalculator(editor,r);
       }
       else detail.append(el('p','Add staff to the HR directory before preparing payroll.'));
      }
@@ -120,5 +119,5 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
   try{await refresh();runsLoaded=true;state.textContent='';}
   catch{state.textContent='Could not load payroll for this school.';}
  }
- if(hasCatalog)await switchView('rules');else await loadRuns();
+ await loadRuns();
 }
