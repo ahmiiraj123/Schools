@@ -635,7 +635,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
     published:'eq.true',due_at:'gte.'+new Date().toISOString(),order:'due_at.asc,id.asc',limit:'5'});
    return api('/rest/v1/school_assignments?'+q);
   };
-  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=2');if(!current())return;
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=charts-1');if(!current())return;
   screen.innerHTML=title(name,'Your school day, upcoming work and latest results.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
@@ -650,7 +650,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Overview'&&teacherWorkspace()){
   const school=state.school.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&teacherWorkspace();
-  const [ui]=await Promise.all([import('./school-teacher-overview.mjs?v=1'),state.teacherAccessReady]);if(!current())return;
+  const [ui]=await Promise.all([import('./school-teacher-overview.mjs?v=charts-1'),state.teacherAccessReady]);if(!current())return;
   screen.innerHTML=title('Overview','Your linked classes and scheduled teaching periods.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
@@ -660,11 +660,29 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   });
   return;
  }
+ if(name==='Overview'&&role('parent')&&!role(...employees,...managers,'student','owner','administrator')){
+  const school=state.school.id,user=state.account?.id,branch=state.branch?.id??null;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&(state.branch?.id??null)===branch&&role('parent');
+  const {mountParentOverview}=await import('./school-parent-overview.mjs?v=charts-1');if(!current())return;
+  screen.innerHTML=title(name,'Attendance and published marks for your linked students.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const allowed=new Set();
+  await mountParentOverview(pane,{current,go:target=>{if(current()&&target==='Attendance')void openPage(target);},
+   loadRoster:async()=>{if(!current())throw new ApiError(403);
+    const value=await rpc('schools_attendance_family_rollup',{p_school_id:school,p_branch_id:branch,p_day:new Date().toISOString().slice(0,10),p_limit:10,p_offset:0});
+    if(!current())throw new ApiError(403);
+    for(const child of value?.roster??[])if(uuid(child.student_id))allowed.add(child.student_id);
+    return value;},
+   loadResults:id=>{if(!current()||!allowed.has(id))throw new ApiError(403);
+    return rpc('schools_assessment_performance',{p_school_id:school,p_branch_id:branch,p_student_id:id,p_limit:8,p_offset:0});}
+  });
+  return;
+ }
  if(name==='Overview'&&branchManager()){
   const school=state.school.id, branch=state.branch?.id??null;
   const [stats,ui]=await Promise.all([
    rpc('schools_admin_overview',{p_school_id:school,p_branch_id:branch}),
-   import('./school-admin-overview.mjs?v=1')
+   import('./school-admin-overview.mjs?v=charts-1')
   ]);
   if(!still(run)||state.school?.id!==school||(state.branch?.id??null)!==branch||!branchManager())return;
   screen.innerHTML=title(name,'')+ui.renderSchoolAdminOverview(stats)+refreshButtons();
@@ -837,7 +855,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }
  if(['School access','Platform overview','Audit history'].includes(name)){
   if(!state.platform||state.school?.id!=='_platform')return;
-  const tools=await import('./platform-admin.mjs?v=school-picker-1');if(!still(run))return;
+  const tools=await import('./platform-admin.mjs?v=overview-charts-1');if(!still(run))return;
   const token=state.token,chosen=state.platformScope;
   const routeCurrent=()=>still(run)&&inPlatform()&&state.screen===name&&state.platformScope?.id===chosen?.id;
   const descriptions={'School access':'Set up the first owner, choose school features, and review existing staff access.','Platform overview':'Aggregate counts across the platform without showing private student records.','Audit history':chosen?'Review management events for '+chosen.name+'.':'Review platform and school management events across all schools.'};
@@ -1101,7 +1119,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const teacherLearning=name==='Learning'&&(teacherWorkspace()||(state.learningView==='quizzes'&&can.Learning()));
  const needsSubject=name==='Learning'||name==='Exams';
  const q=(table,n,o=0,filters={})=>records(table,core[table],{limit:n,offset:o,filters,order:table==='school_attendance'?'student_id.asc':'id.asc'});
- const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=school-picker-1')).schoolFeatureChecklist({}):'';
+ const schoolSetup=name==='Platform schools'?(await import('./platform-admin.mjs?v=overview-charts-1')).schoolFeatureChecklist({}):'';
  if(!still(run))return;
  const [branches,classes,students,subjects,list,extra,teachers,classYear,assignmentChoices]=await Promise.all([
  scheduling?records('school_branches','id,name',{limit:200,order:'name.asc,id.asc',allBranches:true}):base?q('school_branches',200):[],name==='Subjects'?records('school_classes',core.school_classes,{limit:250,order:'name.asc,academic_year.desc,id.asc'}):base&&!scheduling?q('school_classes',200):[],needsStudentChoices?directoryChoices('finance'):[],

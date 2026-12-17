@@ -1,3 +1,4 @@
+import {overviewBars} from './school-overview-bars.mjs?v=1';
 const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const number=value=>count(value)===null?'—':new Intl.NumberFormat().format(value);
 const clock=(value,options)=>new Intl.DateTimeFormat(undefined,{timeZone:'UTC',...options}).format(value);
@@ -87,6 +88,21 @@ export async function mountTeacherOverview(root,{current=()=>true,rpc,schoolId,b
   return [lessonClock(start)+' – '+endDay+lessonClock(end),l.class_name||'—',l.subject_name||'—',
    day<start?'Upcoming':day<end?'In progress':'Finished'];
  })));
+ const visuals=el('div',undefined,'overview-two');
+ if(lessons&&lessons.length){
+  const periods=panel('Today · UTC','Lesson progress','Your assigned periods by status.'),chart=el('div');
+  chart.innerHTML=overviewBars('Period status',[
+   ['Upcoming',lessons.filter(l=>day<new Date(l.begins_at)).length],
+   ['In progress',lessons.filter(l=>day>=new Date(l.begins_at)&&day<new Date(l.ends_at)).length,'late'],
+   ['Finished',lessons.filter(l=>day>=new Date(l.ends_at)).length,'present']
+  ],{maximum:lessons.length});periods.append(chart);visuals.append(periods);
+ }
+ if(dashboard){
+  const marks=panel('Today · UTC','Attendance breakdown','Only linked class registers are included.'),chart=el('div');
+  chart.innerHTML=overviewBars('Attendance status',Object.entries({present:'Present',late:'Late',absent:'Absent',excused:'Excused',unmarked:'Unmarked'}).map(([key,label])=>[label,count(dashboard.summary[key]),key]));
+  marks.append(chart);visuals.append(marks);
+ }
+ if(visuals.childElementCount)overview.append(visuals);
  overview.append(scheduleCard,classCard);
  root.replaceChildren(overview);
 }

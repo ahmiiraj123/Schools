@@ -1,3 +1,4 @@
+import {overviewBars} from './school-overview-bars.mjs?v=1';
 const text=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:0;
 const number=n=>new Intl.NumberFormat().format(count(n));
@@ -33,10 +34,10 @@ export function renderSchoolAdminOverview(v){
   '<div class="overview-chart">'+bars+'</div>'+legend+'</section>'+
   '<section class="card overview-panel">'+heading('Daily register','Today’s attendance',number(d.marked)+' of '+number(totals.students)+' students marked')+todayCounts+'</section></div>'+
   (all?'<section class="card overview-panel">'+heading('All branches','Branch comparison')+
-  (v.branches.length?dataTable(['Branch','Students','Classes','Present incl. late','Absent','Unmarked','Open admissions'],v.branches.map(b=>[b.name,number(b.students),number(b.classes),number(b.attending),number(b.absent),number(b.unmarked),number(b.open_applications)])):empty('No branches are configured.'))+'</section>':'')+
+  (v.branches.length?overviewBars('Students enrolled by branch',v.branches.map(b=>[b.name,count(b.students)]))+dataTable(['Branch','Students','Classes','Present incl. late','Absent','Unmarked','Open admissions'],v.branches.map(b=>[b.name,number(b.students),number(b.classes),number(b.attending),number(b.absent),number(b.unmarked),number(b.open_applications)])):empty('No branches are configured.'))+'</section>':'')+
   '<div class="overview-two"><section class="card overview-panel">'+heading('Today','Absent students',count(d.absent)>20?'Showing 20 of '+number(d.absent)+' recorded absences.':'Students marked absent in the daily register.')+
   (v.absent.length?dataTable(['Student','Class',...(all?['Branch']:[])],v.absent.map(s=>[[s.display_name,s.student_number].filter(Boolean).join(' · '),s.class_name,...(all?[s.branch_name]:[])])):empty('No students marked absent today.'))+'</section>'+
-  '<section class="card overview-panel">'+heading('Admissions','Application stages')+'<dl class="overview-counts">'+stages.map(([key,label])=>'<div><dt>'+text(label)+'</dt><dd>'+number(admissions[key])+'</dd></div>').join('')+'</dl></section></div>'+
+  '<section class="card overview-panel">'+heading('Admissions','Application stages')+overviewBars('Admissions by stage',stages.map(([key,label])=>[label,count(admissions[key])]))+'</section></div>'+
   '<section class="card overview-panel">'+heading('Next 7 days','Upcoming timetable','Up to six current or upcoming lessons.')+
   (v.upcoming.length?dataTable(['Subject','Class',...(all?['Branch']:[]),'Starts','Room'],v.upcoming.map(l=>[l.subject,l.class_name,...(all?[l.branch_name]:[]),lessonTime(l.begins_at,zone),l.room||'—'])):empty('No lessons scheduled in this period.'))+'</section></div>';
 }

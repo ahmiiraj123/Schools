@@ -1,3 +1,4 @@
+import {overviewBars,resultPercent} from './school-overview-bars.mjs?v=1';
 const stamp=value=>typeof value==='string'?Date.parse(value):NaN;
 const statuses={pass:'Pass',fail:'Fail',missed:'Missed',not_attempted:'Fail · Not attempted',graded:'Graded',not_recorded:'Not recorded',excused:'Excused'};
 const pretty=new Intl.NumberFormat('en-GB',{maximumFractionDigits:1});
@@ -40,10 +41,13 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
   const all=data.periods.map(p=>({p,start:stamp(p?.begins_at),end:stamp(p?.ends_at)})).filter(x=>Number.isFinite(x.start)&&x.end>x.start).sort((a,b)=>a.start-b.start);
   const remaining=all.filter(x=>x.end>now);
   if(!all.length)return el('p','No periods are scheduled for today.','muted');
-  if(!remaining.length)return el('p','All '+all.length+' of today’s periods have finished.','muted');
-  return list(remaining.slice(0,3).map(({p,start,end},index)=>[
+  const panel=el('div','','stack'),chart=el('div');
+  chart.innerHTML=overviewBars('Today’s lesson progress',[['Finished',all.length-remaining.length,'present'],['Remaining',remaining.length]],{maximum:all.length});
+  panel.append(chart);
+  if(!remaining.length){panel.append(el('p','All '+all.length+' of today’s periods have finished.','muted'));return panel;}
+  panel.append(list(remaining.slice(0,3).map(({p,start,end},index)=>[
    p.subject_name||'Scheduled period',[timed.format(start)+' – '+timed.format(end),p.room?'Room '+p.room:null,start<=now?'In progress':null].filter(Boolean).join(' · '),index===0&&start>now?'Next lesson':null
-  ]));
+  ])));return panel;
  });
  const learning=card('Upcoming work','Learning','Open learning',loadLearning,rows=>{
   if(!Array.isArray(rows))throw Error('Invalid learning response');
@@ -58,7 +62,11 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
   if(!r)return el('p','No assessment result has been recorded yet.','muted');
   const p=number(r.marks),max=number(r.max_marks);
   const score=['pass','fail','graded'].includes(r.status)&&Number.isFinite(p)&&Number.isFinite(max)&&p>=0&&max>0&&p<=max?pretty.format(p)+' / '+pretty.format(max):null;
-  return list([[r.title||'Assessment',[statuses[r.status],score,r.subject_name].filter(Boolean).join(' · ')]]);
+  const panel=el('div','','stack');
+  panel.append(list([[r.title||'Assessment',[statuses[r.status],score,r.subject_name].filter(Boolean).join(' · ')]]));
+  const pct=resultPercent(r);
+  if(pct!==null){const chart=el('div');chart.innerHTML=overviewBars('Latest assessment score',[['Score',pct]],{maximum:100,suffix:'%'});panel.append(chart);}
+  return panel;
  });
  const attendance=card('This month’s attendance','Attendance','Open attendance',loadAttendance,data=>{
   if(!data||!Object.hasOwn(data,'attendance_percent'))throw Error('Invalid attendance response');

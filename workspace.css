@@ -448,3 +448,21 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
  .school-exam-workspace .exam-table .exam-table-action button,.school-exam-workspace .exam-date-publish button{width:100%}
  .school-exam-workspace .exam-score-table{min-width:0}
 }
+
+/* Readable role overview charts; values and categories remain visible without colour. */
+.overview-visual-bars{list-style:none;margin:.75rem 0;padding:0;display:grid;gap:.75rem}
+.overview-visual-bars li{min-width:0}
+.overview-visual-label{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;font-size:.875rem}
+.overview-visual-label span{overflow-wrap:anywhere}
+.overview-visual-label strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.overview-visual-track{margin-top:.3rem;border-radius:999px;overflow:hidden;height:.6rem;background:#eaf0f8}
+.overview-visual-track span{display:block;height:100%;border-radius:inherit}
+.overview-visual-track span:not([class]){background:#315ccc}
+.platform-admin-card .overview-visual-track .overview-state-present{background:#177a5e}
+.platform-admin-card .overview-visual-track .overview-state-late{background:#95601e}
+.platform-admin-card .overview-visual-track .overview-state-absent{background:#ac3b4b}
+.overview-visual-track .overview-state-present{background:#177a5e}
+.overview-visual-track .overview-state-late{background:#95601e}
+.overview-visual-track .overview-state-absent{background:#ac3b4b}
+.overview-visual-track .overview-state-excused{background:#6e4baa}
+.overview-visual-track .overview-state-unmarked{background:#768398}
