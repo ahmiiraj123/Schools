@@ -1078,9 +1078,33 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const mod=await import('./school-welfare.mjs');if(!still(run))return;
   await mod.mountSchoolWelfare(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else if(name==='Payroll'){
-  const mod=await import('./school-payroll.mjs?v=individual-salary-1');if(!still(run))return;
+  const mod=await import('./school-payroll.mjs?v=attendance-draft-1');if(!still(run))return;
   const payManager=()=>role('owner','administrator','accountant','hr_manager');
-  await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:payManager(),canOpenTeachers:can.Classes(),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
+  const mountAttendanceReview=payManager()?async(target,visible,onCreated)=>{
+   const active=()=>visible()&&still(run)&&state.screen==='Payroll'&&state.school?.id===schoolId&&payManager();
+   const [{mountAttendancePayrollReview},settings]=await Promise.all([import('./school-attendance-payroll-review.mjs?v=1'),
+    records('school_settings','currency,timezone',{school:schoolId,limit:1,allBranches:true})]);
+   if(!active())return;
+   const currency=settings?.[0]?.currency;
+   if(typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency))throw new ApiError(400);
+   const minorDigits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+   const publish=(action,input)=>{if(!active())throw new ApiError(403);
+    return rpc('schools_generate_attendance_payroll',{p_school_id:schoolId,p_action:action,p_input:input});};
+   const loadRoster=async()=>{
+    const rows=[];
+    for(let offset=0;offset<5000;offset+=100){
+     if(!active())throw new ApiError(403);
+     const page=await rpc('schools_employee_attendance',{p_school_id:schoolId,p_action:'roster',p_input:{limit:100,offset}});
+     if(!active())throw new ApiError(403);
+     if(!Array.isArray(page)||page.length>100)throw new ApiError(502);
+     rows.push(...page);if(page.length<100)return rows;
+    }
+    throw new ApiError(413);
+   };
+   return mountAttendancePayrollReview(target,{active,currency,minorDigits,timeZone:periodZone(settings?.[0]?.timezone??'UTC')??'UTC',loadRoster,preview:input=>publish('preview',input),
+    generate:input=>publish('generate',input),onCreated,errorText:e=>e?.code==='40001'?'Attendance or salary changed. Review a fresh preview before creating the draft.':nameError(e)});
+  }:null;
+  await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,mountAttendanceReview,canPrepare:payManager(),canOpenTeachers:can.Classes(),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
  }else await mountFamily(pane,{api:routeApi,rpc:routeRpc,schoolId,roles:ownRoles,userId:state.account?.id});
  return;
  }
