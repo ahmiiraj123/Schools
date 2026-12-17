@@ -1,26 +1,26 @@
 import {billingCurrencies,chargeUnits,currencyDigits,formatBillingMoney} from './school-billing-money.mjs';
 
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const unit={per_day:'per day',per_period:'per period'};
+const unit={monthly:'per month',per_day:'per day',per_hour:'per hour',per_period:'per period'};
 const hasBasis=basis=>Object.hasOwn(unit,basis);
 const knownCurrency=c=>billingCurrencies.includes(c);
 const minorAmount=(amount,c,digits)=>amount==null?'':(Number(amount)/10**digits).toFixed(digits);
 export function validateTeacherPayRule(basis,rate,currency){
  const code=String(currency??'').trim().toUpperCase();
- if(!hasBasis(basis))return {error:'Choose whether this teacher is paid per day or per period.'};
+ if(!hasBasis(basis))return {error:'Choose a monthly, daily, hourly or per-period salary.'};
  if(!knownCurrency(code))return {error:'Choose a supported currency.'};
  const minor=chargeUnits(rate,code);
  if(minor===null)return {error:'Enter a positive rate with the correct number of decimal places for the currency.'};
  return {p_basis:basis,p_rate_minor:minor,p_currency:code};
 }
 
-export async function mountTeacherPayRules(root,{schoolId,teacherId=null,url,key,token,getToken=()=>token,rpc}){
+export async function mountTeacherPayRules(root,{schoolId,teacherId=null,url,key,token,getToken=()=>token,rpc,showExistingTemplate=false}){
  const doc=root.ownerDocument;
  const el=(tag,label)=>{const n=doc.createElement(tag);if(label!==undefined)n.textContent=label;return n;};
  const section=el('section'),status=el('p'),editor=el('div');
  status.setAttribute('role','status');
- section.append(el('h2','Teacher pay rule'),
-  el('p','Settings only. Saving a rule does not calculate payroll, change existing payroll records, or pay anyone.'),status);
+ section.append(el('h2','Teacher salary'),
+  el('p','Set this teacher’s individual rate. Saving it does not change past payroll or pay anyone.'),status);
  root.replaceChildren(section);
  if(!uuid.test(schoolId||'')||(teacherId&&!uuid.test(teacherId))){status.textContent='Select a school and teacher.';return;}
  const mounted=()=>root.isConnected!==false&&root.contains(section);
@@ -48,8 +48,11 @@ export async function mountTeacherPayRules(root,{schoolId,teacherId=null,url,key
   editor.replaceChildren();
   if(!id){status.textContent='Choose a teacher to view their pay rule.';return;}
   status.textContent='Loading this teacher’s pay rule…';
-  let rule;
-  try{rule=await request('schools_teacher_pay_rule',{p_teacher_id:id});}
+  let rule,previous;
+  try{[rule,previous]=await Promise.all([
+   request('schools_teacher_pay_rule',{p_teacher_id:id}),
+   showExistingTemplate?request('schools_teacher_template_rule',{p_teacher_id:id,p_action:'read'}).catch(()=>null):null
+  ]);}
   catch{if(mounted()&&ticket===editorLoad)status.textContent='Could not load this teacher’s pay rule.';return;}
   if(!mounted()||ticket!==editorLoad)return;
   if(!rule||typeof rule.configured!=='boolean'||
@@ -63,12 +66,16 @@ export async function mountTeacherPayRules(root,{schoolId,teacherId=null,url,key
   basis.name='pay_basis';currency.name='currency';rate.name='rate';
   basis.required=currency.required=rate.required=true;
   rate.type='text';rate.inputMode='decimal';rate.maxLength=16;rate.autocomplete='off';
-  label(form,'Pay basis',basis);label(form,'Currency',currency);label(form,'Rate',rate);
-  const submit=el('button','Save pay rule');submit.type='submit';
-  form.append(submit,feedback);editor.replaceChildren(summary,form);
+  label(form,'Salary basis',basis);label(form,'Currency',currency);label(form,'Salary or rate',rate);
+  const submit=el('button','Save salary');submit.type='submit';
+  form.append(submit,feedback);
+  const prior=previous?.configured===true&&knownCurrency(previous.currency)&&hasBasis(previous.basis)&&Number.isSafeInteger(Number(previous.rate_minor))?
+   el('p','Previous template: '+formatBillingMoney(previous.rate_minor,previous.currency,currencyDigits(previous.currency))+' '+unit[previous.basis]+'. Kept for reference; set an individual salary above to use this teacher’s direct rate.'):null;
+  if(prior)prior.className='muted';
+  editor.replaceChildren(summary,form,...(prior?[prior]:[]));
   function paint(state){
    const code=state.configured?state.currency:(knownCurrency(state.school_currency)?state.school_currency:'');
-   options(basis,[['','Choose pay basis'],['per_day','Per day'],['per_period','Per period']],state.configured?state.basis:'');
+   options(basis,[['','Choose salary basis'],['monthly','Per month'],['per_day','Per day'],['per_hour','Per hour'],['per_period','Per period (legacy)']],state.configured?state.basis:'');
    options(currency,[['','Choose currency'],...billingCurrencies.map(c=>[c,c])],code);
    rate.value=state.configured?minorAmount(state.rate_minor,code,currencyDigits(code)):'';
    summary.textContent=state.configured?formatBillingMoney(state.rate_minor,code,currencyDigits(code))+' '+unit[state.basis]:'No pay rule is set for this teacher.';
@@ -86,7 +93,7 @@ export async function mountTeacherPayRules(root,{schoolId,teacherId=null,url,key
     if(!mounted()||ticket!==editorLoad)return;
     if(!saved||saved.configured!==true||saved.basis!==fields.p_basis||saved.currency!==fields.p_currency||
       Number(saved.rate_minor)!==fields.p_rate_minor)throw Error('Save unconfirmed');
-    paint(saved);feedback.textContent='Pay rule saved.';
+    paint(saved);feedback.textContent='Salary saved.';
    }catch{if(mounted()&&ticket===editorLoad)feedback.textContent='Could not save the pay rule. Check the amount and your payroll access.';}
    finally{writeBusy=false;if(mounted()){
     lockPicker(false);

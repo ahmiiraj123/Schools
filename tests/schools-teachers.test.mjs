@@ -59,8 +59,8 @@ await mountSchoolTeachers(directory,{active:()=>true,call:async q=>q.p_teacher_i
  }});
 byText(directory,'Ayesha').parent.fire('click');await tick();
 assert.equal(byText(directory,'Edit access')['aria-haspopup'],'dialog');
-assert.equal(byText(directory,'Pay rules')['aria-haspopup'],'dialog');
-byText(directory,'Pay rules').fire('click');await tick();
+assert.equal(byText(directory,'Salary')['aria-haspopup'],'dialog');
+byText(directory,'Salary').fire('click');await tick();
 const payDialog=by(directory,e=>e.tag==='dialog');
 assert.ok(payDialog.open);assert.equal(payRules[0]?.id,'t1');assert.equal(payRules[0].current(),true);
 byText(payDialog,'Close').fire('click');assert.equal(payRules[0].current(),false);
@@ -79,5 +79,5 @@ assert.ok(byText(dialog,'Teacher access saved.'));
 byText(dialog,'Close').fire('click');assert.equal(by(directory,e=>e.tag==='dialog'),undefined);
 byText(directory,'Back to teachers').fire('click');byText(directory,'Bilal').parent.fire('click');await tick();
 assert.equal(byText(directory,'Edit access'),undefined);
-assert.equal(byText(directory,'Pay rules'),undefined);
+assert.equal(byText(directory,'Salary'),undefined);
 console.log('Teacher access and scoped pay rules popups passed.');

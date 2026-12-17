@@ -176,17 +176,6 @@ function sessionTokenProvider(){
  };
 }
 const staffRoleChoices=['receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
-async function payRuleCurrency(school){
- const settings=await records('school_settings','currency',{school,limit:1,allBranches:true});
- const currency=settings?.[0]?.currency;
- if(typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency))throw new ApiError(400);
- const minorDigits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
- return {currency,minorDigits};
-}
-function payRuleError(error){
- if(error?.code==='40001')return 'The rule changed in another session. Reopen it before saving.';
- return nameError(error);
-}
 function nameError(error){
  if(['P0021','P0022','P0023'].includes(error.code))return error.serverMessage||'This membership cannot be changed safely. Refresh and try again.';
  if(error.code==='session_retry')return 'Your session was renewed. Try the action again.';
@@ -795,7 +784,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
   const active=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&can.Classes();
-  const mod=await import('./school-teachers.mjs?v=teacher-pay-rules-1');if(!active())return;
+  const mod=await import('./school-teachers.mjs?v=individual-salary-1');if(!active())return;
   screen.innerHTML=title(name,intros[name])+'<div id="teachers-panel" class="stack"></div>'+refreshButtons();
   const accessCall=(method,teacherId,patch={})=>{
    if(!active()||!role('owner')||!uuid(teacherId))throw new ApiError(403);
@@ -804,14 +793,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const canEditPayRules=()=>role('owner','administrator');
   const mountPayRules=canEditPayRules()?async(pane,teacherId,visible)=>{
    const current=()=>visible()&&active()&&canEditPayRules()&&uuid(teacherId);
-   const [{mountTeacherSalary},money]=await Promise.all([import('./school-payroll-rule-templates.mjs?v=1'),payRuleCurrency(school)]);
-   if(!current())return;
-   const call=(route,args)=>{if(!current())throw new ApiError(403);return rpc(route,{...args,p_school_id:school});};
-   return mountTeacherSalary(pane,{active:current,...money,errorText:payRuleError,
-    list:()=>call('schools_pay_rule_templates',{p_action:'list'}),
-    load:()=>call('schools_teacher_template_rule',{p_teacher_id:teacherId,p_action:'read'}),
-    loadLegacy:()=>call('schools_teacher_pay_rule',{p_teacher_id:teacherId}),
-    save:input=>call('schools_teacher_template_rule',{p_teacher_id:teacherId,p_action:'save',p_input:input})});
+   const {mountTeacherPayRules}=await import('./school-teacher-pay-rules.mjs?v=individual-salary-1');if(!current())return;
+   return mountTeacherPayRules(pane,{schoolId:school,teacherId,url:host,key,getToken:tokenForSchoolPage(current),showExistingTemplate:true});
   }:null;
   await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:nameError,mountPayRules,panelAccess:role('owner')?{
    read:id=>accessCall('schools_teacher_panel_access',id),
@@ -1036,17 +1019,9 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const mod=await import('./school-welfare.mjs');if(!still(run))return;
   await mod.mountSchoolWelfare(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else if(name==='Payroll'){
-  const mod=await import('./school-payroll.mjs?v=rule-catalog-1');if(!still(run))return;
+  const mod=await import('./school-payroll.mjs?v=individual-salary-1');if(!still(run))return;
   const payManager=()=>role('owner','administrator','accountant','hr_manager');
-  const mountPayRules=payManager()?async(target,visible)=>{
-   const current=()=>visible()&&still(run)&&state.screen==='Payroll'&&state.school?.id===schoolId&&payManager();
-   const [{mountPayrollRuleCatalog},money]=await Promise.all([import('./school-payroll-rule-templates.mjs?v=1'),payRuleCurrency(schoolId)]);
-   if(!current())return;
-   const call=args=>{if(!current())throw new ApiError(403);return rpc('schools_pay_rule_templates',{...args,p_school_id:schoolId});};
-   return mountPayrollRuleCatalog(target,{active:current,...money,errorText:payRuleError,
-    list:()=>call({p_action:'list'}),save:({id,input})=>call({p_action:'save',p_id:id??null,p_input:input})});
-  }:null;
-  await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,mountPayRules,canPrepare:payManager(),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
+  await mod.mountPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:payManager(),canOpenTeachers:can.Classes(),canApprove:ownRoles.some(r=>['owner','administrator','accountant'].includes(r))});
  }else await mountFamily(pane,{api:routeApi,rpc:routeRpc,schoolId,roles:ownRoles,userId:state.account?.id});
  return;
  }

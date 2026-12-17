@@ -55,7 +55,7 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
   const actions=make(main,'div');actions.className='row between';
   button(actions,back,action);
   if(edit)button(actions,'Edit access',edit).setAttribute('aria-haspopup','dialog');
-  if(pay)button(actions,'Pay rules',pay).setAttribute('aria-haspopup','dialog');
+  if(pay)button(actions,'Salary',pay).setAttribute('aria-haspopup','dialog');
   const head=make(main,'h2',label);head.tabIndex=-1;head.focus?.();
  };
  async function openTeacher(t){
@@ -88,9 +88,9 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
  async function editPayRules(t){
   if(!active()||busy||!profileActive||teacher?.id!==t.id)return;
   const run=seq,dialog=make(main,'dialog');dialog.className='platform-dialog teacher-panel-access-dialog';
-  dialog.setAttribute('aria-label','Pay rules for '+t.name);
+  dialog.setAttribute('aria-label','Salary for '+t.name);
   const header=make(dialog,'header');header.className='row between';
-  make(header,'h2','Pay rules · '+t.name);
+  make(header,'h2','Salary · '+t.name);
   button(header,'Close',()=>dialog.close());
   const pane=make(dialog,'div');pane.textContent='Loading pay rules…';
   const current=()=>dialog.open&&live(run)&&teacher?.id===t.id;
