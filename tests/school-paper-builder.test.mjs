@@ -33,7 +33,7 @@ test('draft text stays text and manual headings, runs, lists, table and graph re
 test('owner can create, save and reopen an editable draft through callbacks',async()=>{
  const {mountPaperBuilder}=await import('../school-paper-builder.mjs');
  class Interactive extends Node{
-  constructor(tag){super(tag);this.ownerDocument=browser;this.listeners={};this.classList={add(){},remove(){}};}
+  constructor(tag){super(tag);this.ownerDocument=browser;this.listeners={};this.dataset={};this.classList={add(){},remove(){},toggle(){}};}
   addEventListener(k,fn){this.listeners[k]=fn;}
   replaceChildren(...items){this.kids=items;}
   scrollIntoView(){}
@@ -54,11 +54,28 @@ test('owner can create, save and reopen an editable draft through callbacks',asy
  const preview=flat(root).find(n=>n.className?.includes('paper-preview-panel'));
  assert.equal(details.hidden,false);assert.equal(content.hidden,true);assert.equal(preview.hidden,true);
  pick('button','Continue to paper content').listeners.click();
+ const numberOfSections=pick('label','Number of sections').kids[0];numberOfSections.value='2';numberOfSections.listeners.change();
+ assert.ok(pick('label','Section 2 heading'));
+ const questions=pick('label','Questions in section 2').kids[0];questions.value='3';questions.listeners.change();
+ assert.ok(pick('label','Question 3'));
  assert.equal(details.hidden,true);assert.equal(content.hidden,false);assert.equal(pick('button','2  Paper content').attrs['aria-current'],'step');
  const manual=flat(root).find(n=>n.tag==='button'&&n.kids.some(k=>k.textContent==='Manual formatting'));
  manual.listeners.click();
  assert.equal(manual.attrs['aria-pressed'],'true');assert.ok(flat(root).some(n=>n.className?.includes('paper-manual-editor')&&!n.hidden));
+ assert.ok(flat(root).some(n=>n.attrs.contenteditable==='plaintext-only'),'blank Manual starts with a writable paragraph');
  pick('button','3  A4 preview').listeners.click();assert.equal(preview.hidden,false);
  assert.equal(pick('button','3  A4 preview').attrs['aria-current'],'step');
 
+});
+
+test('automatic paper settings support class, identity fields, marks visibility and continuous numbering',()=>{
+ const model=normalizePaper({version:1,mode:'auto',title:'Paper',className:'Grade 8 A',
+  format:{identity:true,showMarks:false,numbering:'continuous'},
+  sections:[{name:'Section A',questions:[{text:'First',marks:'5'}]},{name:'Section B',questions:[{text:'Second',marks:'10'}]}]});
+ const view=renderPaper(dom,model,{schoolName:'Fixture School'});
+ const rendered=flat(view);
+ assert.ok(rendered.some(n=>n.textContent?.includes('Grade 8 A')));
+ assert.ok(rendered.some(n=>n.textContent?.includes('Student name')));
+ assert.equal(rendered.filter(n=>n.tagName==='OL'||n.tag==='ol').at(-1)?.start,2);
+ assert.ok(!rendered.some(n=>n.textContent==='[10]'));
 });

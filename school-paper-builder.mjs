@@ -1,11 +1,14 @@
+import {mountManualPaperEditor} from './school-paper-manual-editor.mjs?v=1';
 const kinds=new Set(['paragraph','heading','bullet','number','table','bar','line']);
 const str=(x,max=4000)=>typeof x==='string'?x.slice(0,max):'';
 const rows=(x,n)=>Array.isArray(x)?x.slice(0,n):[];
-const blank=()=>({version:1,mode:'auto',title:'',subject:'',date:'',start:'',end:'',instructions:'',sections:[{name:'Section A',questions:[{text:'',marks:''}]}],blocks:[]});
+const blank=()=>({version:1,mode:'auto',title:'',subject:'',date:'',start:'',end:'',instructions:'',className:'',format:{identity:true,showMarks:true,numbering:'sections'},sections:[{name:'Section A',questions:[{text:'',marks:''}]}],blocks:[]});
 export function normalizePaper(x){
  const doc=blank();if(x?.version!==1)return doc;
  for(const k of ['title','subject','date','start','end','instructions'])doc[k]=str(x[k],k==='instructions'?4000:k==='title'?140:180);
  doc.mode=x.mode==='manual'?'manual':'auto';
+ doc.className=str(x.className,80);
+ doc.format={identity:x.format?.identity===true,showMarks:x.format?.showMarks!==false,numbering:x.format?.numbering==='continuous'?'continuous':'sections'};
  doc.sections=rows(x.sections,12).map(s=>({name:str(s?.name,120),questions:rows(s?.questions,50).map(q=>({text:str(q?.text),marks:str(q?.marks,12)}))}));
  doc.blocks=rows(x.blocks,100).filter(b=>kinds.has(b?.kind)).map(b=>({
   kind:b.kind,text:str(b.text),bold:b.bold===true,italic:b.italic===true,underline:b.underline===true,
@@ -54,13 +57,20 @@ function content(doc,block,n){
 export function renderPaper(doc,model,{schoolName='',timeZone='',subjects=[]}={}){
  const details=paperDetails(model,subjects),sheet=piece(doc,'article','','paper-a4'),header=piece(doc,'header','','paper-sheet-header');
  header.append(piece(doc,'p',schoolName,'paper-school-name'),piece(doc,'h1',model.title||'Examination paper'));
- const meta=[details.subject,model.date,model.start&&model.end?model.start+'–'+model.end+(timeZone?' ('+timeZone+')':''):'',details.minutes===null?'':details.minutes+' minutes',model.mode==='auto'&&details.total!==null?'Total marks: '+details.total:''];
+ const meta=[details.subject,model.className,model.date,model.start&&model.end?model.start+'–'+model.end+(timeZone?' ('+timeZone+')':''):'',details.minutes===null?'':details.minutes+' minutes',model.mode==='auto'&&details.total!==null?'Total marks: '+details.total:''];
  header.append(piece(doc,'p',meta.filter(Boolean).join(' · '),'paper-sheet-meta'));sheet.append(header);
+ if(model.format?.identity===true){
+  const identity=piece(doc,'div','','paper-identity');
+  identity.append(piece(doc,'span','Student name: ________________________'),piece(doc,'span','Roll number: ______________'));
+  sheet.append(identity);
+ }
  if(model.instructions)sheet.append(piece(doc,'p',model.instructions,'paper-instructions'));
  if(model.mode==='auto'){
+  let next=1;
   for(const s of model.sections){const section=piece(doc,'section','','paper-question-section'),list=piece(doc,'ol');
+   if(model.format?.numbering==='continuous')list.start=next;
    section.append(piece(doc,'h2',s.name||'Section'));
-   for(const q of s.questions){const li=piece(doc,'li'),row=piece(doc,'div','','paper-question');row.append(piece(doc,'span',q.text));if(q.marks.trim())row.append(piece(doc,'small','['+q.marks+']'));li.append(row);list.append(li);}
+   for(const q of s.questions){const li=piece(doc,'li'),row=piece(doc,'div','','paper-question');row.append(piece(doc,'span',q.text));if(model.format?.showMarks!==false&&q.marks.trim())row.append(piece(doc,'small','['+q.marks+']'));li.append(row);list.append(li);next++;}
    section.append(list);sheet.append(section);
   }
  }else{
@@ -84,7 +94,7 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
  if(!active())return;
  const doc=root.ownerDocument,ctx={schoolName,timeZone,subjects},e=(tag,text,cls)=>piece(doc,tag,text,cls);
  if(!doc.querySelector('link[data-paper-style]')){
-  const style=doc.createElement('link');style.rel='stylesheet';style.href='./school-paper-builder.css?v=studio-1';
+  const style=doc.createElement('link');style.rel='stylesheet';style.href='./school-paper-builder.css?v=paper-formats-1';
   style.setAttribute('data-paper-style','');doc.head.append(style);
  }
  const bar=e('header','','paper-studio-header'),status=e('p','','note'),drafts=e('div','','paper-drafts-list'),
@@ -115,7 +125,7 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
  for(const [key,label] of [['details','1  Paper details'],['content','2  Paper content'],['preview','3  A4 preview']]){
   const node=b(label,()=>setStep(key),'paper-step');stepButtons.set(key,node);flow.append(node);
  }
- for(const [key,label,detail] of [['auto','Auto formatting','Build from sections and questions'],['manual','Manual formatting','Lay out the paper with editing blocks']]){
+ for(const [key,label,detail] of [['auto','Auto formatting','Build from sections and questions'],['manual','Manual formatting','Type and format directly on the paper']]){
   const node=b('',()=>{if(active()&&model.mode!==key){model.mode=key;change(true);}},'paper-mode-option');
   node.append(e('strong',label),e('small',detail));modeButtons.set(key,node);mode.append(node);
  }
@@ -132,80 +142,51 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   return [wrap,i];
  }
  const f=(label,val,write,opts)=>field(label,val,write,opts)[0];
- function erase(arr,i){arr.splice(i,1);change(true);}
- const newBlock=kind=>({kind,text:'',bold:false,italic:false,underline:false,marks:[],cells:[['',''],['','']],points:[{label:'',value:''}]});
  function draw(){
   if(!active())return;
   meta=e('section','','card stack paper-detail-card');const fields=e('div','','paper-fields');
   meta.append(e('h2','Paper details'),e('p','Set the header and exam timing shown on the printed paper.','muted'));
-  const specs=[['Paper title','title'],['Subject','subject',{options:[['','Select subject'],...subjects.map(s=>[s.id,s.name])]}],['Exam date','date',{type:'date'}],['Start time','start',{type:'time'}],['End time','end',{type:'time'}]];
-  for(const [label,key,opts] of specs)fields.append(f(label,model[key],v=>model[key]=str(v,key==='title'?140:180),opts));
+  const specs=[['Paper title','title'],['Class / grade (optional)','className'],['Subject','subject',{options:[['','Select subject'],...subjects.map(s=>[s.id,s.name])]}],['Exam date','date',{type:'date'}],['Start time','start',{type:'time'}],['End time','end',{type:'time'}]];
+  for(const [label,key,opts] of specs)fields.append(f(label,model[key],v=>model[key]=str(v,key==='title'?140:key==='className'?80:180),opts));
   meta.append(fields,e('p','School: '+schoolName+(timeZone?' · Times use '+timeZone:''),'muted'),f('Instructions',model.instructions,v=>model.instructions=v,{area:true}));
-  meta.append(b('Continue to paper content',()=>setStep('content',true),'action paper-next'));
+  const format=e('fieldset','','paper-format-options'),legend=e('legend','Print settings');
+  function toggle(title,key){const label=e('label'),box=e('input');box.type='checkbox';box.checked=model.format[key];box.addEventListener('change',()=>{model.format[key]=box.checked;change();});label.append(box,e('span',title));return label;}
+  format.append(legend,toggle(' Student name and roll number fields','identity'));
+  if(model.mode==='auto')format.append(toggle(' Marks beside each question','showMarks'),
+   f('Question numbering',model.format.numbering,v=>model.format.numbering=v,{options:[['sections','Restart in each section'],['continuous','Continue through the whole paper']]}));
+  meta.append(format,b('Continue to paper content',()=>setStep('content',true),'action paper-next'));
   for(const [key,node] of modeButtons)node.setAttribute('aria-pressed',String(model.mode===key));
   main=e('section','',model.mode==='manual'?'card stack paper-manual-editor':'card stack paper-guided-editor');
   if(model.mode==='auto'){
-   main.append(e('h2','Sections and questions'),e('p','Add as many sections and questions as you need, then choose Create paper.','muted'));
+   main.append(e('h2','Set up sections and questions'),e('p','Choose how many sections you need, then set the number of questions in each section.','muted'));
+   function countField(title,entries,max,make,hasContent){
+    const label=e('label',title),pick=e('select'),previous=entries.length;
+    for(let i=1;i<=max;i++){const option=e('option',String(i));option.value=String(i);pick.append(option);}
+    pick.value=String(Math.max(1,previous));
+    pick.addEventListener('change',()=>{
+     if(!active())return;const next=Number(pick.value);
+     if(!Number.isInteger(next)||next<1||next>max)return;
+     if(next<previous&&entries.slice(next).some(hasContent)&&!doc.defaultView.confirm('This will remove questions you’ve already entered. Continue?')){pick.value=String(previous);return;}
+     if(next<previous)entries.splice(next);else while(entries.length<next)entries.push(make(entries.length));
+     change(true);
+    });label.append(pick);return label;
+   }
+   const filled=q=>Boolean(q.text.trim()||q.marks.trim()),newQ=()=>({text:'',marks:''});
+   main.append(countField('Number of sections',model.sections,12,i=>({name:'Section '+String.fromCharCode(65+i),questions:[newQ()]}),s=>s.questions.some(filled)));
    model.sections.forEach((s,si)=>{
-    const box=e('section','','paper-editor-block stack'),controls=e('div','','row');
-    controls.append(b('Remove section',()=>erase(model.sections,si)));
-    box.append(f('Section '+(si+1)+' heading',s.name,v=>s.name=str(v,120)),controls);
+    const box=e('section','','paper-editor-block stack'),controls=e('div','','paper-fields');
+    controls.append(f('Section '+(si+1)+' heading',s.name,v=>s.name=str(v,120)),
+     countField('Questions in section '+(si+1),s.questions,50,newQ,filled));box.append(controls);
     s.questions.forEach((q,qi)=>{
      const row=e('div','','paper-question-editor');
-     row.append(f('Question '+(qi+1),q.text,v=>q.text=v,{area:true}),f('Marks',q.marks,v=>q.marks=str(v,12)),b('Remove question',()=>erase(s.questions,qi)));box.append(row);
+     row.append(f('Question '+(qi+1),q.text,v=>q.text=v,{area:true}),f('Marks (optional)',q.marks,v=>q.marks=str(v,12)));box.append(row);
     });
-    if(s.questions.length<50)box.append(b('Add question',()=>{s.questions.push({text:'',marks:''});change(true);}));
     main.append(box);
    });
-   if(model.sections.length<12)main.append(b('Add section',()=>{model.sections.push({name:'Section '+String.fromCharCode(65+model.sections.length),questions:[{text:'',marks:''}]});change(true);}));
   }else{
-   const add=e('div','','row paper-insert-tools');add.setAttribute('aria-label','Insert paper content');
-   main.append(e('h2','Paper editor'),e('p','Add content blocks. To format part of a paragraph, select text before using the formatting buttons. The A4 preview updates as you type.','muted'));
-   for(const [kind,label] of [['paragraph','Paragraph'],['heading','Heading'],['bullet','Bullet item'],['number','Numbered item'],['table','Table'],['bar','Bar graph'],['line','Line graph']])add.append(b(label,()=>{if(model.blocks.length<100){model.blocks.push(newBlock(kind));change(true);}}));
-   main.append(add);
-   model.blocks.forEach((v,j)=>{
-    const box=e('section','','paper-editor-block stack'),options=e('div','','row');
-    options.append(e('strong',v.kind==='bullet'?'Bullet item':v.kind==='number'?'Numbered item':v.kind==='bar'?'Bar graph':v.kind==='line'?'Line graph':v.kind));
-    for(const [shift,label] of [[-1,'Move up'],[1,'Move down']])if(model.blocks[j+shift])options.append(b(label,()=>{[model.blocks[j],model.blocks[j+shift]]=[model.blocks[j+shift],model.blocks[j]];change(true);}));
-    options.append(b('Remove block',()=>erase(model.blocks,j)));box.append(options);
-    if(v.kind==='table'){
-     for(let r=0;r<v.cells.length;r++){
-      const group=e('div','','paper-table-editor');
-      v.cells[r].forEach((cell,c)=>group.append(f((r===0?'Header':'Row '+r)+', column '+(c+1),cell,x=>v.cells[r][c]=str(x,300))));
-      if(r>0)group.append(b('Remove row',()=>erase(v.cells,r)));box.append(group);
-     }
-     if(v.cells.length<20)box.append(b('Add row',()=>{v.cells.push(v.cells[0].map(()=>''));change(true);}));
-     if(v.cells[0]?.length<10)box.append(b('Add column',()=>{v.cells.forEach(row=>row.push(''));change(true);}));
-     if(v.cells[0]?.length>1)box.append(b('Remove last column',()=>{v.cells.forEach(row=>row.pop());change(true);}));
-    }else if(v.kind==='bar'||v.kind==='line'){
-     v.points.forEach((p,i)=>{
-      const line=e('div','','paper-table-editor');line.append(f('Label '+(i+1),p.label,x=>p.label=str(x,40)),f('Value '+(i+1),p.value,x=>p.value=str(x,24)),b('Remove value',()=>erase(v.points,i)));box.append(line);
-     });
-     if(v.points.length<20)box.append(b('Add value',()=>{v.points.push({label:'',value:''});change(true);}));
-    }else{
-     const [inputWrap,i]=field('Text',v.text,text=>{
-      const old=v.text;let from=0,tail=0;
-      while(from<Math.min(old.length,text.length)&&old[from]===text[from])from++;
-      while(tail<Math.min(old.length-from,text.length-from)&&old[old.length-1-tail]===text[text.length-1-tail])tail++;
-      const oldEnd=old.length-tail,newEnd=text.length-tail,delta=newEnd-oldEnd;
-      const move=index=>index<=from?index:index>=oldEnd?index+delta:newEnd;
-      v.marks=v.marks.map(mark=>({...mark,start:move(mark.start),end:move(mark.end)})).filter(m=>m.end>m.start);
-      v.text=text;
-     },{area:true});
-     const tools=e('div','','row');
-     for(const [style,label] of [['bold','Bold'],['italic','Italic'],['underline','Underline']]){
-      const apply=b(label,()=>{
-       const start=i.selectionStart,end=i.selectionEnd;
-       if(end>start){const prior=v.marks.findIndex(m=>m.style===style&&m.start===start&&m.end===end);if(prior>=0)v.marks.splice(prior,1);else if(v.marks.length<120)v.marks.push({start,end,style});i.focus();i.setSelectionRange(start,end);}
-       else v[style]=!v[style];
-       apply.setAttribute('aria-pressed',String(v[style]));change();
-      });
-      apply.setAttribute('aria-pressed',String(v[style]));tools.append(apply);
-     }
-     box.append(inputWrap,tools);
-    }
-    main.append(box);
-   });
+   main.append(e('h2','Edit on the page'),e('p','Click any text or table cell on the paper to edit it. Select text to format it.','muted'));
+   mountManualPaperEditor(main,{model,schoolName,subjectName:subjects.find(s=>s.id===model.subject)?.name??'',timeZone,
+    onChange:()=>change(),renderGraph:block=>graph(doc,block)});
   }
   main.append(b('Create paper',create,'action paper-next'));
   edit.replaceChildren(meta,main);setStep(step);refreshPreview();
