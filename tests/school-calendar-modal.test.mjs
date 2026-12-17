@@ -10,6 +10,7 @@ class Node{
  focus(){this.ownerDocument.focused=this;}
  showModal(){this.open=true;}
  close(){this.open=false;this.events.close?.();}
+ click(){this.ownerDocument.downloaded=this.download;}
  remove(){}
 }
 const doc={createElement(tag){return new Node(tag,doc);}};
@@ -80,5 +81,23 @@ test('failed saves preserve entries and date; invalid dates do not reach the ser
   assert.ok(byText(dialog,'Couldn’t complete the request. Check the fields and your access.'));
   assert.ok(dialog.open);assert.equal(name.value,'Keep this entry');assert.equal(form.hidden,false);
   assert.ok(byText(dialog,dateLabel(4)));assert.equal(calls.length,2);
+ }finally{cleanup();}
+});
+
+test('student can export a published event without an API write',async()=>{
+ const {root,calls,cleanup}=await fixture(['student']);
+ try{
+  const dialog=collect(root,n=>n.tag==='dialog')[0];
+  tile(root,4).events.click();
+  const button=byText(dialog,'Add to calendar');
+  assert.equal(button.type,'button');
+  assert.equal(button.attrs['aria-label'],'Add Existing event to calendar');
+  button.events.click();
+  assert.equal(doc.downloaded,'school-event.ics');
+  assert.ok(dialog.open);
+  assert.ok(calls.every(c=>c.options.method==='GET'));
+  byText(dialog,'Close').events.click();
+  tile(root,5).events.click();
+  assert.equal(byText(dialog,'Add to calendar'),undefined);
  }finally{cleanup();}
 });

@@ -494,6 +494,8 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .school-calendar-dialog-body{padding:1rem 1.2rem 1.2rem}
 .school-calendar-day .school-calendar-event-stack{padding:0;list-style:none;margin:0}
 .school-calendar-event-card,.school-calendar-no-events{display:flex;justify-content:space-between;align-items:flex-start;gap:.7rem;margin:0 0 .75rem;padding:.8rem;border:1px solid #dde9ef;border-radius:.7rem;background:#fff}
+.school-calendar-event-card{flex-wrap:wrap}
+.school-calendar-event-actions{display:flex;flex-wrap:wrap;gap:.5rem}
 .school-calendar-event-card p{margin:.23rem 0;font-size:.86rem;color:#3e5568}
 .school-calendar-draft{display:inline-block;background:#fff3df;color:#654619;border-radius:1rem;font-size:.75rem;padding:.1rem .5rem}
 .school-calendar-event-editor{margin:.9rem 0 0;padding:1rem;border-radius:.75rem;background:#f4f9fc}

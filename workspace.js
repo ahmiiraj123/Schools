@@ -1068,7 +1068,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const mod=await import('./school-campus-services.mjs');if(!still(run))return;
   await mod.mountSchoolCampusServices(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles,mode:name==='Hostel'?'hostel':'canteen'});
  }else if(name==='Calendar'||name==='Progression & alumni'){
-  await import('./school-calendar-progression.js?v=date-dialog-1');if(!still(run))return;
+  await import('./school-calendar-progression.js?v=event-export-1');if(!still(run))return;
   if(name==='Progression & alumni')pane.insertAdjacentHTML('beforebegin',button('Back to Students','Students'));
   reportCleanup=window.mountSchoolsCalendarProgression(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles,mode:name==='Calendar'?'calendar':'progression'});
  }else if(name==='Nurse follow-ups'){
