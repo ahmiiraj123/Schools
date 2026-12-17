@@ -1,4 +1,5 @@
 import {monthDays,dayEvents,monthWindow} from "./school-calendar-month.mjs?v=1";
+import {calendarEventFile} from "./school-calendar-export.mjs?v=1";
 (() => {
 "use strict";
 const allowed=["owner","principal","vice_principal","administrator"];
@@ -88,7 +89,22 @@ window.mountSchoolsCalendarProgression=function(container,{url,key,token,getToke
        const description=add(item,"div");add(description,"strong",event.title);
        add(description,"p",formatDate(event.starts_at)+" to "+formatDate(event.ends_at));
        if(!event.published)add(description,"span","Draft").className="school-calendar-draft";
-       if(can){const b=add(item,"button","Edit");b.type="button";b.className="quiet";b.disabled=saving;
+       const actions=add(item,"div");actions.className="school-calendar-event-actions";
+       if(event.published){
+        const b=add(actions,"button","Add to calendar");b.type="button";b.className="quiet";
+        b.setAttribute("aria-label","Add "+event.title+" to calendar");
+        b.addEventListener("click",()=>{
+         if(!active()||!dlg.open||!selected)return;
+         try{
+          const contents=calendarEventFile(event,schoolId);
+          const href=URL.createObjectURL(new Blob([contents],{type:"text/calendar;charset=utf-8"}));
+          const link=add(item,"a");link.hidden=true;link.href=href;link.download="school-event.ics";
+          try{link.click();notice.textContent="Open the downloaded event in your calendar, then save it.";}
+          finally{link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);}
+         }catch{notice.textContent="Couldn’t download this calendar event.";}
+        },{signal});
+       }
+       if(can){const b=add(actions,"button","Edit");b.type="button";b.className="quiet";b.disabled=saving;
         b.setAttribute("aria-label","Edit "+event.title);b.addEventListener("click",()=>startEdit(event,b),{signal});}
       }
      }
