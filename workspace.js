@@ -696,10 +696,12 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Create Paper'&&role('owner')){
   const school=state.school.id, account=state.account?.id, schoolName=state.school.name;
   const active=()=>still(run)&&state.screen==='Create Paper'&&state.school?.id===school&&state.account?.id===account&&role('owner');
-  const [paper,subjects,settings]=await Promise.all([
-   import('./school-paper-builder.mjs?v=paper-formats-1'),
+  const [paper,subjects,settings,classes,letterhead]=await Promise.all([
+   import('./school-paper-builder.mjs?v=reference-1'),
    records('school_subjects','id,name',{school,limit:1000,order:'name.asc,id.asc',allBranches:true}),
-   records('school_settings','timezone',{school,limit:1,allBranches:true})
+   records('school_settings','timezone',{school,limit:1,allBranches:true}),
+   records('school_classes','name',{school,limit:1000,order:'name.asc,id.asc',allBranches:true}),
+   rpc('schools_paper_letterhead',{p_school_id:school,p_action:'read'}).catch(()=>null)
   ]);
   if(!active())return;
   screen.innerHTML=title(name,'Create a private exam paper manually or format it from sections and questions.');
@@ -709,13 +711,18 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    return rpc('schools_paper_drafts',{p_school_id:school,p_action:action,...args});
   };
   await paper.mountPaperBuilder(pane,{active,schoolName,timeZone:settings?.[0]?.timezone??'UTC',subjects:Array.isArray(subjects)?subjects:[],
+   classNames:Array.isArray(classes)?classes.map(c=>c.name):[],letterhead,
+   saveLetterhead:letterhead&&typeof letterhead.logo==='string'?input=>{
+    if(!active())throw new ApiError(403);
+    return rpc('schools_paper_letterhead',{p_school_id:school,p_action:'save',p_input:input});
+   }:null,
    list:()=>call('list'),
    load:id=>{if(!uuid(id))throw new ApiError(400);return call('read',{p_id:id});},
    save:({id,title,document,updated_at})=>{
     if(id!==null&&!uuid(id))throw new ApiError(400);
     return call('save',{p_id:id,p_title:title,p_document:document,p_updated_at:updated_at});
    },
-   errorText:e=>e?.code==='40001'?'This draft changed in another tab. Reopen it to get the latest version.':nameError(e)
+   errorText:e=>e?.code==='40001'?'This draft or letterhead changed in another tab. Reopen Create Paper to get the latest version.':nameError(e)
   });
   return;
  }
