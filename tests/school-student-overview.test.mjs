@@ -9,10 +9,11 @@ const doc={createElement:tag=>new N(tag)};
 const all=n=>[n,...n.children.flatMap(all)];
 const find=(node,text)=>all(node).find(n=>n.textContent===text);
 const sources={
+ now:()=>Date.parse('2026-12-16T04:15:00Z'),
  loadToday:async()=>({time_zone:'Asia/Karachi',server_now:'2026-12-16T04:15:00Z',periods:[
  {subject_name:'Mathematics',begins_at:'2026-12-16T04:00:00Z',ends_at:'2026-12-16T04:30:00Z',room:'4'}]}),
- loadLearning:async()=>[{published:true,due_at:'2099-12-16T08:00:00Z',title:'Upcoming quiz',submission_type:'quiz'},
- {published:false,due_at:'2099-12-16T08:00:00Z',title:'Hidden draft'},{published:true,due_at:'2000-12-16T08:00:00Z',title:'Expired'}],
+ loadLearning:async()=>[{published:true,due_at:'2026-12-16T08:00:00Z',title:'Upcoming quiz',submission_type:'quiz'},
+ {published:false,due_at:'2026-12-16T08:00:00Z',title:'Hidden draft'},{published:true,due_at:'2000-12-16T08:00:00Z',title:'Expired'}],
  loadResults:async()=>[{title:'Missed quiz',status:'not_attempted',marks:null,max_marks:5}],
  loadAttendance:async()=>({attendance_percent:0})
 };
@@ -32,7 +33,7 @@ test('partial failure leaves the other cards available',async()=>{
 test('a late response after navigating away cannot render student data',async()=>{
  const root=new N('main');let active=true,done;
  const loading=mountStudentOverview(root,{...sources,current:()=>active,go(){},loadLearning:()=>new Promise(resolve=>{done=resolve;})});
- active=false;done([{published:true,due_at:'2099-12-16T08:00:00Z',title:'Late work'}]);await loading;
+ active=false;done([{published:true,due_at:'2026-12-16T08:00:00Z',title:'Late work'}]);await loading;
  assert.ok(!find(root,'Late work'));
 });
 test('prioritizes the next lesson and shows attendance on a bounded meter',async()=>{
@@ -41,8 +42,32 @@ test('prioritizes the next lesson and shows attendance on a bounded meter',async
  {subject_name:'Science',begins_at:'2026-12-16T06:00:00Z',ends_at:'2026-12-16T06:30:00Z'},
  {subject_name:'English',begins_at:'2026-12-16T05:00:00Z',ends_at:'2026-12-16T05:30:00Z'}]})});
  const labels=all(root).filter(n=>n.className==='student-overview-chip').map(n=>n.textContent);
- assert.deepEqual(labels,['Next lesson']);
+ assert.deepEqual(labels,['Next lesson','Due today']);
  const meter=all(root).find(n=>n.tag==='meter');
  assert.equal(meter?.value,0);
  assert.equal(meter?.max,100);
+});
+test('shows only upcoming published work and papers within seven days',async()=>{
+ const root=new N('main');
+ await mountStudentOverview(root,{...sources,current:()=>true,go(){},
+ loadLearning:async()=>[{title:'Too late',published:true,due_at:'2026-12-23T04:15:00Z'},{title:'Due within week',published:true,due_at:'2026-12-23T04:14:59Z'}],
+ loadExams:async()=>[{name:'Midterm',time_zone:'Asia/Karachi',papers:[
+  {subject:'Chemistry',schedule_published:true,scheduled_at:'2026-12-17T09:00:00Z'},
+  {subject:'Hidden paper',schedule_published:false,scheduled_at:'2026-12-17T10:00:00Z'},
+  {subject:'Later paper',schedule_published:true,scheduled_at:'2026-12-24T09:00:00Z'}
+ ]}]});
+ assert.ok(find(root,'Due within week'));assert.ok(!find(root,'Too late'));
+ assert.ok(find(root,'Midterm · Chemistry'));assert.ok(!all(root).some(n=>n.textContent?.includes('Hidden paper')||n.textContent?.includes('Later paper')));
+});
+test('shows normalized marks oldest first, excludes missed scores, and shows recorded absence dates',async()=>{
+ const root=new N('main');
+ await mountStudentOverview(root,{...sources,current:()=>true,go(){},
+ loadResults:async()=>[{title:'Newest',assessment_date:'2026-12-15',status:'pass',marks:9,max_marks:10},
+  {title:'Older',assessment_date:'2026-12-07',status:'pass',marks:3,max_marks:5},
+  {title:'Missed',assessment_date:'2026-12-10',status:'missed',marks:null,max_marks:10}],
+ loadAttendance:async()=>({attendance_percent:75,present:2,late:1,absent:1,excused:1,unmarked:5,days:[
+  {date:'2026-12-14',status:'absent'},{date:'2026-12-15',status:'unmarked'}]})});
+ const trend=all(root).find(n=>n.innerHTML?.includes('Recent scores'));
+ assert.match(trend.innerHTML,/Older.*60%.*Newest.*90%/s);assert.doesNotMatch(trend.innerHTML,/Missed/);
+ assert.ok(find(root,'14 Dec'));assert.ok(!find(root,'15 Dec'));assert.ok(find(root,'75%'));
 });
