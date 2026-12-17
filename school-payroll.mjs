@@ -4,7 +4,7 @@ export function payrollRuleGross(rateMinor,completedUnits,max=1000000000000) {
  const total=Number(rateMinor)*Number(raw);
  return Number.isSafeInteger(total)&&total<=max?total:null;
 }
-export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canApprove=false,canOpenTeachers=false}) {
+export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canApprove=false,canOpenTeachers=false,mountAttendanceReview=null}) {
  const el=(tag,text)=>{const v=document.createElement(tag);if(text!==undefined)v.textContent=text;return v};
  const state=el('p','Loading payroll…'),view=el('section'),runsPanel=el('section');
  root.classList?.add('payroll-workspace');runsPanel.className='card stack payroll-runs-panel';view.className='stack';
@@ -18,7 +18,21 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
   intro.append(el('h2','Teacher salaries'),el('p','Set each teacher’s monthly, daily or hourly rate in Teachers → Salary. This panel is for payroll drafts and payslips.'));
   const link=el('button','Open Teachers');link.type='button';link.className='quiet';link.dataset.target='Teachers';
   if(canOpenTeachers)intro.append(link);
-  root.replaceChildren(intro,runsPanel);
+  if(typeof mountAttendanceReview==='function'){
+   const review=el('details'),body=el('div');review.className='card stack payroll-attendance-review';
+   review.append(el('summary','Create payroll from attendance'),body);
+   let revision=0;
+   review.addEventListener('toggle',async()=>{
+    const n=++revision,current=()=>review.open&&review.isConnected&&revision===n;
+    if(!current()){body.replaceChildren();return;}
+    body.textContent='Loading attendance payroll review…';
+    try{await mountAttendanceReview(body,current,async result=>{
+     if(!current()||result?.status!=='draft')return;
+     await loadRuns();if(current())state.textContent='Attendance payroll draft added. Review and approve it separately.';
+    });}catch{if(current())body.textContent='Could not load the attendance payroll review. Close and reopen to retry.';}
+   });
+   root.replaceChildren(intro,review,runsPanel);
+  }else root.replaceChildren(intro,runsPanel);
  }else root.replaceChildren(runsPanel);
  const encode=encodeURIComponent, base='/rest/v1/', scope='school_id=eq.'+encode(schoolId);
  const money=(x,c)=>{const f=new Intl.NumberFormat(undefined,{style:'currency',currency:c});return f.format(Number(x)/10**f.resolvedOptions().maximumFractionDigits)};
