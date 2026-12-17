@@ -495,9 +495,10 @@ const can={
  Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
 const read={
+ 'Lesson Feedback':studentOnly,'School Performance':()=>role('owner','administrator'),
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
  'Leave':()=>role('student','owner','administrator'),
- 'My profile':()=>role('student','teacher'),'My performance':()=>role('student'),
+ 'My profile':()=>role('student','teacher'),'My performance':()=>role('student','teacher'),
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -506,7 +507,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Employee Attendance','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Employee Attendance','Payroll','Staff access','School settings','Academic settings','School Performance','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -881,7 +882,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   });
   return;
  }
- if(name==='My performance'){
+ if(name==='My performance'&&!role('teacher')){
   const school=state.school.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&role('student');
   screen.innerHTML=title(name,'Your exams, assignments, quizzes, in-class tests and attendance trends.');
@@ -1039,6 +1040,34 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  state.cache={classes,subjects,draft:null,teachers:new Set(),activeClass:null};
  screen.innerHTML=title(name,intros[name])+'<div class="stack">'+drawTimetableDraft(classes,subjects)+refreshButtons()+'</div>';
  setupDraftClass();return;
+ }
+ if(name==='My performance'&&role('teacher')&&!studentOnly()){
+  const schoolId=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===schoolId&&state.account?.id===user&&role('teacher');
+  const call=method=>{
+   if(!current()||!['schools_my_teacher_attendance_summary','schools_my_teacher_feedback_summary'].includes(method))throw new ApiError(403);
+   return rpc(method,{p_school_id:schoolId});
+  };
+  const {mountTeacherPerformance}=await import('./school-teacher-performance.mjs?v=1');if(!current())return;
+  screen.innerHTML=title('My performance','Your staff attendance and anonymous student feedback.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await mountTeacherPerformance(pane,{current,call});
+  return;
+ }
+ if(name==='Lesson Feedback'||name==='School Performance'){
+  const schoolId=state.school.id,user=state.account?.id;
+  const student=name==='Lesson Feedback',eligible=()=>student?studentOnly():role('owner','administrator');
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===schoolId&&state.account?.id===user&&eligible();
+  const call=(method,params={})=>{
+   if(!current()||!(student?['schools_my_lesson_feedback','schools_submit_lesson_feedback']:['schools_school_feedback_summary']).includes(method))throw new ApiError(403);
+   return rpc(method,{...params,p_school_id:schoolId});
+  };
+  const ui=await import('./school-lesson-feedback.mjs?v=1');if(!current())return;
+  screen.innerHTML=title(name,student?'Share optional feedback after an attended class.':'Anonymous monthly ratings for the school environment and resources.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  if(student)await ui.mountLessonFeedback(pane,{current,call});
+  else await ui.mountSchoolPerformance(pane,{current,call});
+  return;
  }
  if(name==='Documents'){
  const row=await loadDocumentIndex(offset);if(!still(run))return;
