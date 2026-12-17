@@ -29,3 +29,7 @@
 .paper-insert-tools button{min-height:40px}.paper-manual-editor{outline:1px solid #dce6f1;border-radius:.25rem;min-height:min(42rem,70vh);padding:clamp(1rem,4vw,3rem);align-content:start}
 .paper-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;padding:.75rem 1rem;background:#fff;border:1px solid #dce6f1;border-radius:.75rem}
 @media(max-width:480px){.paper-mode-switch{grid-template-columns:1fr}.paper-studio-actions{width:100%}.paper-studio-actions>button{flex:1}}
+.paper-format-options{display:flex;flex-wrap:wrap;gap:.6rem 1rem;padding:.75rem;border:1px solid #dce5f0;border-radius:.7rem}
+.paper-format-options label:has(input[type=checkbox]){display:flex;align-items:center;gap:.35rem}
+.paper-format-options input[type=checkbox]{width:auto;margin:0}
+.paper-identity{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;margin:0 0 1rem;font:10pt/1.4 system-ui}
