@@ -632,18 +632,20 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    const classId=Array.isArray(pupils)?pupils[0]?.class_id:null;
    if(!uuid(classId))return [];
    const q=new URLSearchParams({select:'id,title,due_at,submission_type,published',school_id:'eq.'+school,class_id:'eq.'+classId,
-    published:'eq.true',due_at:'gte.'+new Date().toISOString(),order:'due_at.asc,id.asc',limit:'5'});
+    published:'eq.true',due_at:'gte.'+new Date().toISOString(),order:'due_at.asc,id.asc',limit:'50'});
+   q.append('due_at','lt.'+new Date(Date.now()+7*86400000).toISOString());
    return api('/rest/v1/school_assignments?'+q);
   };
-  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=charts-1');if(!current())return;
-  screen.innerHTML=title(name,'Your school day, upcoming work and latest results.')+
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=student-insights-1');if(!current())return;
+  screen.innerHTML=title(name,'Your school day, deadlines, exam dates, recent marks and attendance.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   await mountStudentOverview(pane,{current,loadLearning,errorText:nameError,
    loadToday:()=>bound('schools_timetable_today',{p_branch_id:null}),
-   loadResults:()=>bound('schools_assessment_performance',{p_student_id:null,p_branch_id:null,p_limit:1,p_offset:0}),
+   loadExams:()=>bound('schools_exam_feed',{p_branch_id:null,p_view:'upcoming',p_limit:51,p_offset:0}),
+   loadResults:()=>bound('schools_assessment_performance',{p_student_id:null,p_branch_id:null,p_limit:20,p_offset:0}),
    loadAttendance:()=>bound('schools_my_attendance_summary',{p_period:'month',p_anchor:null}),
-   go:target=>{if(current()&&['Attendance','Learning','Timetable','My performance'].includes(target))void openPage(target);}
+   go:target=>{if(current()&&['Attendance','Learning','Timetable','My performance','Exams'].includes(target))void openPage(target);}
   });
   return;
  }
