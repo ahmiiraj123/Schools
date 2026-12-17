@@ -77,7 +77,14 @@
  .ttable-grid-period strong,.ttable-grid-period span,.ttable-grid-period small{display:block}.ttable-grid-period small{font-size:8pt;color:#333}
 }
 
+.school-account-actions{display:inline-flex;align-items:center;gap:.4rem;flex:none}
+.school-account-actions:has(#signout[hidden]),.school-profile-icon[hidden]{display:none}
+.school-profile-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;padding:0;border:1px solid #c8dbe1;border-radius:50%;background:#f3f8fa;color:#274d60}
+.school-profile-icon svg{width:22px;height:22px}
+.school-profile-icon:hover,.school-profile-icon[aria-current="page"]{background:#e0eff5;border-color:#85b4cb;color:#193b50}
+.school-profile-icon:focus-visible{outline:2px solid #1876a6;outline-offset:2px}
 /* Expanding sign-out treatment inspired by vinodjangid07 on Uiverse (thin-duck-22). */
+.school-account-actions:has(.school-profile-icon:not([hidden])) .school-signout-slot{width:100px}
 .school-signout-slot{position:relative;display:inline-block;flex:none;width:112px;height:44px}
 .school-signout-slot:has(>[hidden]){display:none}
 .school-signout{position:absolute;inset:0 0 0 auto;display:inline-flex;align-items:center;justify-content:flex-start;width:44px;height:44px;padding:0;overflow:hidden;border:0;border-radius:999px;background:#b42338;color:#fff;box-shadow:0 2px 5px #81192a29}

@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {assignmentGradingRule} from '../school-assignment-gradebook.mjs';
 import {renderSchoolAdminOverview} from '../school-admin-overview.mjs';
+const html=readFileSync(new URL('../app.html',import.meta.url),'utf8');
+assert.match(html,/<span class="school-account-actions"><button[^>]+id="my-profile"[^>]+aria-label="My profile"[^>]+hidden[^]*?<span class="school-signout-slot"><button[^>]+id="signout"/);
 const app=readFileSync(new URL('../workspace.js',import.meta.url),'utf8');
 const el=()=>({events:{},textContent:'',innerHTML:'',value:'',open:false,isConnected:true,
-  addEventListener(n,f){this.events[n]=f},setAttribute(){},focus(){},reset(){},
+  addEventListener(n,f){this.events[n]=f},setAttribute(){},removeAttribute(){},focus(){},reset(){},
   replaceChildren(...children){this.innerHTML='';this.children=children},showModal(){this.open=true},close(){this.open=false;this.events.close?.({})},append(...children){(this.children??=[]).push(...children)},style:{},
   querySelectorAll(){return []},querySelector(s){if(s==='form[data-family=meetingRequest]'&&!this.innerHTML.includes('data-family="meetingRequest"'))return null;return (this.lookup??={})[s]??=el()},classList:{toggle(){},contains(){return false}},
   scrollIntoView(){},
@@ -673,7 +675,10 @@ showRequests();await new Promise(resolve=>setImmediate(resolve));
 await loginReviewMount.call({p_branch_id:'wrong'});
 assert.equal(JSON.parse(requests.at(-1).body).p_branch_id,'selected-branch');
 $('student-requests-dialog').close();
-ctx.resetSession();role='student';await signin();await ctx.openPage('My profile');
+ctx.resetSession();assert.equal($('my-profile').hidden,true);role='student';await signin();
+assert.equal($('my-profile').hidden,false);
+assert.doesNotMatch($('nav').innerHTML,/My profile/);
+await $('my-profile').events.click();
 assert.equal(studentMount.studentId,null);assert.equal(studentMount.own,true);
 await ctx.openPage('Learning');assert.match($('screen').innerHTML,/data-learning-view="in_class"/);
 await learningTab('in_class');assert.match($('screen').innerHTML,/my-in-class-results/);
@@ -698,6 +703,7 @@ assert.equal(requests.length,beforeEnrol);
 ctx.resetSession();role='principal';await signin();await ctx.openPage('Students');
 assert.doesNotMatch($('screen').innerHTML,/enrolStudent|data-student-details/);
 assert.doesNotMatch($('nav').innerHTML,/Student requests|My profile/);
+assert.equal($('my-profile').hidden,true);
 
 ctx.state.branch={id:'first',name:'Main branch'};
 await ctx.openPage('Admissions');
@@ -898,8 +904,9 @@ assert.ok(requests.some(r=>r.path.endsWith('schools_teacher_student_directory')&
 await ctx.openPage('Overview');
 assert.ok(teacherOverviewMount.current());
 assert.ok(teacherOverviewMount.panels.includes('students'));
-assert.match($('nav').innerHTML,/My profile/);
-await ctx.openPage('My profile');assert.equal(teacherProfileMount.schoolId,'tenant-a');
+assert.doesNotMatch($('nav').innerHTML,/My profile/);
+assert.equal($('my-profile').hidden,false);
+await $('my-profile').events.click();assert.equal(teacherProfileMount.schoolId,'tenant-a');
 assert.equal(teacherProfileMount.current(),true);
 assert.match($('screen').innerHTML,/Manage your personal teacher profile/);
 const profileToken=teacherProfileMount.getToken;
