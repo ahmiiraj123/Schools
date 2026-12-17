@@ -497,13 +497,13 @@ const read={
  'My profile':()=>role('student','teacher'),'My performance':()=>role('student'),
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
- 'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
+ 'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
  'School settings':can['School settings'],'Academic settings':()=>true,'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -688,6 +688,32 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   ]);
   if(!still(run)||state.school?.id!==school||(state.branch?.id??null)!==branch||!branchManager())return;
   screen.innerHTML=title(name,'')+ui.renderSchoolAdminOverview(stats)+refreshButtons();
+  return;
+ }
+ if(name==='Create Paper'&&role('owner')){
+  const school=state.school.id, account=state.account?.id, schoolName=state.school.name;
+  const active=()=>still(run)&&state.screen==='Create Paper'&&state.school?.id===school&&state.account?.id===account&&role('owner');
+  const [paper,subjects,settings]=await Promise.all([
+   import('./school-paper-builder.mjs?v=1'),
+   records('school_subjects','id,name',{school,limit:1000,order:'name.asc,id.asc',allBranches:true}),
+   records('school_settings','timezone',{school,limit:1,allBranches:true})
+  ]);
+  if(!active())return;
+  screen.innerHTML=title(name,'Create a private exam paper manually or format it from sections and questions.');
+  const pane=document.createElement('section');screen.append(pane);
+  const call=(action,args={})=>{
+   if(!active())throw new ApiError(403);
+   return rpc('schools_paper_drafts',{p_school_id:school,p_action:action,...args});
+  };
+  await paper.mountPaperBuilder(pane,{active,schoolName,timeZone:settings?.[0]?.timezone??'UTC',subjects:Array.isArray(subjects)?subjects:[],
+   list:()=>call('list'),
+   load:id=>{if(!uuid(id))throw new ApiError(400);return call('read',{p_id:id});},
+   save:({id,title,document,updated_at})=>{
+    if(id!==null&&!uuid(id))throw new ApiError(400);
+    return call('save',{p_id:id,p_title:title,p_document:document,p_updated_at:updated_at});
+   },
+   errorText:e=>e?.code==='40001'?'This draft changed in another tab. Reopen it to get the latest version.':nameError(e)
+  });
   return;
  }
  if(state.branch&&branchTools&&name!=='Subjects'&&!planner&&!branchTools.scopedPages.has(name)){
