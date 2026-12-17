@@ -35,3 +35,14 @@ test('a late response after navigating away cannot render student data',async()=
  active=false;done([{published:true,due_at:'2099-12-16T08:00:00Z',title:'Late work'}]);await loading;
  assert.ok(!find(root,'Late work'));
 });
+test('prioritizes the next lesson and shows attendance on a bounded meter',async()=>{
+ const root=new N('main');
+ await mountStudentOverview(root,{...sources,current:()=>true,go(){},loadToday:async()=>({time_zone:'Asia/Karachi',server_now:'2026-12-16T04:15:00Z',periods:[
+ {subject_name:'Science',begins_at:'2026-12-16T06:00:00Z',ends_at:'2026-12-16T06:30:00Z'},
+ {subject_name:'English',begins_at:'2026-12-16T05:00:00Z',ends_at:'2026-12-16T05:30:00Z'}]})});
+ const labels=all(root).filter(n=>n.className==='student-overview-chip').map(n=>n.textContent);
+ assert.deepEqual(labels,['Next lesson']);
+ const meter=all(root).find(n=>n.tag==='meter');
+ assert.equal(meter?.value,0);
+ assert.equal(meter?.max,100);
+});

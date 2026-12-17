@@ -307,7 +307,14 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .student-overview-grid>section{display:flex;flex-direction:column;align-items:flex-start}
 .student-overview-grid>section>button{margin-top:auto}
 .student-overview-list{list-style:none;margin:0;padding:0}
-.student-overview-list li{padding:.35rem 0}
+.student-overview-card{gap:.75rem;min-width:0}
+.student-overview-card h2{margin:0;font-size:1.1rem}
+.student-overview-card>div{width:100%;min-width:0}
+.student-overview-list li{padding:.6rem 0;overflow-wrap:anywhere}
+.student-overview-list li+li{border-top:1px solid var(--line,#dde5e0)}
+.student-overview-chip{display:inline-flex;margin-top:.4rem;border-radius:1rem;padding:.2rem .55rem;background:#e3f2e9;color:#1a5337;font-size:.78rem;font-weight:700}
+.student-overview-meter{display:block;width:100%;height:1rem;margin:.45rem 0;accent-color:#25764d}
+@media(max-width:560px){.student-overview-card>button{width:100%;min-height:44px}}
 
 /* Compact monthly fee control on a class profile. */
 .class-fee-card{display:grid;gap:.8rem;margin-block:.9rem}

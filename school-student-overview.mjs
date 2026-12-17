@@ -10,11 +10,11 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
  const grid=el('div','','student-overview-grid');
  function list(rows){
   const group=el('ul','','student-overview-list');
-  for(const [title,detail] of rows){const item=el('li');item.append(el('strong',title),el('div',detail,'muted'));group.append(item);}
+  for(const [title,detail,chip] of rows){const item=el('li');item.append(el('strong',title),el('div',detail,'muted'));if(chip)item.append(el('span',chip,'student-overview-chip'));group.append(item);}
   return group;
  }
  function card(title,target,shortcut,loader,render){
-  const section=el('section','','card stack'),body=el('div','','stack'),link=el('button',shortcut,'quiet');
+  const section=el('section','','card stack student-overview-card'),body=el('div','','stack'),link=el('button',shortcut,'quiet');
   body.setAttribute('aria-live','polite');link.type='button';link.addEventListener('click',()=>{if(current())go(target);});
   section.append(el('h2',title),body,link);grid.append(section);
   let run=0;
@@ -41,16 +41,16 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
   const remaining=all.filter(x=>x.end>now);
   if(!all.length)return el('p','No periods are scheduled for today.','muted');
   if(!remaining.length)return el('p','All '+all.length+' of today’s periods have finished.','muted');
-  return list(remaining.slice(0,3).map(({p,start,end})=>[
-   p.subject_name||'Scheduled period',[timed.format(start)+' – '+timed.format(end),p.room?'Room '+p.room:null,start<=now?'In progress':null].filter(Boolean).join(' · ')
+  return list(remaining.slice(0,3).map(({p,start,end},index)=>[
+   p.subject_name||'Scheduled period',[timed.format(start)+' – '+timed.format(end),p.room?'Room '+p.room:null,start<=now?'In progress':null].filter(Boolean).join(' · '),index===0&&start>now?'Next lesson':null
   ]));
  });
  const learning=card('Upcoming work','Learning','Open learning',loadLearning,rows=>{
   if(!Array.isArray(rows))throw Error('Invalid learning response');
-  const now=Date.now(),dueFormat=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short'});
+  const now=Date.now(),today=new Date(now).toDateString(),dueFormat=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short'});
   const tasks=rows.filter(r=>r?.published===true&&stamp(r.due_at)>=now).sort((a,b)=>stamp(a.due_at)-stamp(b.due_at));
   if(!tasks.length)return el('p','No published work with an upcoming deadline.','muted');
-  return list(tasks.slice(0,3).map(r=>[r.title||'Untitled task',(r.submission_type==='quiz'?'Quiz · ':'')+'Due '+dueFormat.format(stamp(r.due_at))]));
+  return list(tasks.slice(0,3).map(r=>[r.title||'Untitled task',(r.submission_type==='quiz'?'Quiz · ':'')+'Due '+dueFormat.format(stamp(r.due_at)),new Date(r.due_at).toDateString()===today?'Due today':null]));
  });
  const results=card('Latest assessment','My performance','View my performance',loadResults,rows=>{
   if(!Array.isArray(rows))throw Error('Invalid assessment response');
@@ -65,7 +65,9 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
   const amount=data.attendance_percent;
   if(amount===null)return el('p','No attendance counted this month yet.','muted');
   if(typeof amount!=='number'||!Number.isFinite(amount)||amount<0||amount>100)throw Error('Invalid attendance percentage');
-  const summary=el('div');summary.append(el('strong',pretty.format(amount)+'%','attendance-rate-value'),el('p','Present and late days count as attended.','muted'));return summary;
+  const summary=el('div','','student-overview-attendance');
+  const meter=el('meter','','student-overview-meter');meter.min=0;meter.max=100;meter.value=amount;meter.setAttribute('aria-label','This month’s attendance percentage');
+  summary.append(el('strong',pretty.format(amount)+'%','attendance-rate-value'),meter,el('p','Present and late days count as attended.','muted'));return summary;
  });
  root.replaceChildren(grid);
  return Promise.allSettled([timetable(),learning(),results(),attendance()]);
