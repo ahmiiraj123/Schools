@@ -36,50 +36,121 @@ window.mountSchoolsCalendarProgression=function(container,{url,key,token,getToke
      },{signal});
      if(focusShift===shift)button.focus();
     }
-    const {start,end}=monthWindow(month),rows=[];
-    for(let offset=0;active();){
-     const batch=await api("school_calendar_events",eventCols,{starts_at:"lt."+end.toISOString(),ends_at:"gt."+start.toISOString(),order:"starts_at.asc,id.asc",limit:"100",offset:String(offset)});
-     if(!active())return;
-     if(!Array.isArray(batch))throw Error("Calendar results were not available.");
-     rows.push(...batch);if(batch.length<100)break;offset+=batch.length;
+    const {start,end}=monthWindow(month);
+    async function loadRows(){
+     const result=[];
+     for(let offset=0;active();){
+      const batch=await api("school_calendar_events",eventCols,{starts_at:"lt."+end.toISOString(),ends_at:"gt."+start.toISOString(),order:"starts_at.asc,id.asc",limit:"100",offset:String(offset)});
+      if(!active())return [];
+      if(!Array.isArray(batch))throw Error("Calendar results were not available.");
+      result.push(...batch);if(batch.length<100)break;offset+=batch.length;
+     }
+     return result;
     }
+    let rows=await loadRows();
     if(!active())return;
     hint.textContent="Times use your device time zone. Select a date to see its events.";
-    let editor, edit;
-    if(can){editor=add(view,"form");const h=add(editor,"h4","Add calendar entry"),name=field(editor,"Event title","text"),from=field(editor,"Start","datetime-local"),to=field(editor,"End","datetime-local"),pub=field(editor,"Publish to school members","checkbox"),save=add(editor,"button","Save event"),cancel=add(editor,"button","Cancel edit");cancel.type="button";cancel.hidden=true;name.maxLength=120;let editing=null;
-     edit=(r,date)=>{editing=r?.id||null;h.textContent=editing?"Edit calendar entry":"Add calendar entry";cancel.hidden=!editing;name.value=r?.title||"";const hour=(d,h)=>new Date(d.getFullYear(),d.getMonth(),d.getDate(),h);from.value=r?local(r.starts_at):date?local(hour(date,9)):"";to.value=r?local(r.ends_at):date?local(hour(date,10)):"";pub.checked=r?.published||false;if(editing||date)name.focus();};
-     cancel.addEventListener("click",()=>edit(null),{signal});
-     editor.addEventListener("submit",async e=>{e.preventDefault();save.disabled=true;try{const start=new Date(from.value),end=new Date(to.value);if(!(end>start))throw Error("End must be after start.");const attributes={title:name.value.trim(),starts_at:start.toISOString(),ends_at:end.toISOString(),published:pub.checked};const changed=editing?await api("school_calendar_events",eventCols,{id:"eq."+editing},"PATCH",attributes):await api("school_calendar_events",eventCols,{},"POST",{school_id:schoolId,...attributes});if(changed.length!==1)throw Error("Event was not saved.");if(active())screen(which);}catch(err){if(active())hint.textContent=err.message;}finally{save.disabled=false;}},{signal});
-    }
     const grid=add(view,"div");grid.className="school-calendar-grid";
     const weekday=new Intl.DateTimeFormat(undefined,{weekday:"short"}),label=new Intl.DateTimeFormat(undefined,{dateStyle:"full"});
     for(let d=1;d<=7;d++){const cell=add(grid,"span",weekday.format(new Date(2026,5,d)));cell.className="school-calendar-weekday";}
     const dlg=add(view,"dialog");dlg.className="platform-dialog school-calendar-day";
-    const dayTitle=add(dlg,"h4"),details=add(dlg,"div"),dismiss=add(dlg,"button","Close");
-    dayTitle.id="school-calendar-day-title";dlg.setAttribute("aria-labelledby",dayTitle.id);
+    const header=add(dlg,"header"),headingText=add(header,"div");header.className="school-calendar-dialog-heading";
+    add(headingText,"p","School calendar").className="school-calendar-eyebrow";
+    const dayTitle=add(headingText,"h2"),dismiss=add(header,"button","Close");
+    const body=add(dlg,"div");body.className="school-calendar-dialog-body";
+    const details=add(body,"div"),notice=add(body,"p");
+    notice.className="school-calendar-dialog-notice";notice.setAttribute("role","status");
+    dayTitle.id="school-calendar-day-title";dayTitle.tabIndex=-1;dlg.setAttribute("aria-labelledby",dayTitle.id);
     dismiss.type="button";dismiss.className="quiet";dismiss.addEventListener("click",()=>dlg.close(),{signal});
+    let selected=null,trigger=null,editTarget=null,saving=false,revision=0,editor,startEdit;
+    const cells=[];
+    const tag=n=>n+(n===1?" event":" events");
+    const updateCell=(date,button,badge)=>{
+     const count=dayEvents(rows,date).length;
+     button.className="school-calendar-cell"+(count?" has-events":"");
+     button.setAttribute("aria-label",label.format(date)+", "+tag(count));
+     badge.hidden=!count;badge.textContent=count?tag(count):"";
+    };
+    const updateGrid=()=>cells.forEach(cell=>updateCell(...cell));
+    dlg.addEventListener("close",()=>{
+     revision++;selected=null;if(editor)editor.hidden=true;
+     if(active())trigger?.focus();trigger=null;
+    },{signal});
+    function drawDate(){
+     if(!selected)return;
+     details.replaceChildren();
+     const events=dayEvents(rows,selected);
+     if(!events.length)add(details,"p","No events on this date.").className="school-calendar-no-events";
+     else {
+      const list=add(details,"ul");list.className="school-calendar-event-stack";
+      for(const event of events){
+       const item=add(list,"li");item.className="school-calendar-event-card";
+       const description=add(item,"div");add(description,"strong",event.title);
+       add(description,"p",formatDate(event.starts_at)+" to "+formatDate(event.ends_at));
+       if(!event.published)add(description,"span","Draft").className="school-calendar-draft";
+       if(can){const b=add(item,"button","Edit");b.type="button";b.className="quiet";b.disabled=saving;
+        b.setAttribute("aria-label","Edit "+event.title);b.addEventListener("click",()=>startEdit(event,b),{signal});}
+      }
+     }
+     if(can){const b=add(details,"button","Add event on this date");b.type="button";b.className="action";
+      b.disabled=saving;b.addEventListener("click",()=>startEdit(null,b),{signal});}
+    }
+    if(can){
+     editor=add(body,"form");editor.className="school-calendar-event-editor";editor.hidden=true;
+     const title=add(editor,"h3","Add calendar entry"),name=field(editor,"Event title","text"),from=field(editor,"Start","datetime-local"),
+      to=field(editor,"End","datetime-local"),pub=field(editor,"Publish to school members","checkbox"),actions=add(editor,"div");
+     actions.className="row";
+     const save=add(actions,"button","Save event"),cancel=add(actions,"button","Cancel");
+     save.type="submit";save.className="action";cancel.type="button";cancel.className="quiet";name.maxLength=120;
+     let editTrigger=null;
+     const at=(d,h)=>new Date(d.getFullYear(),d.getMonth(),d.getDate(),h);
+     startEdit=(event,button)=>{
+      if(!active()||!dlg.open||!selected||saving)return;
+      editTarget=event?.id||null;editTrigger=button;title.textContent=editTarget?"Edit calendar entry":"Add calendar entry";
+      name.value=event?.title||"";from.value=local(event?.starts_at||at(selected,9));to.value=local(event?.ends_at||at(selected,10));
+      pub.checked=event?.published===true;notice.textContent="";editor.hidden=false;name.focus();
+     };
+     cancel.addEventListener("click",()=>{if(saving)return;editor.hidden=true;notice.textContent="";editTrigger?.focus();},{signal});
+     editor.addEventListener("submit",async e=>{
+      e.preventDefault();
+      if(!active()||!dlg.open||!selected||editor.hidden||saving)return;
+      const opened=revision,target=editTarget,date=selected;
+      const current=()=>active()&&dlg.open&&revision===opened;
+      const begin=new Date(from.value),finish=new Date(to.value),eventName=name.value.trim();
+      if(!eventName){notice.textContent="Enter an event title.";name.focus();return;}
+      if(!(finish>begin)){notice.textContent="End must be after start.";to.focus();return;}
+      if(!target&&begin.toDateString()!==date.toDateString()){notice.textContent="The event must start on the selected date.";from.focus();return;}
+      const attributes={title:eventName,starts_at:begin.toISOString(),ends_at:finish.toISOString(),published:pub.checked};
+      saving=true;save.disabled=true;cancel.disabled=true;notice.textContent="Saving event…";
+      let saved=false;
+      try{
+       const changed=target?await api("school_calendar_events",eventCols,{id:"eq."+target},"PATCH",attributes):
+        await api("school_calendar_events",eventCols,{},"POST",{school_id:schoolId,...attributes});
+       if(!Array.isArray(changed)||changed.length!==1||!changed[0]?.id)throw Error("Event was not saved.");
+       if(!active())return;
+       saved=true;rows=[...rows.filter(r=>r.id!==changed[0].id),changed[0]].sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+       updateGrid();
+       if(current()){editor.hidden=true;notice.textContent="Event saved.";drawDate();dayTitle.focus();}
+       rows=await loadRows();if(active())updateGrid();
+      }catch(err){if(current())notice.textContent=saved?"Event saved. The calendar could not refresh.":err.message;}
+      finally{
+       saving=false;save.disabled=false;cancel.disabled=false;
+       if(active()&&dlg.open&&editor.hidden)drawDate();
+      }
+     },{signal});
+    }
     const currentDay=new Date().toDateString();
     for(const date of monthDays(month)){
      if(!date){const blank=add(grid,"span");blank.setAttribute("aria-hidden","true");continue;}
-     const events=dayEvents(rows,date),day=add(grid,"button");
-     day.type="button";day.className="school-calendar-cell"+(events.length?" has-events":"");
-     day.setAttribute("aria-label",label.format(date)+", "+events.length+(events.length===1?" event":" events"));
+     const day=add(grid,"button");day.type="button";day.setAttribute("aria-haspopup","dialog");
      if(date.toDateString()===currentDay)day.setAttribute("aria-current","date");
-     add(day,"strong",date.getDate());if(events.length)add(day,"span",events.length+(events.length===1?" event":" events"));
+     add(day,"strong",date.getDate());const badge=add(day,"span");
+     cells.push([date,day,badge]);updateCell(date,day,badge);
      day.addEventListener("click",()=>{
-      if(!active())return;
-      dayTitle.textContent=label.format(date);details.replaceChildren();
-      if(!events.length)add(details,"p","No events on this date.");
-      else {
-       const list=add(details,"ul");
-       for(const r of events){
-        const item=add(list,"li");add(item,"strong",r.title);
-        add(item,"p",formatDate(r.starts_at)+" to "+formatDate(r.ends_at)+(r.published?"":" · Draft"));
-        if(can){const b=add(item,"button","Edit");b.type="button";b.className="quiet";b.addEventListener("click",()=>{dlg.close();edit(r);},{signal});}
-       }
-      }
-      if(can){const b=add(details,"button","Add event on this date");b.type="button";b.className="action";b.addEventListener("click",()=>{dlg.close();edit(null,date);},{signal});}
-      dlg.showModal();
+      if(!active()||dlg.open)return;
+      selected=date;trigger=day;revision++;dayTitle.textContent=label.format(date);notice.textContent="";
+      if(editor)editor.hidden=true;
+      drawDate();dlg.showModal();dayTitle.focus();
      },{signal});
     }
    }else {
