@@ -1,3 +1,4 @@
+import {downloadAttendanceRosterPdf} from './school-attendance-roster-pdf.mjs?v=1';
 let lastAttendanceDialogId=0;
 const marks=['present','late','absent','excused'];
 const uuid=value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(value));
@@ -28,24 +29,7 @@ const isPastRegisterDate=(value,today)=>{
  return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
 };
 
-function rosterCsv(rows,day){
- const cell=value=>{
-  const text=name(value);
-  const safe=/^[\t\r\n]|^[\s\u0000-\u001f\uFEFF]*[=+\-@＝＋－＠]/u.test(text)?"'"+text:text;
-  return '"'+safe.replaceAll('"','""')+'"';
- };
- return ['Student name,Student number,Class,Branch,Status,Date (UTC)',...rows.map(row=>[
-  row.display_name,row.student_number,row.class_name,row.branch_name,label(markKey(row.status)),day
- ].map(cell).join(','))].join('\r\n')+'\r\n';
-}
-function downloadRosterCsv(csv,file,doc){
- const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
- const a=doc.createElement('a');a.href=url;a.download=file;
- try{doc.body.append(a);a.click();}
- finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-}
-
-export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>true,branchId=null,initialClass=null,onReturnToClass=null,downloadRoster=downloadRosterCsv}){
+export async function mountSchoolsAttendance(root,{school,schoolName,branchName,roles,rpc,live=()=>true,branchId=null,initialClass=null,onReturnToClass=null,downloadRoster=downloadAttendanceRosterPdf}){
  const doc=root.ownerDocument;
  const el=(tag,txt,cls)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
  const caps=attendanceMode(roles);
@@ -131,7 +115,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
    const items=el('ul',undefined,'attendance-student-grid attendance-drilldown-list');
    const feedback=message(''),actions=el('div',undefined,'row');
    const close=button('Close',()=>details.close());
-   const download=button('Download list',exportList);download.disabled=true;
+   const download=button('Download list (PDF)',exportList);download.disabled=true;
    const exportFeedback=message('');
    close.setAttribute('aria-label','Close student list');
    const head=el('header',undefined,'attendance-roster-heading'),intro=el('div'),body=el('div',undefined,'attendance-roster-body');
@@ -161,8 +145,9 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
       remaining=page.has_more;
      }
      if(!rows.length){exportFeedback.textContent='No students match this status now.';return;}
-     downloadRoster(rosterCsv(rows,drilldown.day),'attendance-'+key+'-'+drilldown.day+'.csv',doc);
-     exportFeedback.textContent='Complete list downloaded.';
+     const exported=await downloadRoster({rows,schoolName,branchName:branchName||(branchId?'Selected branch':'All branches'),
+      className:drilldown.className,day:drilldown.day,filterLabel:caption},'attendance-'+key+'-'+drilldown.day+'.pdf',doc,liveRequest);
+     if(liveRequest()&&exported!==false)exportFeedback.textContent='Attendance PDF ready.';
     }catch{if(liveRequest())exportFeedback.textContent='The list could not be downloaded. Try again.';}
     finally{exporting=false;if(liveRequest())download.disabled=loaded===0;}
    }

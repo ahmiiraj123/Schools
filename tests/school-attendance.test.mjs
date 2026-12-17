@@ -198,28 +198,29 @@ const openAbsent=async root=>{find(root,n=>n.tag==='button'&&n.kids?.some(k=>k.t
  const downloads=[];
  const records=statusRows.map((r,i)=>i===0?{...r,display_name:'  =1+2',student_number:'A,"B"'}:r);
  const {root,calls}=await fixture(['owner'],periods,classes,{},records,{downloadRoster:(...args)=>downloads.push(args)});
- const modal=await openAbsent(root),download=child(modal,'Download list');
+ const modal=await openAbsent(root),download=child(modal,'Download list (PDF)');
  assert.ok(download.disabled,'download remains disabled until the first page confirms records');
  await tick();assert.equal(download.disabled,false);
  download.event.click();await tick();
  assert.equal(downloads.length,1);
- const [csv,fileName]=downloads[0];
- assert.match(csv,/Student name,Student number,Class,Branch,Status,Date \(UTC\)/);
- assert.match(csv,/"'  =1\+2","A,""B"""/);assert.match(csv,/Absent student 51/);
- assert.equal(csv.split('\r\n').filter(Boolean).length,52);assert.match(fileName,/^attendance-absent-.*\.csv$/);
+ const [payload,fileName]=downloads[0];
+ assert.equal(payload.rows.length,51);assert.equal(payload.rows[50].display_name,'Absent student 51');
+ assert.equal(payload.rows[0].display_name,'  =1+2');
+ assert.equal(payload.filterLabel,'Absent');assert.match(payload.day,/^\d{4}-\d{2}-\d{2}$/);
+ assert.match(fileName,/^attendance-absent-.*\.pdf$/);
  assert.deepEqual(calls.filter(([rpc])=>rpc==='schools_attendance_status_roster').map(([,x])=>x.p_offset),[0,0,50]);
 }
 {
  const {root}=await fixture(['owner'],periods,classes,{},[],{downloadRoster:()=>assert.fail('Unexpected empty download')});
  const modal=await openAbsent(root);await tick();
- assert.ok(child(modal,'Download list').disabled);
+ assert.ok(child(modal,'Download list (PDF)').disabled);
 }
 for(const cancel of [false,true]){
  let current=true,downloads=0,finish;
  const {root}=await fixture(['owner'],periods,classes,{},null,{live:()=>current,downloadRoster:()=>downloads++,
   statusPage:({p_offset})=>p_offset===0?{roster:statusRows.slice(0,50),has_more:true}:cancel?
    new Promise(resolve=>{finish=()=>resolve({roster:statusRows.slice(50),has_more:false});}):Promise.reject(Error('Unavailable'))});
- const modal=await openAbsent(root);await tick();child(modal,'Download list').event.click();await tick();
+ const modal=await openAbsent(root);await tick();child(modal,'Download list (PDF)').event.click();await tick();
  if(cancel){current=false;finish();}
  await tick();assert.equal(downloads,0);
  if(!cancel)assert.ok(child(modal,'The list could not be downloaded. Try again.'));
