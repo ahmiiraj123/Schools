@@ -36,12 +36,12 @@ export function groupTimetable(rows,zone='UTC',pattern=false){
   days:[...c.days].sort((a,b)=>a[0].localeCompare(b[0])).map(([id,periods])=>({label:pattern?(days[Number(id)-1]??'Day'):localDateLabel(id),id,periods:periods.sort((a,b)=>a.starts.localeCompare(b.starts)||a.index-b.index)}))
  }));
 }
-export function timetableMarkup(rows,{zone='UTC',pattern=false,editable=false}={}){
+export function timetableMarkup(rows,{zone='UTC',pattern=false,editable=false,showTeacher=true}={}){
  const groups=groupTimetable(rows,zone,pattern);
  if(!groups.some(g=>g.days.length))return '<p class="empty">No periods to show.</p>';
  return '<div class="timetable-groups">'+groups.filter(g=>g.days.length).map(g=>'<section class="card ttable-class"><h2>'+esc(g.name)+(g.branch?'<small>'+esc(g.branch)+'</small>':'')+'</h2>'+
-  g.days.map(d=>'<section class="ttable-day"><h3>'+esc(d.label)+'</h3><div class="scroll"><table class="table"><thead><tr>'+['Time','Subject','Teacher','Room',...(editable?['Edit']:[])].map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'+
-   d.periods.map(p=>'<tr><td>'+esc(p.starts)+'–'+esc(p.ends)+'</td><td>'+esc(p.row.subject_name||'—')+'</td><td>'+esc(p.row.teacher_name||'—')+'</td><td>'+esc(p.row.room_label||p.row.room||'—')+'</td>'+
+  g.days.map(d=>'<section class="ttable-day"><h3>'+esc(d.label)+'</h3><div class="scroll"><table class="table"><thead><tr>'+['Time','Subject',...(showTeacher?['Teacher']:[]),'Room',...(editable?['Edit']:[])].map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'+
+   d.periods.map(p=>'<tr><td>'+esc(p.starts)+'–'+esc(p.ends)+'</td><td>'+esc(p.row.subject_name||'—')+'</td>'+(showTeacher?'<td>'+esc(p.row.teacher_name||'—')+'</td>':'')+'<td>'+esc(p.row.room_label||p.row.room||'—')+'</td>'+
     (editable?'<td><button class="quiet" type="button" data-edit-period="'+p.index+'">Edit</button></td>':'')+'</tr>').join('')+'</tbody></table></div></section>').join('')+'</section>').join('')+'</div>';
 }
 const cell=v=>'"'+String(v??'').replace(/^[\t\r\n ]*[=+\-@]/,m=>"'"+m).replaceAll('"','""')+'"';
