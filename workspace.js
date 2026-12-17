@@ -495,6 +495,7 @@ const can={
  Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
 const read={
+ 'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
  'Leave':()=>role('student','owner','administrator'),
  'My profile':()=>role('student','teacher'),'My performance':()=>role('student'),
  'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
@@ -505,7 +506,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Employee Attendance','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -723,6 +724,57 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
     return call('save',{p_id:id,p_title:title,p_document:document,p_updated_at:updated_at});
    },
    errorText:e=>e?.code==='40001'?'This draft or letterhead changed in another tab. Reopen Create Paper to get the latest version.':nameError(e)
+  });
+  return;
+ }
+ if(name==='Employee Attendance'&&role('owner','administrator','accountant','hr_manager')){
+  const school=state.school.id,account=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===account&&role('owner','administrator','accountant','hr_manager');
+  const canWrite=()=>current()&&role('owner','administrator','hr_manager');
+  const [{mountEmployeeAttendance},settings]=await Promise.all([import('./school-employee-attendance.mjs?v=1'),
+   records('school_settings','timezone',{school,limit:1,allBranches:true})]);
+  if(!current())return;
+  const zone=periodZone(settings?.[0]?.timezone??'UTC')??'UTC';
+  const date=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  const day=date.year+'-'+date.month+'-'+date.day;
+  screen.innerHTML=title(name,'School-wide staff attendance. Confirm each person’s status and scheduled time.');
+  const pane=document.createElement('section');screen.append(pane);
+  await mountEmployeeAttendance(pane,{day,current,canWrite,errorText:e=>e?.code==='40001'?'That entry changed. Reload the date before editing it again.':nameError(e),
+   call:(action,input)=>{if(!current()||!['roster','list','save'].includes(action)||action==='save'&&!canWrite())throw new ApiError(403);
+    return rpc('schools_employee_attendance',{p_school_id:school,p_action:action,p_input:input});}});
+  return;
+ }
+ if(name==='Staff access'&&role('owner')){
+  const id=state.school.id,account=state.account?.id;
+  const active=()=>still(run)&&state.school?.id===id&&state.account?.id===account&&state.screen===name&&role('owner');
+  const [ui,invite,rows,settings]=await Promise.all([
+   import('./school-staff-access.mjs?v=1'),import('./school-staff-invites.mjs?v=2'),
+   records('school_memberships','user_id,role,active',{school:id,limit:1000,order:'role.asc,user_id.asc',allBranches:true}),
+   records('school_settings','currency',{school:id,limit:1,allBranches:true})
+  ]);
+  if(!active())return;
+  if(!Array.isArray(rows))throw new ApiError(502);
+  state.cache={list:rows};
+  screen.innerHTML=title(name,intros[name])+(notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
+  const pane=document.createElement('section');screen.append(pane);
+  const ready=cfg.onboardingInvitesReady===true&&window.location?.origin==='https://schools-workspace-live.pages.dev'&&cfg.sessionOrigin===window.location.origin;
+  const currency=settings?.[0]?.currency;
+  const validCurrency=typeof currency==='string'&&/^[A-Z]{3}$/.test(currency);
+  const errorText=e=>e?.code==='40001'?'The salary changed. Close and reopen the profile before saving.':nameError(e);
+  await ui.mountStaffAccess(pane,{active,rows,userId:account,canRemove:claims(state.token)?.aal==='aal2',roleChoices:staffRoleChoices,errorText,
+   loadNames:()=>{if(!active())throw new ApiError(403);return rpc('schools_staff_onboarding_roster',{p_school_id:id});},
+   mountInvite:(node,isCurrent)=>invite.mountStaffInvite(node,{ready,active:isCurrent,send:body=>{
+    if(!ready||!active()||!isCurrent())throw new ApiError(403);
+    return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{kind:'staff',school_id:id,...body},timeoutMs:45000});
+   }}),
+   mountSalary:validCurrency?(node,row,isCurrent)=>{
+    const current=()=>active()&&isCurrent()&&uuid(row.user_id)&&row.active===true&&row.user_id!==account;
+    const call=(action,input={})=>{if(!current())throw new ApiError(403);
+     return rpc('schools_employee_salary',{p_school_id:id,p_employee_id:row.user_id,p_action:action,p_input:input});};
+    return ui.mountStaffSalaryEditor(node,{active:current,currency,
+     minorDigits:new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits,
+     load:()=>call('read'),save:input=>call('save',input),errorText});
+   }:null
   });
   return;
  }
@@ -1176,21 +1228,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Fees & finance')void setupMonthlyFeeReport(run,students);
  if(teacherLearning)setupTeacherAssignmentForm(run,assignmentChoices);
  if(name==='School settings'&&role('owner'))void loadBankSettings(run);
- if(name==='Staff access'&&role('owner')){
-  const token=state.token, id=state.school?.id, panel=$('staff-invite');
-  const active=()=>still(run)&&state.school?.id===id&&state.screen===name&&role('owner')&&panel?.isConnected;
-  const ui=await import('./school-staff-invites.mjs?v=2');if(!active())return;
-  const ready=cfg.onboardingInvitesReady===true&&window.location?.origin==='https://schools-workspace-live.pages.dev'&&cfg.sessionOrigin===window.location.origin;
-  ui.mountStaffInvite(panel,{ready,active,send:body=>{
-   if(!active()||!ready)throw new ApiError(403);
-   return api('/functions/v1/schools-onboarding-invites',{method:'POST',body:{kind:'staff',school_id:id,...body},token,timeoutMs:45000});
-  }});
-  void rpc('schools_staff_onboarding_roster',{p_school_id:id}).then(roster=>{
-   if(!active()||!Array.isArray(roster))return;
-   const names=new Map(roster.map(row=>[row.user_id,row.display_name]));
-   for(const el of screen.querySelectorAll('[data-staff-label]')){const label=names.get(el.dataset.staffLabel);if(label)el.textContent=label;}
-  }).catch(()=>{});
- }
+
  }catch(error){if(still(run)){if(error.status===401&&!authSession?.refresh_token){resetSession('Session could not be verified. Please sign in again.');return}renderError(nameError(error));}}
 }
 const intros={
@@ -1210,7 +1248,8 @@ const intros={
  'Transport':'Manage or view assigned routes, stops and allocations. No live location tracking is used.',
  'Communications':'In-app announcements, restricted by school and audience. They do not send emails or texts.',
  'Staff & leave':'Staff directory and leave requests. Payroll is not enabled here.',
- 'Staff access':'Invite staff by email and manage their access to this school.',
+ 'Staff access':'Manage school access and salary settings for non-teaching staff.',
+ 'Employee Attendance':'Confirm staff attendance separately from clock-in and clock-out records.',
  'School settings':'Set each branch’s public display label and contact email.',
  'Academic settings':'Manage school identity, branch names, academic years and terms.',
  'Nurse follow-ups':'Scheduling only. Do not enter medical or safeguarding notes.',
@@ -1485,23 +1524,6 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  case 'Communications':{const readIds=new Set(extra.map(x=>x.announcement_id));const a=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','student','parent','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
  return (editable?form('announcement','Create an in-app announcement',field('Title','text','title','required maxlength="120"')+field('Message','text','body','required maxlength="1000"')+select('Audience','audience',option('_all','All school members')+a.map(x=>option(x,short(x))).join('')),'Post announcement'):'')+
  (rows.length?rows.map(r=>'<article class="card"><div class="row between"><h2>'+text(r.title)+'</h2>'+status(r.audience||'all')+'</div><p>'+text(r.body)+'</p>'+(readIds.has(r.id)?'<span class="badge green">Read</span>':'<form data-form="readAnnouncement"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Mark read</button><div role="status"></div></form>')+'</article>').join(''):empty('No announcements for this account.'));}
- case 'Staff access':return '<section class="card" id="staff-invite"><p role="status">Loading invitations…</p></section>'+
- '<section class="card"><h2>Staff timings</h2><p>Accepted staff can use Staff time after their staff directory record is set up.</p><div class="row">'+button('Set up staff records','Staff & leave')+button('Open staff timings','Staff time')+'</div></section>'+
- '<section class="card"><h2>Current memberships</h2>'+(rows.length?table(['Account','Role','Access','Action'],rows.map(r=>{
-  const editable=!['owner','student','parent'].includes(r.role)&&uuid(r.user_id);
-  const protectedAccount=r.user_id===state.account?.id||rows.some(m=>m.user_id===r.user_id&&m.role==='owner');
-  const fields='<input type="hidden" name="user" value="'+text(r.user_id)+'"><input type="hidden" name="role" value="'+text(r.role)+'">';
-  const lifecycle=editable&&!protectedAccount?(r.active?
-   '<details><summary>Change role</summary><form class="stack" data-form="staffRole">'+fields+
-   '<label>New role <select name="newrole" required><option value="">Choose a role</option>'+
-   staffRoleChoices.filter(rn=>rn!==r.role&&!rows.some(m=>m.user_id===r.user_id&&m.role===rn&&m.active)).map(rn=>option(rn,short(rn))).join('')+
-   '</select></label><p class="muted">The old role will be deactivated. The staff profile and history stay.</p><button class="quiet" type="submit">Save role change</button><div role="status"></div></form></details>':
-   '<details><summary>Remove unused membership</summary><form class="stack" data-form="staffRemove">'+fields+
-   '<p class="muted">Permanently removes only this inactive school membership. If it has linked records, leave it deactivated instead.</p>'+
-   '<label>Type REMOVE to confirm <input name="confirmation" required pattern="REMOVE" autocomplete="off"></label><button class="quiet" type="submit">Permanently remove membership</button><div role="status"></div></form></details>'):'';
-  return ['<span data-staff-label="'+text(r.user_id)+'">'+(r.user_id===state.account?.id?'Your account':'School account')+'</span>',status(r.role),status(r.active?'active':'inactive'),
-   editable?'<div class="stack"><form data-form="membership">'+fields+'<input type="hidden" name="active" value="'+(!r.active)+'"><button type="submit" class="quiet">'+(r.active?'Deactivate':'Reactivate')+'</button><div role="status"></div></form>'+lifecycle+'</div>':'—'];
- })):empty('No accessible school memberships.'))+'</section>';
  case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Billing settings</h2><p>Loading billing settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
 }
