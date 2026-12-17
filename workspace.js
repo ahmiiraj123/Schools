@@ -806,12 +806,19 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Online admissions enquiries'&&role('owner','administrator')){
   const school=state.school.id,user=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&role('owner','administrator');
-  const {mountPublicAdmissionsReview}=await import('./school-public-admissions-review.mjs?v=1');
+  const [{mountPublicAdmissionsReview},{mountAdmissionsSchedule}]=await Promise.all([
+   import('./school-public-admissions-review.mjs?v=1'),import('./school-admissions-status-ui.mjs?v=1')]);
   if(!current())return;
   screen.innerHTML=title(name,'Review private online enquiries without enrolling or accepting a student.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
-  await mountPublicAdmissionsReview(pane,{current,call:params=>{if(!current())throw new ApiError(403);
-   return rpc('schools_review_public_admissions',{...params,p_school_id:school});}});
+  const controls=document.createElement('section'),enquiries=document.createElement('section');
+  pane.append(controls,enquiries);
+  await Promise.all([
+   mountAdmissionsSchedule(controls,{current,call:params=>{if(!current())throw new ApiError(403);
+    return rpc('schools_public_admissions_schedule',{...params,p_school_id:school});}}),
+   mountPublicAdmissionsReview(enquiries,{current,call:params=>{if(!current())throw new ApiError(403);
+    return rpc('schools_review_public_admissions',{...params,p_school_id:school});}})
+  ]);
   return;
  }
  if(name==='Recruitment'&&role('owner','administrator')){
