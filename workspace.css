@@ -509,3 +509,27 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .school-calendar-event-editor p{margin:.55rem 0}
 .school-calendar-event-editor input:not([type=checkbox]){width:100%;display:block;margin-top:.25rem}
 .school-calendar-dialog-notice:empty{display:none}
+
+.teacher-profile-layout{display:grid;gap:1rem}
+.teacher-profile-hero{display:flex;align-items:center;gap:1rem;padding:clamp(1rem,3vw,1.7rem);border-radius:1rem;background:#17443d;color:#fff}
+.teacher-profile-hero h2{margin:.15rem 0 0;overflow-wrap:anywhere}
+.teacher-profile-hero p{margin:0;color:#cfebe4}
+.teacher-profile-avatar{display:grid;place-items:center;width:3.25rem;height:3.25rem;flex:none;border-radius:50%;background:#def3eb;color:#154f42;font-size:1.2rem;font-weight:750}
+.teacher-profile-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:1rem}
+.teacher-profile-side,.teacher-profile-form{display:grid;gap:1rem;align-content:start;min-width:0}
+.teacher-profile-panel h3{margin:0}
+.teacher-profile-panel>p{margin:.35rem 0 .85rem}
+.teacher-profile-panel dl{display:grid;gap:.3rem;margin:0}
+.teacher-profile-panel dt{color:#456270;font-weight:650}
+.teacher-profile-panel dd{margin:0 0 .55rem;overflow-wrap:anywhere}
+.teacher-profile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
+.teacher-profile-fields label{display:grid;gap:.35rem;align-content:start;font-weight:650}
+.teacher-profile-fields :is(input,textarea){width:100%;min-width:0;font-weight:400}
+.teacher-profile-wide{grid-column:1/-1}
+.teacher-profile-subjects{list-style:none;padding:0;margin:0;display:grid;gap:.5rem}
+.teacher-profile-subjects li{display:grid;gap:.15rem;padding:.6rem .75rem;border:1px solid #d8eae5;border-radius:.65rem;background:#f5fbf9;overflow-wrap:anywhere}
+.teacher-profile-subjects small{color:#456270}
+.teacher-profile-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.teacher-profile-actions p{margin:0}
+@media(max-width:760px){.teacher-profile-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.teacher-profile-fields{grid-template-columns:minmax(0,1fr)}}
