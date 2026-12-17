@@ -695,7 +695,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, account=state.account?.id, schoolName=state.school.name;
   const active=()=>still(run)&&state.screen==='Create Paper'&&state.school?.id===school&&state.account?.id===account&&role('owner');
   const [paper,subjects,settings]=await Promise.all([
-   import('./school-paper-builder.mjs?v=1'),
+   import('./school-paper-builder.mjs?v=studio-1'),
    records('school_subjects','id,name',{school,limit:1000,order:'name.asc,id.asc',allBranches:true}),
    records('school_settings','timezone',{school,limit:1,allBranches:true})
   ]);
