@@ -12,12 +12,12 @@ const dom={createElement:t=>new Node(t),createElementNS:(_,t)=>new Node(t)};
 const subjects=[{id:'1',name:'Physics'}];
 const doc=(x={})=>normalizePaper({version:1,subject:'1',start:'09:00',end:'10:30',...x});
 test('guided paper is numbered, prefilled and calculates valid time and marks',()=>{
- const m=doc({title:'Final',sections:[{name:'Section A',questions:[{text:'First',marks:'4.5'},{text:'Second',marks:'3'}]}]});
+ const m=doc({title:'Final',maxMarks:'7.5',sections:[{name:'Section A',total:'7.5',questions:[{text:'First',marks:'4.5'},{text:'Second',marks:'3'}]}]});
  assert.deepEqual(paperDetails(m,subjects),{subject:'Physics',minutes:90,total:7.5});
  assert.equal(paperDetails({...m,end:'08:00'},subjects).minutes,null);
  const nodes=flat(renderPaper(dom,m,{schoolName:'Our School',subjects,timeZone:'Asia/Karachi'}));
- assert.ok(nodes.some(n=>n.textContent==='Our School'));assert.ok(nodes.some(n=>n.tag==='ol'&&n.kids.length===2));
- assert.ok(nodes.some(n=>n.textContent.includes('90 minutes')&&n.textContent.includes('7.5')));
+ assert.ok(nodes.some(n=>n.textContent==='Our School'));assert.ok(nodes.some(n=>n.textContent==='Q1.'));assert.ok(nodes.some(n=>n.textContent==='Q2.'));
+ assert.ok(nodes.some(n=>n.textContent==='1 Hour 30 Minutes'));assert.ok(nodes.some(n=>n.textContent==='7.5'));
 });
 test('draft text stays text and manual headings, runs, lists, table and graph render safely',()=>{
  const m=doc({mode:'manual',blocks:[
@@ -55,9 +55,9 @@ test('owner can create, save and reopen an editable draft through callbacks',asy
  assert.equal(details.hidden,false);assert.equal(content.hidden,true);assert.equal(preview.hidden,true);
  pick('button','Continue to paper content').listeners.click();
  const numberOfSections=pick('label','Number of sections').kids[0];numberOfSections.value='2';numberOfSections.listeners.change();
- assert.ok(pick('label','Section 2 heading'));
- const questions=pick('label','Questions in section 2').kids[0];questions.value='3';questions.listeners.change();
- assert.ok(pick('label','Question 3'));
+ assert.equal(flat(root).filter(n=>n.tag==='label'&&n.textContent==='Section heading').length,2);
+ const questions=flat(root).filter(n=>n.tag==='label'&&n.textContent==='Number of questions')[1].kids[0];questions.value='3';questions.listeners.change();
+ assert.ok(pick('strong','Question 3'));
  assert.equal(details.hidden,true);assert.equal(content.hidden,false);assert.equal(pick('button','2  Paper content').attrs['aria-current'],'step');
  const manual=flat(root).find(n=>n.tag==='button'&&n.kids.some(k=>k.textContent==='Manual formatting'));
  manual.listeners.click();
@@ -75,7 +75,7 @@ test('automatic paper settings support class, identity fields, marks visibility 
  const view=renderPaper(dom,model,{schoolName:'Fixture School'});
  const rendered=flat(view);
  assert.ok(rendered.some(n=>n.textContent?.includes('Grade 8 A')));
- assert.ok(rendered.some(n=>n.textContent?.includes('Student name')));
- assert.equal(rendered.filter(n=>n.tagName==='OL'||n.tag==='ol').at(-1)?.start,2);
+ assert.ok(rendered.some(n=>n.textContent?.includes('Student’s Name')));
+ assert.ok(rendered.some(n=>n.textContent==='Q2.'));
  assert.ok(!rendered.some(n=>n.textContent==='[10]'));
 });

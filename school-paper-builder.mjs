@@ -1,15 +1,20 @@
+import {normalizeAutoSections,mountAutoPaperContent,validateAutoPaper,autoMarkTotals,formatAutoMinor} from './school-paper-auto-content.mjs?v=1';
+import {renderAutoReferencePaper} from './school-paper-reference.mjs?v=1';
+import {normalizePaperLogo,readPaperLogo} from './school-paper-logo.mjs?v=1';
 import {mountManualPaperEditor} from './school-paper-manual-editor.mjs?v=1';
 const kinds=new Set(['paragraph','heading','bullet','number','table','bar','line']);
 const str=(x,max=4000)=>typeof x==='string'?x.slice(0,max):'';
 const rows=(x,n)=>Array.isArray(x)?x.slice(0,n):[];
-const blank=()=>({version:1,mode:'auto',title:'',subject:'',date:'',start:'',end:'',instructions:'',className:'',format:{identity:true,showMarks:true,numbering:'sections'},sections:[{name:'Section A',questions:[{text:'',marks:''}]}],blocks:[]});
+const blank=()=>({version:1,mode:'auto',title:'',subject:'',date:'',start:'',end:'',instructions:'',className:'',maxMarks:'',letterhead:null,format:{identity:true,showMarks:true,numbering:'continuous'},sections:[{name:'Section A',questions:[{text:'',marks:''}]}],blocks:[]});
+const cleanLetterhead=value=>({logo:normalizePaperLogo(value?.logo)||'',address:str(value?.address,500),phone:str(value?.phone,60),email:str(value?.email,254)});
 export function normalizePaper(x){
  const doc=blank();if(x?.version!==1)return doc;
  for(const k of ['title','subject','date','start','end','instructions'])doc[k]=str(x[k],k==='instructions'?4000:k==='title'?140:180);
  doc.mode=x.mode==='manual'?'manual':'auto';
- doc.className=str(x.className,80);
+ doc.className=str(x.className,80);doc.maxMarks=str(x.maxMarks,12);
+ doc.letterhead=x.letterhead&&typeof x.letterhead==='object'?cleanLetterhead(x.letterhead):null;
  doc.format={identity:x.format?.identity===true,showMarks:x.format?.showMarks!==false,numbering:x.format?.numbering==='continuous'?'continuous':'sections'};
- doc.sections=rows(x.sections,12).map(s=>({name:str(s?.name,120),questions:rows(s?.questions,50).map(q=>({text:str(q?.text),marks:str(q?.marks,12)}))}));
+ doc.sections=normalizeAutoSections(x.sections);
  doc.blocks=rows(x.blocks,100).filter(b=>kinds.has(b?.kind)).map(b=>({
   kind:b.kind,text:str(b.text),bold:b.bold===true,italic:b.italic===true,underline:b.underline===true,
   cells:rows(b.cells,20).map(r=>rows(r,10).map(c=>str(c,300))),points:rows(b.points,20).map(p=>({label:str(p?.label,40),value:str(p?.value,24)})),
@@ -55,6 +60,7 @@ function content(doc,block,n){
  }
 }
 export function renderPaper(doc,model,{schoolName='',timeZone='',subjects=[]}={}){
+ if(model.mode==='auto')return renderAutoReferencePaper(doc,model,{schoolName,subjects,logo:normalizePaperLogo(model.letterhead?.logo)});
  const details=paperDetails(model,subjects),sheet=piece(doc,'article','','paper-a4'),header=piece(doc,'header','','paper-sheet-header');
  header.append(piece(doc,'p',schoolName,'paper-school-name'),piece(doc,'h1',model.title||'Examination paper'));
  const meta=[details.subject,model.className,model.date,model.start&&model.end?model.start+'–'+model.end+(timeZone?' ('+timeZone+')':''):'',details.minutes===null?'':details.minutes+' minutes',model.mode==='auto'&&details.total!==null?'Total marks: '+details.total:''];
@@ -65,15 +71,7 @@ export function renderPaper(doc,model,{schoolName='',timeZone='',subjects=[]}={}
   sheet.append(identity);
  }
  if(model.instructions)sheet.append(piece(doc,'p',model.instructions,'paper-instructions'));
- if(model.mode==='auto'){
-  let next=1;
-  for(const s of model.sections){const section=piece(doc,'section','','paper-question-section'),list=piece(doc,'ol');
-   if(model.format?.numbering==='continuous')list.start=next;
-   section.append(piece(doc,'h2',s.name||'Section'));
-   for(const q of s.questions){const li=piece(doc,'li'),row=piece(doc,'div','','paper-question');row.append(piece(doc,'span',q.text));if(model.format?.showMarks!==false&&q.marks.trim())row.append(piece(doc,'small','['+q.marks+']'));li.append(row);list.append(li);next++;}
-   section.append(list);sheet.append(section);
-  }
- }else{
+ {
   let list=null,last='';
   for(const b of model.blocks){
    if(b.kind==='bullet'||b.kind==='number'){
@@ -90,11 +88,11 @@ export function renderPaper(doc,model,{schoolName='',timeZone='',subjects=[]}={}
  return sheet;
 }
 
-export async function mountPaperBuilder(root,{active,schoolName,timeZone,subjects,list,load,save,errorText=()=>''}){
+export async function mountPaperBuilder(root,{active,schoolName,timeZone,subjects,classNames=[],list,load,save,letterhead=null,saveLetterhead,errorText=()=>''}){
  if(!active())return;
  const doc=root.ownerDocument,ctx={schoolName,timeZone,subjects},e=(tag,text,cls)=>piece(doc,tag,text,cls);
  if(!doc.querySelector('link[data-paper-style]')){
-  const style=doc.createElement('link');style.rel='stylesheet';style.href='./school-paper-builder.css?v=paper-formats-1';
+  const style=doc.createElement('link');style.rel='stylesheet';style.href='./school-paper-builder.css?v=reference-1';
   style.setAttribute('data-paper-style','');doc.head.append(style);
  }
  const bar=e('header','','paper-studio-header'),status=e('p','','note'),drafts=e('div','','paper-drafts-list'),
@@ -108,7 +106,9 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
  root.classList.add('school-paper-builder');
  mode.setAttribute('aria-label','Paper formatting mode');flow.setAttribute('aria-label','Paper creation steps');
  root.replaceChildren(bar,draftShelf,mode,flow,status,edit,previewPanel);
- let model=blank(),record=null,dirty=false,busy=false,seq=0,step='details',meta,main;
+ let defaultLetterhead=cleanLetterhead(letterhead),letterheadRevision=letterhead?.updated_at??null,logoRequest=0;
+ const newPaper=()=>{const x=blank();return {...x,sections:normalizeAutoSections(x.sections),letterhead:{...defaultLetterhead}};};
+ let model=newPaper(),record=null,dirty=false,busy=false,seq=0,step='details',meta,main;
  const say=(message='')=>{if(active()){status.hidden=!message;status.textContent=message;}};
  const b=(text,fn,cls='quiet')=>{const n=e('button',text,cls);n.type='button';n.addEventListener('click',fn);return n;};
  const stepButtons=new Map(),modeButtons=new Map();
@@ -146,9 +146,48 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   if(!active())return;
   meta=e('section','','card stack paper-detail-card');const fields=e('div','','paper-fields');
   meta.append(e('h2','Paper details'),e('p','Set the header and exam timing shown on the printed paper.','muted'));
-  const specs=[['Paper title','title'],['Class / grade (optional)','className'],['Subject','subject',{options:[['','Select subject'],...subjects.map(s=>[s.id,s.name])]}],['Exam date','date',{type:'date'}],['Start time','start',{type:'time'}],['End time','end',{type:'time'}]];
+  const classOptions=[...new Set([...(Array.isArray(classNames)?classNames:[]),model.className].filter(x=>typeof x==='string'&&x.trim()))];
+  const specs=[['Paper title','title'],[model.mode==='auto'?'Class / grade':'Class / grade (optional)','className',classOptions.length?{options:[['','Select class'],...classOptions.map(name=>[name,name])]}:{}],['Subject','subject',{options:[['','Select subject'],...subjects.map(s=>[s.id,s.name])]}],['Exam date','date',{type:'date'}],['Start time','start',{type:'time'}],['End time','end',{type:'time'}]];
   for(const [label,key,opts] of specs)fields.append(f(label,model[key],v=>model[key]=str(v,key==='title'?140:key==='className'?80:180),opts));
-  meta.append(fields,e('p','School: '+schoolName+(timeZone?' · Times use '+timeZone:''),'muted'),f('Instructions',model.instructions,v=>model.instructions=v,{area:true}));
+  if(model.mode==='auto'){
+   const [maxField,maxInput]=field('Maximum marks',model.maxMarks,v=>model.maxMarks=str(v,12));maxInput.inputMode='decimal';maxInput.maxLength=12;fields.append(maxField);
+  }
+  meta.append(fields,e('p','School: '+schoolName+(timeZone?' · Times use '+timeZone:''),'muted'),f('General instructions (one per line)',model.instructions,v=>model.instructions=v,{area:true}));
+  if(model.mode==='auto'){
+   if(!model.letterhead)model.letterhead={...defaultLetterhead};
+   const ownerModel=model, branding=e('details','','paper-draft-shelf'), interior=e('div','','stack'), contacts=e('div','','paper-letterhead-fields');
+   branding.open=!model.letterhead.logo;
+   branding.append(e('summary','School letterhead and logo'),interior);
+   contacts.append(f('School address',model.letterhead.address,v=>model.letterhead.address=str(v,500)),
+    f('School phone',model.letterhead.phone,v=>model.letterhead.phone=str(v,60)),f('School email',model.letterhead.email,v=>model.letterhead.email=str(v,254),{type:'email'}));
+   const file=e('input'),label=e('label','Upload school logo (PNG or JPEG) '),logoInfo=e('p',model.letterhead.logo?'School logo is ready.':'No logo saved. Upload one if it should appear on the paper.','muted');
+   logoInfo.setAttribute('role','status');file.type='file';file.accept='image/png,image/jpeg';label.append(file);
+   const logoControls=e('div','','row');logoControls.append(label);
+   if(model.letterhead.logo)logoControls.append(b('Remove logo from this paper',()=>{logoRequest++;model.letterhead.logo='';change(true);}));
+   file.addEventListener('change',async()=>{
+    const picked=file.files?.[0],attempt=++logoRequest;if(!picked)return;
+    logoInfo.textContent='Preparing logo…';
+    try{
+     const safe=await readPaperLogo(picked,{document:doc});
+     if(!active()||model!==ownerModel||attempt!==logoRequest)return;
+     model.letterhead.logo=safe;change(true);
+    }catch(ex){if(active()&&model===ownerModel&&attempt===logoRequest)logoInfo.textContent=ex?.message||'Could not open this logo.';}
+   });
+   interior.append(contacts,logoControls,logoInfo);
+   if(typeof saveLetterhead==='function'){
+    const remember=b('Save as school default',async()=>{
+     if(!active()||model!==ownerModel)return;remember.disabled=true;
+     try{
+      const value=await saveLetterhead({...cleanLetterhead(model.letterhead),updated_at:letterheadRevision});
+      if(!active())return;
+      defaultLetterhead=cleanLetterhead(value);letterheadRevision=value?.updated_at??null;say('School letterhead saved for new papers.');
+     }catch(ex){if(active())error(ex,'School letterhead could not be saved.');}
+     finally{remember.disabled=false;}
+    });
+    interior.append(remember,e('p','Saving as default affects new papers only. Existing drafts keep their own letterhead.','muted'));
+   }
+   meta.append(branding);
+  }
   const format=e('fieldset','','paper-format-options'),legend=e('legend','Print settings');
   function toggle(title,key){const label=e('label'),box=e('input');box.type='checkbox';box.checked=model.format[key];box.addEventListener('change',()=>{model.format[key]=box.checked;change();});label.append(box,e('span',title));return label;}
   format.append(legend,toggle(' Student name and roll number fields','identity'));
@@ -158,31 +197,15 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   for(const [key,node] of modeButtons)node.setAttribute('aria-pressed',String(model.mode===key));
   main=e('section','',model.mode==='manual'?'card stack paper-manual-editor':'card stack paper-guided-editor');
   if(model.mode==='auto'){
-   main.append(e('h2','Set up sections and questions'),e('p','Choose how many sections you need, then set the number of questions in each section.','muted'));
-   function countField(title,entries,max,make,hasContent){
-    const label=e('label',title),pick=e('select'),previous=entries.length;
-    for(let i=1;i<=max;i++){const option=e('option',String(i));option.value=String(i);pick.append(option);}
-    pick.value=String(Math.max(1,previous));
-    pick.addEventListener('change',()=>{
-     if(!active())return;const next=Number(pick.value);
-     if(!Number.isInteger(next)||next<1||next>max)return;
-     if(next<previous&&entries.slice(next).some(hasContent)&&!doc.defaultView.confirm('This will remove questions you’ve already entered. Continue?')){pick.value=String(previous);return;}
-     if(next<previous)entries.splice(next);else while(entries.length<next)entries.push(make(entries.length));
-     change(true);
-    });label.append(pick);return label;
+   main.append(e('h2','Set up sections and questions'),e('p','Set the question count and total for each section, then add written questions or MCQs.','muted'));
+   const marks=e('p','','muted'),form=e('div');
+   function syncMarks(){
+    const totals=autoMarkTotals(model.sections);const computed=totals.computedMinor;
+    marks.textContent=computed===null?'Complete the question marks to see the total.':'Question marks total: '+formatAutoMinor(computed)+' · Maximum: '+(model.maxMarks||'not entered');
    }
-   const filled=q=>Boolean(q.text.trim()||q.marks.trim()),newQ=()=>({text:'',marks:''});
-   main.append(countField('Number of sections',model.sections,12,i=>({name:'Section '+String.fromCharCode(65+i),questions:[newQ()]}),s=>s.questions.some(filled)));
-   model.sections.forEach((s,si)=>{
-    const box=e('section','','paper-editor-block stack'),controls=e('div','','paper-fields');
-    controls.append(f('Section '+(si+1)+' heading',s.name,v=>s.name=str(v,120)),
-     countField('Questions in section '+(si+1),s.questions,50,newQ,filled));box.append(controls);
-    s.questions.forEach((q,qi)=>{
-     const row=e('div','','paper-question-editor');
-     row.append(f('Question '+(qi+1),q.text,v=>q.text=v,{area:true}),f('Marks (optional)',q.marks,v=>q.marks=str(v,12)));box.append(row);
-    });
-    main.append(box);
-   });
+   syncMarks();main.append(marks,form);
+   mountAutoPaperContent(form,{sections:model.sections,active,onChange:()=>{syncMarks();change();},
+    confirmReduction:()=>doc.defaultView.confirm('This will remove questions you’ve already entered. Continue?')});
   }else{
    main.append(e('h2','Edit on the page'),e('p','Click any text or table cell on the paper to edit it. Select text to format it.','muted'));
    mountManualPaperEditor(main,{model,schoolName,subjectName:subjects.find(s=>s.id===model.subject)?.name??'',timeZone,
@@ -198,8 +221,9 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   if(!final)return '';
   if(!subjects.some(s=>s.id===m.subject)||!/^\d{4}-\d{2}-\d{2}$/.test(m.date)||paperDetails(m,subjects).minutes===null)return 'Choose a subject and exam date, and set an end time after the start time.';
   if(m.mode==='auto'){
-   if(!m.sections.length||m.sections.some(s=>!s.name.trim()||!s.questions.length||s.questions.some(q=>!q.text.trim())))return 'Each section needs a heading and at least one complete question.';
-   if(m.sections.some(s=>s.questions.some(q=>q.marks.trim()&&!/^\d+(\.\d{1,2})?$/.test(q.marks))))return 'Marks must be numbers of zero or more, with up to two decimal places.';
+   if(!m.className.trim())return 'Choose the class or enter its name.';
+   const issue=validateAutoPaper(m.sections,m.maxMarks);
+   if(issue)return issue;
   }else if(!m.blocks.some(v=>v.text.trim()||v.cells.some(r=>r.some(x=>x.trim()))||v.points.some(p=>p.label.trim()&&p.value.trim()&&Number.isFinite(Number(p.value)))))return 'Add some paper content before printing.';
   return '';
  }
@@ -215,7 +239,7 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
  async function open(id){
   if(!active()||busy||!okay())return;
   busy=true;say('Loading paper…');
-  try{const r=await load(id);if(!active())return;record=r;model=normalizePaper(r.document);if(!model.title)model.title=r.title;dirty=false;step='details';draftShelf.open=false;draw();say();await reload();}
+  try{const r=await load(id);if(!active())return;record=r;logoRequest++;model=normalizePaper(r.document);if(!model.letterhead)model.letterhead={...defaultLetterhead};if(!model.title)model.title=r.title;dirty=false;step='details';draftShelf.open=false;draw();say();await reload();}
   catch(ex){if(active())error(ex,'Paper could not be opened.');}
   finally{busy=false;}
  }
@@ -224,10 +248,10 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   say('Paper preview ready. Review it, then choose Print / Save PDF.');
   refreshPreview();setStep('preview',true);
  }
- function print(){
+ async function print(){
   const message=validate(true);if(message){say(message);return;}
   const copy=e('div','','school-paper-print');copy.append(renderPaper(doc,model,ctx));doc.body.append(copy);doc.body.classList.add('school-paper-printing');
-  try{doc.defaultView.print();}finally{doc.body.classList.remove('school-paper-printing');copy.remove();}
+  try{const logo=copy.querySelector?.('img');if(logo?.decode)try{await logo.decode();}catch{}if(active())doc.defaultView.print();}finally{doc.body.classList.remove('school-paper-printing');copy.remove();}
  }
  async function persist(){
   if(!active()||busy)return;
@@ -242,7 +266,7 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   finally{busy=false;saveButton.disabled=false;}
  }
  const saveButton=b('Save private draft',persist);
- actions.append(b('New paper',()=>{if(active()&&!busy&&okay()){record=null;model=blank();dirty=false;step='details';draftShelf.open=false;say();draw();void reload();}}),saveButton);
+ actions.append(b('New paper',()=>{if(active()&&!busy&&okay()){record=null;logoRequest++;model=newPaper();dirty=false;step='details';draftShelf.open=false;say();draw();void reload();}}),saveButton);
  const pvHeading=e('div','','paper-preview-heading');const pvTitle=e('div');
  pvTitle.append(e('h2','A4 preview'),e('p','Review the layout before printing or saving a PDF.','muted'));
  pvHeading.append(pvTitle,b('Print / Save PDF',print,'action'));previewPanel.append(pvHeading,preview);
