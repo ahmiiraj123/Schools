@@ -170,7 +170,7 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .attendance-class-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))}
 .attendance-student-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,225px),1fr))}
 .attendance-metric,.attendance-class-card,.attendance-student{border:1px solid #d7e2e5;border-radius:12px;padding:.75rem .85rem;min-width:0}
-.attendance-metric{display:grid;gap:.1rem;background:#eef7f3}.attendance-metric strong{font-size:1.45rem;line-height:1.15}.attendance-metric span{font-size:.78rem;color:#344a55}
+.attendance-metric-button{text-align:left;cursor:pointer}.attendance-metric-button:hover,.attendance-metric-button[aria-expanded=true]{border-color:currentColor}.attendance-metric-button:focus-visible{outline:2px solid currentColor;outline-offset:3px}.attendance-drilldown-list{list-style:none;padding:0}.attendance-metric{display:grid;gap:.1rem;background:#eef7f3}.attendance-metric strong{font-size:1.45rem;line-height:1.15}.attendance-metric span{font-size:.78rem;color:#344a55}
 .attendance-class-card{text-align:left;background:#f5faf8;color:#16392f;font-weight:750}.attendance-class-card:hover{border-color:#73a58f;background:#eaf6ef}.attendance-class-card small{display:block;font-weight:500;color:#38574a}
 .attendance-present{background:#e6f3ff;border-color:#c1dff5;color:#204c78}.attendance-absent{background:#fdebed;border-color:#f4c8cf;color:#872f43}
 .attendance-unmarked{background:#eff2f4;border-color:#dce4e7;color:#475966}.attendance-late{background:#fff4d9;border-color:#f1dda8;color:#715018}
