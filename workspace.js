@@ -117,7 +117,7 @@ function resetSession(reason='',clearRemembered=true){
  tabSession.clear();authSession=null;refreshRun=null;tokenHistory.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
  releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;state.learningView='assignments';
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
- $('login').reset();if(host)$('login').querySelector('button[type=submit]').disabled=false;$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
+ $('login').reset();if(host)$('login').querySelector('button[type=submit]').disabled=false;$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;$('my-profile').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
 }
 class ApiError extends Error{constructor(status,code,serverMessage){super('Request failed');this.status=status;this.code=code;this.serverMessage=serverMessage}}
 async function apiRaw(route,{method='GET',body,token=state.token,timeoutMs=10000}={}){
@@ -543,7 +543,11 @@ function refreshTeacherPanelAccess(reconcile=false){
 }
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]())&&teacherPanelAllowed(x));}
 function renderNav(){
- const list=entries();$('nav').innerHTML=list.map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+((state.screen===name||(name==='Timetable'&&state.screen==='Timetable draft'))?'aria-current="page"':'')+'>'+escapeText(name)+(name==='Requests'?'<span class="badge nav-request-count" data-platform-request-count hidden></span>':'')+'</button>').join('');
+ const list=entries(),profile=$('my-profile');
+ profile.hidden=!state.token||!list.includes('My profile');
+ if(!profile.hidden&&state.screen==='My profile')profile.setAttribute('aria-current','page');
+ else profile.removeAttribute('aria-current');
+ $('nav').innerHTML=list.filter(name=>name!=='My profile').map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+((state.screen===name||(name==='Timetable'&&state.screen==='Timetable draft'))?'aria-current="page"':'')+'>'+escapeText(name)+(name==='Requests'?'<span class="badge nav-request-count" data-platform-request-count hidden></span>':'')+'</button>').join('');
  paintPlatformCount();
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
 }
@@ -2071,6 +2075,10 @@ $('login').addEventListener('submit',submitLogin);
 $('mfa-form').addEventListener('submit',submitMfa);
 $('mfa-cancel').addEventListener('click',()=>$('mfa').close());
 $('mfa').addEventListener('close',closeMfa);
+$('my-profile').addEventListener('click',()=>{
+ if(!state.token||!entries().includes('My profile'))return;
+ drawer(false);return openPage('My profile');
+});
 $('signout').addEventListener('click',()=>{const token=state.token;resetSession('You signed out.');void revoke(token);$('email').focus()});
 $('tenant').addEventListener('change',e=>switchTenant(e.target.value));
 $('open-nav').addEventListener('click',()=>drawer(!$('sidebar').classList.contains('open')));
