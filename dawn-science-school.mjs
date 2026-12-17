@@ -2,7 +2,14 @@ const host='https://rjtqpzdybheyvbobelml.supabase.co';
 const origin='https://schools-workspace-live.pages.dev';
 export const launchEligible=(site,config)=>site===origin&&config?.url===host&&/^sb_publishable_[a-z0-9_-]+$/i.test(config.key||'');
 export const validChallenge=token=>typeof token==='string'&&token.length>0&&token.length<=2048;
-export const admissionReady=value=>value?.enabled===true&&siteKeyOK(value.siteKey)&&goodBranches(value.branches).length>0;
+export const admissionReady=value=>value?.enabled===true&&value.open===true&&siteKeyOK(value.siteKey)&&goodBranches(value.branches).length>0;
+export function closedNotice(nextOpeningDate,now=new Date()){
+ const base='Admissions are currently closed.';
+ if(typeof nextOpeningDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(nextOpeningDate))return base+' Please check back for the next intake.';
+ const d=new Date(nextOpeningDate+'T00:00:00Z');
+ if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==nextOpeningDate||d.toISOString().slice(0,10)<now.toISOString().slice(0,10))return base+' Please check back for the next intake.';
+ return base+' The next expected opening date is '+new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(d)+'.';
+}
 const siteKeyOK=key=>typeof key==='string'&&/^[a-z0-9_-]{12,100}$/i.test(key);
 const uuid=value=>typeof value==='string'&&/^[a-z0-9]{8}(?:-[a-z0-9]{4}){3}-[a-z0-9]{12}$/i.test(value);
 const goodBranches=items=>Array.isArray(items)?items.filter(x=>uuid(x?.id)&&typeof x.name==='string'&&x.name.trim()):[];
@@ -26,7 +33,7 @@ function field(form,label,name,type,options={}){
  if(type!=='textarea'&&type!=='select')input.type=type;
  Object.assign(input,{name,required:true},options);return input;
 }
-async function formGuard(form,{sitekey,action,submit,success,verifyResult}){
+async function formGuard(form,{sitekey,action,submit,success,verifyResult,onClosed}){
  const spot=add(form,'div'),button=add(form,'button','Submit application'),message=add(form,'p');
  message.setAttribute('role','status');button.type='submit';button.disabled=true;
  let token='',provider,id,busy=false,complete=false;
@@ -44,7 +51,8 @@ async function formGuard(form,{sitekey,action,submit,success,verifyResult}){
    if(!verifyResult(response))throw Error('not confirmed');
    complete=true;const receipt=add(form.parentNode,'p',success);receipt.setAttribute('role','status');receipt.tabIndex=-1;
    form.remove();receipt.focus();
-  }catch{
+  }catch(error){
+   if(error?.status===409&&onClosed){complete=true;onClosed(error.nextOpeningDate);return;}
    token='';provider?.reset(id);message.textContent='We couldn’t confirm your submission. You can try again after verification.';
   }finally{busy=false;sync();}
  });
@@ -52,14 +60,17 @@ async function formGuard(form,{sitekey,action,submit,success,verifyResult}){
 async function init(){
  const jobs=document.getElementById('jobs-status'),admissions=document.getElementById('admissions-status'),config=window.SCHOOLS_PILOT;
  if(!launchEligible(location.origin,config)){
-  jobs.textContent='Current vacancies cannot be checked from this preview.';return;
+  if(jobs)jobs.textContent='Current vacancies cannot be checked from this preview.';
+  if(admissions)admissions.textContent='Online admissions are unavailable in this preview.';
+  return;
  }
  function request(edge,body){
-  return fetch(host+'/functions/v1/'+edge,{method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify(body),signal:AbortSignal.timeout(15000)}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json();});
+  return fetch(host+'/functions/v1/'+edge,{method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify(body),signal:AbortSignal.timeout(15000)}).then(async r=>{if(!r.ok){const info=await r.json().catch(()=>null);throw Object.assign(Error('unavailable'),{status:r.status,nextOpeningDate:info?.nextOpeningDate??null});}return r.json();});
  }
  async function loadAdmissions(){
   const read=await request('schools-public-admissions',{action:'options'});
-  if(!admissionReady(read))return;
+  if(read?.enabled===true&&read.open===false){admissions.textContent=closedNotice(read.nextOpeningDate);return;}
+  if(!admissionReady(read)){admissions.textContent='Applications are temporarily unavailable. Please check with your branch office.';return;}
   const mount=document.getElementById('admissions-form'),form=add(mount,'form');
   admissions.textContent='Send an admissions enquiry. This is not an offer of a school place. An adult should provide their own contact details.';
   const branch=field(form,'Preferred branch','branch','select');add(branch,'option','Choose a branch').value='';
@@ -72,7 +83,8 @@ async function init(){
   add(form,'p','Do not include student names, documents, grades or other personal information.');
   await formGuard(form,{sitekey:read.siteKey,action:'public_admissions',
    submit:(data,token)=>request('schools-public-admissions',admissionPayload(data,token)),
-   success:'Your admissions enquiry has been received.',verifyResult:r=>r?.received===true});
+   success:'Your admissions enquiry has been received.',verifyResult:r=>r?.received===true,
+   onClosed:nextDate=>{form.remove();admissions.textContent=closedNotice(nextDate);}});
  }
  async function loadJobs(){
   const results=await request('schools-careers',{action:'list',school_slug:'dsc'});
@@ -102,6 +114,9 @@ async function init(){
    });
   }
  }
- await Promise.allSettled([loadAdmissions(),loadJobs().catch(()=>{jobs.textContent='Vacancies could not be checked right now. Please try again later.';})]);
+ await Promise.allSettled([
+  ...(admissions?[loadAdmissions().catch(()=>{admissions.textContent='Admissions availability could not be checked. Please visit your branch office.';})]:[]),
+  ...(jobs?[loadJobs().catch(()=>{jobs.textContent='Vacancies could not be checked right now. Please try again later.';})]:[])
+ ]);
 }
 if(typeof document!=='undefined')void init();
