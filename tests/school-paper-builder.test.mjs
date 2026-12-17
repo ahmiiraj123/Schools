@@ -6,6 +6,7 @@ class Node{
  constructor(tag){this.tag=tag;this.textContent='';this.kids=[];this.attrs={};}
  append(...items){this.kids.push(...items);}
  setAttribute(k,v){this.attrs[k]=v;}
+ removeAttribute(k){delete this.attrs[k];} focus(){this.focused=true;}
 }
 const dom={createElement:t=>new Node(t),createElementNS:(_,t)=>new Node(t)};
 const subjects=[{id:'1',name:'Physics'}];
@@ -48,4 +49,16 @@ test('owner can create, save and reopen an editable draft through callbacks',asy
  assert.equal(calls[0].id,'draft-1');assert.equal(calls[0].updated_at,'before');
  assert.equal(calls[0].document.title,'Updated paper');assert.ok(pick('p','Private draft saved.'));
  await pick('button','New paper').listeners.click();assert.equal(pick('label','Paper title').kids[0].value,'');
+ const details=flat(root).find(n=>n.className?.includes('paper-detail-card'));
+ const content=flat(root).find(n=>n.className?.includes('paper-guided-editor'));
+ const preview=flat(root).find(n=>n.className?.includes('paper-preview-panel'));
+ assert.equal(details.hidden,false);assert.equal(content.hidden,true);assert.equal(preview.hidden,true);
+ pick('button','Continue to paper content').listeners.click();
+ assert.equal(details.hidden,true);assert.equal(content.hidden,false);assert.equal(pick('button','2  Paper content').attrs['aria-current'],'step');
+ const manual=flat(root).find(n=>n.tag==='button'&&n.kids.some(k=>k.textContent==='Manual formatting'));
+ manual.listeners.click();
+ assert.equal(manual.attrs['aria-pressed'],'true');assert.ok(flat(root).some(n=>n.className?.includes('paper-manual-editor')&&!n.hidden));
+ pick('button','3  A4 preview').listeners.click();assert.equal(preview.hidden,false);
+ assert.equal(pick('button','3  A4 preview').attrs['aria-current'],'step');
+
 });
