@@ -635,7 +635,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
     published:'eq.true',due_at:'gte.'+new Date().toISOString(),order:'due_at.asc,id.asc',limit:'5'});
    return api('/rest/v1/school_assignments?'+q);
   };
-  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=1');if(!current())return;
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=2');if(!current())return;
   screen.innerHTML=title(name,'Your school day, upcoming work and latest results.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
