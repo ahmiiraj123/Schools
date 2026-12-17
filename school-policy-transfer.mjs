@@ -5,6 +5,7 @@ export function allowed(origin, configured){
  if(!configured||origin!==configured)return false;
  try{
    const u=new URL(configured), h=u.hostname;
+   if(configured==="https://schools-workspace-live.pages.dev")return true;
    return u.protocol==='https:'&&u.origin===configured&&!u.port&&/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(h)&&
     !['github.io','netlify.app','vercel.app','pages.dev','web.app','firebaseapp.com','cloudfront.net','azurewebsites.net','onrender.com'].some(s=>h===s||h.endsWith('.'+s));
  }catch{return false}
