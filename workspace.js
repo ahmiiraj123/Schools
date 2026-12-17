@@ -175,7 +175,9 @@ function sessionTokenProvider(){
   return token;
  };
 }
+const staffRoleChoices=['receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
 function nameError(error){
+ if(['P0021','P0022','P0023'].includes(error.code))return error.serverMessage||'This membership cannot be changed safely. Refresh and try again.';
  if(error.code==='session_retry')return 'Your session was renewed. Try the action again.';
  if(error.status===0)return 'The workspace service is not configured.';
  if(error.status===401)return 'Your credentials or session could not be verified. Please sign in again.';
@@ -1485,8 +1487,18 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  '<section class="card"><h2>Staff timings</h2><p>Accepted staff can use Staff time after their staff directory record is set up.</p><div class="row">'+button('Set up staff records','Staff & leave')+button('Open staff timings','Staff time')+'</div></section>'+
  '<section class="card"><h2>Current memberships</h2>'+(rows.length?table(['Account','Role','Access','Action'],rows.map(r=>{
   const editable=!['owner','student','parent'].includes(r.role)&&uuid(r.user_id);
+  const protectedAccount=r.user_id===state.account?.id||rows.some(m=>m.user_id===r.user_id&&m.role==='owner');
+  const fields='<input type="hidden" name="user" value="'+text(r.user_id)+'"><input type="hidden" name="role" value="'+text(r.role)+'">';
+  const lifecycle=editable&&!protectedAccount?(r.active?
+   '<details><summary>Change role</summary><form class="stack" data-form="staffRole">'+fields+
+   '<label>New role <select name="newrole" required><option value="">Choose a role</option>'+
+   staffRoleChoices.filter(rn=>rn!==r.role&&!rows.some(m=>m.user_id===r.user_id&&m.role===rn&&m.active)).map(rn=>option(rn,short(rn))).join('')+
+   '</select></label><p class="muted">The old role will be deactivated. The staff profile and history stay.</p><button class="quiet" type="submit">Save role change</button><div role="status"></div></form></details>':
+   '<details><summary>Remove unused membership</summary><form class="stack" data-form="staffRemove">'+fields+
+   '<p class="muted">Permanently removes only this inactive school membership. If it has linked records, leave it deactivated instead.</p>'+
+   '<label>Type REMOVE to confirm <input name="confirmation" required pattern="REMOVE" autocomplete="off"></label><button class="quiet" type="submit">Permanently remove membership</button><div role="status"></div></form></details>'):'';
   return ['<span data-staff-label="'+text(r.user_id)+'">'+(r.user_id===state.account?.id?'Your account':'School account')+'</span>',status(r.role),status(r.active?'active':'inactive'),
-   editable?'<form data-form="membership"><input type="hidden" name="user" value="'+text(r.user_id)+'"><input type="hidden" name="role" value="'+text(r.role)+'"><input type="hidden" name="active" value="'+(!r.active)+'"><button type="submit" class="quiet">'+(r.active?'Deactivate':'Reactivate')+'</button><div role="status"></div></form>':'—'];
+   editable?'<div class="stack"><form data-form="membership">'+fields+'<input type="hidden" name="active" value="'+(!r.active)+'"><button type="submit" class="quiet">'+(r.active?'Deactivate':'Reactivate')+'</button><div role="status"></div></form>'+lifecycle+'</div>':'—'];
  })):empty('No accessible school memberships.'))+'</section>';
  case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Billing settings</h2><p>Loading billing settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
@@ -1644,7 +1656,7 @@ async function submitRecord(formEl){
  if(button.disabled||!state.token)return;
  const ver=controller(),school=state.school?.id;
  const a=Object.fromEntries(new FormData(formEl));const schoolKey={p_school_id:school}, scope={school_id:school};
- const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,teacherAssignment:()=>can.Learning()&&teacherPanelAllowed('Learning')&&(teacherWorkspace()||state.learningView==='quizzes'),exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),submitQuiz:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
+ const guards={createSchool:()=>state.platform&&school==='_platform',schoolStatus:()=>state.platform&&school==='_platform',class:can.Classes,admission:can.Admissions,admissionStage:can.Admissions,enrol:can.Students,enrolStudent:()=>manageStudentProfiles()&&(state.screen==='Students'||state.screen==='Classes'&&uuid(state.classDetail)),attendance:can.Attendance,subject:can.Timetable,subjectRename:can.Timetable,subjectDelete:()=>role(...managers),lesson:can.Timetable,assignment:can.Learning,teacherAssignment:()=>can.Learning()&&teacherPanelAllowed('Learning')&&(teacherWorkspace()||state.learningView==='quizzes'),exam:can.Exams,publishExam:can.Exams,result:can.Exams,fee:can['Fees & finance'],payment:can['Fees & finance'],refund:can['Fees & finance'],title:can.Library,announcement:can.Communications,readAnnouncement:()=>entries().includes('Communications'),branchPreference:can['School settings'],membership:can['Staff access'],staffRole:can['Staff access'],staffRemove:can['Staff access'],staffIn:()=>role(...employees),staffOut:()=>role(...employees),staffCorrect:()=>role('owner','administrator','hr_manager'),timetablePreview:()=>role(...managers),timetableCommit:()=>role(...managers),teacherSubject:can.Classes,documentRegister:()=>role('owner','administrator'),documentArchive:()=>role('owner','administrator'),saveSchoolSettings:()=>role('owner'),saveBranch:()=>role('owner'),saveYear:()=>role(...managers),saveTerm:()=>role(...managers),publishAssignment:can.Learning,homeworkResponse:()=>role('student'),submitQuiz:()=>role('student'),homeworkFeedback:()=>role('teacher'),copy:can.Library,checkout:can.Library,returnLoan:can.Library,route:can.Transport,stop:can.Transport,allocate:can.Transport,unallocate:can.Transport};
  if(!guards[key]?.())return;
  button.disabled=true;statusText(feedback,'Saving…');let intent=null, resultTarget=null, linkTarget=null, circulationTarget=null, routeTarget=null, homeworkTarget=null, refundTarget=null;
  try {
@@ -1684,6 +1696,16 @@ async function submitRecord(formEl){
  return;}
 
  case 'attendance':await rpc('schools_set_attendance',{...schoolKey,p_student_id:a.id,p_day:state.date,p_status:a.status});break;
+ case 'staffRole':case 'staffRemove':{
+  const remove=key==='staffRemove';
+  if(state.screen!=='Staff access'||!uuid(a.user)||a.user===state.account?.id||['owner','student','parent'].includes(a.role)
+    ||!state.cache.list?.some(r=>r.user_id===a.user&&r.role===a.role&&r.active===!remove)
+    ||(remove?a.confirmation!=='REMOVE':!staffRoleChoices.includes(a.newrole)||a.newrole===a.role))throw new ApiError(400);
+  const done=remove?await rpc('schools_remove_unused_staff_membership',{...schoolKey,p_user_id:a.user,p_role:a.role,p_confirmation:a.confirmation}):
+   await rpc('schools_change_staff_role',{...schoolKey,p_user_id:a.user,p_old_role:a.role,p_new_role:a.newrole});
+  if(done!==true)throw new ApiError(502);
+  if(still(ver))await openPage('Staff access',remove?'Unused school membership removed.':'Staff role changed. Existing records were kept.');
+  return;}
  case 'membership':if(!uuid(a.user))throw new ApiError(400);
  await rpc('schools_upsert_membership',{...schoolKey,p_user_id:a.user,p_role:a.role,p_active:a.active==='true'});break;
  case 'teacherSubject':{

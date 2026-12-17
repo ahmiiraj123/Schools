@@ -9,7 +9,9 @@ function element(tag) {
   contains(other){return this===other||this.children.some(child=>child.contains?.(other));},
   querySelector(sel){return sel==='[role=status]'?find(this,x=>x.role==='status'):null;},
   setAttribute(k,v){this[k]=v;},
-  add(o){this.append(o);if(!this.value)this.value=o.value;}
+  removeAttribute(k){delete this[k];},
+  addEventListener(k,fn){this['on'+k]=fn;},
+  add(o){if(!this.children.length)this.value=o.value;this.append(o);}
  };
  return n;
 }
@@ -25,7 +27,8 @@ test('teacher with no directory entry can request owned staff leave and refresh 
  const oldDoc=globalThis.document,oldOption=globalThis.Option,oldFetch=globalThis.fetch;
  const requests=[];
  let count=0,pending=false;
- globalThis.document={createElement:element};globalThis.Option=class{constructor(text,value){this.textContent=text;this.value=value;}};
+ const head=element('head');
+ globalThis.document={createElement:element,head,querySelector(sel){return sel==='link[data-hr-style]'?find(head,x=>x.tag==='link'&&Object.hasOwn(x,'data-hr-style')):null;}};globalThis.Option=class{constructor(text,value){this.textContent=text;this.value=value;}};
  globalThis.fetch=async (url,opts)=>{
   requests.push({url:String(url),method:opts.method,body:opts.body?JSON.parse(opts.body):null,token:opts.headers.Authorization});
   let payload=[];
@@ -37,7 +40,7 @@ test('teacher with no directory entry can request owned staff leave and refresh 
   return {ok:true,json:async()=>payload};
  };
  try{
-  const root=element('main');
+  const root=Object.assign(element('main'),{isConnected:true});
   await mountSchoolHr(root,{url:'https://schools.example',key:'key',token:'initial',getToken:()=>String(++count),schoolId:school,userId:teacher,roles:['teacher']});
   const form=find(root,x=>x.tag==='form'&&find(x,y=>y.textContent==='Request leave for yourself'));
   assert.ok(form,'a teacher without a staff directory record can open the form');
@@ -50,7 +53,10 @@ test('teacher with no directory entry can request owned staff leave and refresh 
   assert.ok(post.url.endsWith('rpc/schools_request_staff_leave'));
   assert.deepEqual(post.body,{p_school_id:school,p_starts_on:date,p_ends_on:date,p_category:'personal'});
   assert.ok(find(root,x=>x.textContent.includes('Leave request submitted for approval.')));
-  assert.ok(find(root,x=>x.textContent.includes('personal · pending')));
+  const item=find(root,x=>x.tag==='article'&&find(x,y=>y.textContent==='personal leave'));
+  assert.ok(item,'submitted personal leave is rendered');
+  assert.ok(find(item,x=>x.textContent==='pending'));
+  assert.equal(head.children.length,1,'stylesheet is mounted once across repaint');
   assert.ok(requests.length>=6);
   assert.ok(requests.every((r,i)=>r.token==='Bearer '+(i+1)),'uses the supplied token helper even after repaint');
   assert.ok(!find(root,x=>x.textContent==='Save decision'));
