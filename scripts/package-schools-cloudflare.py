@@ -4,7 +4,7 @@ import base64, hashlib, json, os, re, shutil, subprocess, sys
 out=Path('cloudflare-dist')
 out.mkdir(exist_ok=False)
 tracked=subprocess.check_output(['git','ls-files','-z']).decode().rstrip('\0').split('\0')
-allow={'index.html','app.html','account.html','account.js','account-redirect.js','school-config.js','pwa.js','sw.js','workspace.js','tab-session.js','workspace.css','manifest.webmanifest','platform-admin.mjs'}
+allow={'dawn-science-school.html','dawn-science-school.css','dawn-science-school.mjs','index.html','app.html','account.html','account.js','account-redirect.js','school-config.js','pwa.js','sw.js','workspace.js','tab-session.js','workspace.css','manifest.webmanifest','platform-admin.mjs'}
 publish=[p for p in tracked if p in allow or re.fullmatch(r'school-[a-z0-9-]+\.mjs',p) or re.fullmatch(r'icons/schools-[0-9]+\.png',p)]
 pending=list(publish)
 while pending:
@@ -30,6 +30,13 @@ for p in publish:
                 hashes.append("'sha256-"+base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()+"'")
 csp="default-src 'none'; script-src 'self' "+' '.join(sorted(set(hashes)))+"; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://rjtqpzdybheyvbobelml.supabase.co; worker-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
 (out/'_headers').write_text("/*\n  Content-Security-Policy: "+csp+"\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  X-Robots-Tag: noindex, nofollow\n",encoding='utf-8')
+# Permit the challenge widget only on the public school website. Cloudflare
+# applies matching rules in order, so replace rather than merge the default CSP.
+turnstile='https://challenges.cloudflare.com'
+public_csp=csp.replace("script-src 'self'", "script-src 'self' "+turnstile).replace("worker-src 'self'", "frame-src "+turnstile+"; worker-src 'self'")
+with (out/'_headers').open('a',encoding='utf-8') as f:
+    for path in ('/dawn-science-school','/dawn-science-school.html'):
+        f.write("\n"+path+"\n  ! Content-Security-Policy\n  Content-Security-Policy: "+public_csp+"\n")
 origin=os.environ.get('SCHOOLS_SESSION_ORIGIN','')
 if origin:
     if not re.fullmatch(r'https://[a-z0-9][a-z0-9-]{1,62}\.pages\.dev',origin):
