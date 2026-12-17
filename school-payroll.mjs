@@ -6,21 +6,33 @@ export function payrollRuleGross(rateMinor,completedUnits,max=1000000000000) {
 }
 export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canApprove=false,mountPayRules=null}) {
  const el=(tag,text)=>{const v=document.createElement(tag);if(text!==undefined)v.textContent=text;return v};
- const heading=el('h2',canPrepare?'Payroll preparation':'My payslips'),state=el('p','Loading payroll…'),view=el('section');
+ const state=el('p','Loading payroll…'),view=el('section'),runsPanel=el('section');
  state.setAttribute('role','status');
- root.replaceChildren(heading,el('p','Internal records only. Approving a payroll does not pay staff or calculate taxes.'),state,view);
- if(canPrepare&&typeof mountPayRules==='function'){
-  const rules=el('details'),pane=el('div');rules.className='card';
-  rules.append(el('summary','Pay rules'),pane);root.insertBefore(rules,view);
-  let generation=0;
-  rules.addEventListener('toggle',async()=>{
-   const n=++generation;const current=()=>rules.open&&rules.isConnected&&generation===n;
-   if(!current()){pane.replaceChildren();return;}
-   pane.textContent='Loading teacher pay rules…';
-   try{await mountPayRules(pane,current);}catch{if(current())pane.textContent='Could not load pay rules. Close and reopen this section to retry.';}
-  });
+ runsPanel.append(el('h2',canPrepare?'Pay runs':'My payslips'),el('p','Internal records only. Approving a payroll does not pay staff or calculate taxes.'),state,view);
+ let selected='runs',generation=0,runsLoaded=false;
+ const hasCatalog=canPrepare&&typeof mountPayRules==='function';
+ const rulesPane=el('section'),nav=el('div'),rulesBtn=el('button','Pay rules'),runsBtn=el('button','Pay runs');
+ if(hasCatalog){
+  nav.className='row';nav.setAttribute('role','group');nav.setAttribute('aria-label','Payroll sections');
+  for(const b of [rulesBtn,runsBtn]){b.type='button';b.className='quiet';}
+  nav.append(rulesBtn,runsBtn);
+  rulesBtn.addEventListener('click',()=>{if(selected!=='rules')void switchView('rules');});
+  runsBtn.addEventListener('click',()=>{if(selected!=='runs')void switchView('runs');});
+  root.replaceChildren(nav,rulesPane,runsPanel);
+ }else root.replaceChildren(runsPanel);
+ async function switchView(next){
+  const n=++generation;selected=next;
+  rulesBtn.setAttribute('aria-pressed',String(next==='rules'));runsBtn.setAttribute('aria-pressed',String(next==='runs'));
+  rulesPane.hidden=next!=='rules';runsPanel.hidden=next!=='runs';
+  if(next==='rules'){
+   const current=()=>n===generation&&selected==='rules'&&root.isConnected&&rulesPane.isConnected;
+   rulesPane.textContent='Loading pay rules…';
+   try{await mountPayRules(rulesPane,current);}catch{if(current())rulesPane.textContent='Could not load pay rules. Reopen this panel to retry.';}
+  }else{
+   rulesPane.replaceChildren();
+   if(!runsLoaded)await loadRuns();
+  }
  }
-
  const encode=encodeURIComponent, base='/rest/v1/', scope='school_id=eq.'+encode(schoolId);
  const money=(x,c)=>{const f=new Intl.NumberFormat(undefined,{style:'currency',currency:c});return f.format(Number(x)/10**f.resolvedOptions().maximumFractionDigits)};
  const renderWait=async fn=>{state.textContent='Saving…';try{await fn();await refresh();state.textContent='Saved.';}catch{state.textContent='Could not save. Check the entries and your permissions.'}};
@@ -104,6 +116,9 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
   }
   view.replaceChildren(list);
  }
- try{await refresh();state.textContent='';}
- catch{state.textContent='Could not load payroll for this school.';}
+ async function loadRuns(){
+  try{await refresh();runsLoaded=true;state.textContent='';}
+  catch{state.textContent='Could not load payroll for this school.';}
+ }
+ if(hasCatalog)await switchView('rules');else await loadRuns();
 }
