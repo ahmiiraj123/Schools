@@ -1122,8 +1122,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const current=()=>still(run)&&state.school?.id===schoolId&&state.screen==='My profile'&&role('teacher');
   const getToken=tokenForSchoolPage(current);
   screen.innerHTML=title('My profile','Manage your personal teacher profile.');
-  const pane=document.createElement('section');pane.className='card teacher-my-profile';screen.append(pane);
-  const {mountTeacherMyProfile}=await import('./school-teacher-my-profile.mjs?v=1');
+  const pane=document.createElement('section');pane.className='teacher-my-profile';screen.append(pane);
+  const {mountTeacherMyProfile}=await import('./school-teacher-my-profile.mjs?v=professional-1');
   if(current())await mountTeacherMyProfile(pane,{schoolId,getToken,url:host,key,current});
   return;
  }
