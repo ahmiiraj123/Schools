@@ -499,16 +499,16 @@ const read={
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Academic settings':()=>true,'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar & progression':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Academic settings':()=>true,'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar & progression','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Payroll','Staff access','School settings','Academic settings','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
  'Academic settings':'academic_settings','Student records':'academic_reports','Staff time':'staff_time',Library:'library',
- 'Calendar & progression':'calendar_progression',Canteen:'canteen',Transport:'transport',Payroll:'payroll',
+ 'Calendar':'calendar_progression',Canteen:'canteen',Transport:'transport',Payroll:'payroll',
  'Family services':'family_services','Staff & leave':'staff_leave'
 };
 const teacherWorkspace=()=>role('teacher')&&!role(...managers);
@@ -617,7 +617,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const scheduling=name==='Timetable'&&timetableView==='schedule';
  if(scheduling&&!can.Timetable())return;
  const planner=['Timetable settings','Create timetable','Timetable draft'].includes(name)&&state.school?.gate?.access_allowed===true&&can.Classes();
- if(!entries().includes(name)&&!planner&&!(name==='Student details'&&state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true))return;
+ const progression=name==='Progression & alumni'&&entries().includes('Calendar')&&entries().includes('Students');
+ if(!entries().includes(name)&&!planner&&!progression&&!(name==='Student details'&&state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true))return;
  releaseReports();state.screen=name;state.timetableView=scheduling?'schedule':'published';state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
@@ -988,7 +989,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }
  return;
  }
- if(['Inventory','Visitors','Payroll','Family services','Calendar & progression','Canteen','Hostel','Nurse follow-ups'].includes(name)){
+ if(['Inventory','Visitors','Payroll','Family services','Calendar','Progression & alumni','Canteen','Hostel','Nurse follow-ups'].includes(name)){
  const token=state.token, schoolId=state.school?.id;
  const ownRoles=state.members.filter(m=>m.school_id===schoolId).map(m=>m.role);
  const getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
@@ -1005,9 +1006,10 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }else if(name==='Canteen'||name==='Hostel'){
   const mod=await import('./school-campus-services.mjs');if(!still(run))return;
   await mod.mountSchoolCampusServices(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles,mode:name==='Hostel'?'hostel':'canteen'});
- }else if(name==='Calendar & progression'){
-  await import('./school-calendar-progression.js');if(!still(run))return;
-  reportCleanup=window.mountSchoolsCalendarProgression(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
+ }else if(name==='Calendar'||name==='Progression & alumni'){
+  await import('./school-calendar-progression.js?v=month-1');if(!still(run))return;
+  if(name==='Progression & alumni')pane.insertAdjacentHTML('beforebegin',button('Back to Students','Students'));
+  reportCleanup=window.mountSchoolsCalendarProgression(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles,mode:name==='Calendar'?'calendar':'progression'});
  }else if(name==='Nurse follow-ups'){
   if(!ownRoles.includes('nurse'))return;
   const availability=await routeRpc('schools_welfare_context',{p_school:schoolId});if(!still(run))return;
@@ -1211,7 +1213,8 @@ const intros={
  'Documents':'Maintain a private school document index. File transfer is limited to generic policy PDFs where enabled.',
  'Canteen':'View your school’s published menus; staff can update food listings. No orders or payments are taken here.',
  'Hostel':'Manage rooms, bed capacity and allocations with your school’s staff access.',
- 'Calendar & progression':'View school events and, with permission, record progression and alumni status.',
+ 'Calendar':'Browse school events by date.',
+ 'Progression & alumni':'View historical progression decisions and alumni records.',
  'Staff time':'Record your work start and finish. Uses the server clock; does not request location or calculate payroll.',
  'Timetable draft':'Generate possible lessons, review the proposed slots, then save an approved batch. Enter the planning window in school time. Review shows the corresponding UTC times.',
  'Inventory':'School stock and stock adjustments.',
@@ -1419,6 +1422,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
   });
   const maySeeRecords=role(...managers,'teacher','student','parent')&&teacherPanelAllowed('Student records');
   const tools='<div class="row tenant-actions student-directory-actions">'+
+   (entries().includes('Calendar')?button('Progression & alumni','Progression & alumni'):'')+
    (maySeeRecords?'<button type="button" class="quiet" aria-haspopup="dialog" data-student-records>Student records</button>':'')+
    (manage?'<button type="button" class="quiet" aria-haspopup="dialog" data-open-student-requests>Student requests</button>':'')+'</div>';
   return tools+(manage&&classes.length?form('enrolStudent','Enrol student','<p class="span muted">Enter a name and choose a class. The student number and record ID are created automatically.</p>'+field('Student name','text','name','required maxlength="100"')+classPicker(),'Enrol student'):'')+

@@ -475,3 +475,14 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .attendance-roster-body{padding:.9rem 1.25rem 1.25rem}
 .attendance-roster-body .attendance-student{overflow-wrap:anywhere}
 @media(max-width:560px){.attendance-roster-heading,.attendance-roster-body{padding-inline:.8rem}.attendance-roster-dialog{max-height:88vh}}
+
+.school-month-calendar .school-calendar-heading{justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-block:1rem}
+.school-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(2px,1vw,10px);text-align:center}
+.school-calendar-weekday{padding:.4rem 0;font-weight:700;font-size:clamp(.65rem,2.1vw,.85rem)}
+.school-calendar-cell{display:grid;align-content:center;justify-items:center;gap:.2rem;padding:.25rem 0;min-width:0;min-height:48px;background:#f6f8fa;color:#243247;border:1px solid #cfd8e0;border-radius:.5rem}
+.school-calendar-cell span{font-size:clamp(.57rem,1.8vw,.75rem)}
+.school-calendar-cell.has-events{background:#dceaf9;border-color:#7da5cc;color:#153b62}
+.school-calendar-cell[aria-current=date]{outline:2px solid #2d674e;outline-offset:-3px}
+.school-calendar-cell:focus-visible{outline:3px solid #124887;outline-offset:1px}
+.school-calendar-day ul{padding-inline-start:1.3rem}
+.school-calendar-day li{margin-bottom:.75rem;overflow-wrap:anywhere}
