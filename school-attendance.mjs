@@ -1,3 +1,4 @@
+let lastAttendanceDialogId=0;
 const marks=['present','late','absent','excused'];
 const uuid=value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(value));
 const name=value=>String(value??'');
@@ -89,28 +90,36 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
  function summary(title,stats,drilldown=null){
   const area=el('section',undefined,'card attendance-summary'), grid=el('div',undefined,'attendance-summary-grid');
   if(!stats||!Number.isInteger(stats.total))return area;
-  const details=el('section',undefined,'card attendance-students');
-  details.hidden=true;
+  const details=drilldown?el('dialog',undefined,'attendance-roster-dialog'):null;
+  const dialogId=details?'attendance-roster-'+(++lastAttendanceDialogId):'';
   let request=0,hot=null;
-  const reset=()=>{
-   request++;details.hidden=true;details.replaceChildren();
-   hot?.setAttribute('aria-expanded','false');
-   const previous=hot;hot=null;previous?.focus?.();
-  };
+  if(details){
+   details.id=dialogId;details.setAttribute('aria-labelledby',dialogId+'-title');
+   details.setAttribute('aria-describedby',dialogId+'-context');
+   details.addEventListener('close',()=>{
+    request++;details.replaceChildren();
+    hot?.setAttribute('aria-expanded','false');
+    const previous=hot;hot=null;
+    if(active(drilldown.serial))previous?.focus?.();
+   });
+  }
   function open(key,caption,tile){
-   if(!drilldown||!active(drilldown.serial))return;
-   if(tile===hot){reset();return;}
+   if(!details||hot||!active(drilldown.serial))return;
    const revision=++request;
-   hot?.setAttribute('aria-expanded','false');hot=tile;tile.setAttribute('aria-expanded','true');details.hidden=false;
-   const heading=el('h3',key==='total'?'All students':caption+' students');
-   heading.tabIndex=-1;
-   const context=el('p',drilldown.day+' (UTC) · '+(drilldown.className||'Selected branch view'),'muted');
+   hot=tile;tile.setAttribute('aria-expanded','true');
+   const heading=el('h2',key==='total'?'All students':caption+' students');
+   heading.id=dialogId+'-title';heading.tabIndex=-1;
+   const context=el('p',drilldown.day+' (UTC) · '+(drilldown.className||(branchId?'Selected branch':'All branches')),'muted');
+   context.id=dialogId+'-context';
    const items=el('ul',undefined,'attendance-student-grid attendance-drilldown-list');
    const feedback=message(''),actions=el('div',undefined,'row');
-   const close=button('Close student list',reset);
-   details.replaceChildren(heading,context,items,feedback,actions,close);heading.focus?.();
+   const close=button('Close',()=>details.close());
+   close.setAttribute('aria-label','Close student list');
+   const head=el('header',undefined,'attendance-roster-heading'),intro=el('div'),body=el('div',undefined,'attendance-roster-body');
+   intro.append(heading,context);head.append(intro,close);body.append(items,feedback,actions);
+   details.replaceChildren(head,body);details.showModal();heading.focus?.();
    let cursor=0,loaded=0,more=true,busy=false;
-   const liveRequest=()=>active(drilldown.serial)&&revision===request;
+   const liveRequest=()=>active(drilldown.serial)&&details.open&&revision===request;
    async function loadMore(){
     if(!liveRequest()||busy||!more)return;
     busy=true;actions.replaceChildren();feedback.textContent='Loading students…';
@@ -138,7 +147,7 @@ export async function mountSchoolsAttendance(root,{school,roles,rpc,live=()=>tru
   for(const [key,caption] of units){
    const css='attendance-metric attendance-'+key;
    const item=drilldown?button(undefined,()=>open(key,caption,item),css+' attendance-metric-button'):el('div',undefined,css);
-   if(drilldown){item.setAttribute('aria-expanded','false');item.setAttribute('aria-label',caption+': '+stats[key]+'. Show students');}
+   if(drilldown){item.setAttribute('aria-expanded','false');item.setAttribute('aria-haspopup','dialog');item.setAttribute('aria-controls',dialogId);item.setAttribute('aria-label',caption+': '+stats[key]+'. Show students');}
    item.append(el('strong',Number.isSafeInteger(stats[key])&&stats[key]>=0?String(stats[key]):'—'),el('span',caption));grid.append(item);
   }
   if(drilldown)area.append(details);

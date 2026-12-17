@@ -8,7 +8,7 @@ const emptyStats={total:1,present:0,absent:0,late:0,unmarked:1,excused:0};
 const data={summary:{total:125,present:80,absent:7,late:2,unmarked:36,excused:0},roster:[{student_id:student,display_name:'Fixture pupil',status:'unmarked'}],has_more:false};
 const classes=[{id:one,name:'Year 7A',branch_name:'Test branch',summary:data.summary,subjects:[{id:maths,name:'Maths',summary:data.summary},{id:science,name:'Science',summary:data.summary},{id:emptySubject,name:'French',summary:emptyStats}]}];
 const opt=()=>{};
-const doc={createElement(tag){return {tag,ownerDocument:doc,kids:[],event:{},value:'',append(...items){this.kids.push(...items)},replaceChildren(...items){this.kids=items},setAttribute(){},addEventListener(e,f){this.event[e]=f;}}}};
+const doc={createElement(tag){return {tag,ownerDocument:doc,kids:[],event:{},value:'',attrs:{},showModal(){this.open=true;this.wasModal=true},close(){this.open=false;this.event.close?.()},focus(){this.focused=true},append(...items){this.kids.push(...items)},replaceChildren(...items){this.kids=items},setAttribute(k,v){this.attrs[k]=v},addEventListener(e,f){this.event[e]=f;}}}};
 function find(root,pred){if(pred(root))return root;for(const x of root.kids){const found=find(x,pred);if(found)return found}}
 const child=(root,txt)=>find(root,n=>n.textContent===txt);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -173,11 +173,16 @@ const statusRows=Array.from({length:51},(_,i)=>({student_id:id(1000+i),display_n
  const {root,calls}=await fixture(['owner'],periods,classes,{},statusRows);
  const absent=child(root,'Absent');const tile=find(root,n=>n.tag==='button'&&n.kids.includes(absent));
  assert.ok(tile,'Admin absent tile is interactive');tile.event.click();await tick();
- assert.ok(child(root,'Absent student 1'));assert.ok(!child(root,'Absent student 51'));
+ const modal=find(root,n=>n.tag==='dialog'&&n.open);assert.ok(modal?.wasModal,'the roster is opened as a native modal');
+ assert.ok(child(modal,'Absent students'));assert.ok(modal.attrs['aria-labelledby']);
+ assert.ok(child(modal,'Absent student 1'));assert.ok(!child(modal,'Absent student 51'));
  child(root,'Show more students').event.click();await tick();
  assert.ok(child(root,'Absent student 1'));assert.ok(child(root,'Absent student 51'));
  const reads=calls.filter(([fn])=>fn==='schools_attendance_status_roster').map(([,x])=>x);
  assert.deepEqual(reads.map(x=>x.p_offset),[0,50]);assert.ok(reads.every(x=>x.p_branch_id===branch&&x.p_status==='absent'&&x.p_class_id===null&&x.p_day));
+ child(modal,'Close').event.click();assert.equal(modal.open,false);assert.equal(tile.focused,true);assert.equal(tile.attrs['aria-expanded'],'false');
+ assert.equal(reads.length,2);
+ tile.event.click();await tick();modal.close();assert.equal(tile.attrs['aria-expanded'],'false');
 }
 {
  const {root,calls}=await fixture(['administrator'],periods,classes,{},statusRows,{initialClass:one});

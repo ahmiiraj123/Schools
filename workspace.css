@@ -466,3 +466,12 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .overview-visual-track .overview-state-absent{background:#ac3b4b}
 .overview-visual-track .overview-state-excused{background:#6e4baa}
 .overview-visual-track .overview-state-unmarked{background:#768398}
+
+.attendance-roster-dialog{border:1px solid #dbe5ec;border-radius:18px;padding:0;width:min(44rem,calc(100% - 2rem));max-height:min(84vh,52rem);background:#fff;color:var(--ink)}
+.attendance-roster-dialog::backdrop{background:rgba(16,28,48,.58)}
+.attendance-roster-heading{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;border-bottom:1px solid #e1e9f0;background:#fff;padding:1rem 1.25rem}
+.attendance-roster-heading h2,.attendance-roster-heading p{margin:0}
+.attendance-roster-heading button{min-height:44px;flex:none}
+.attendance-roster-body{padding:.9rem 1.25rem 1.25rem}
+.attendance-roster-body .attendance-student{overflow-wrap:anywhere}
+@media(max-width:560px){.attendance-roster-heading,.attendance-roster-body{padding-inline:.8rem}.attendance-roster-dialog{max-height:88vh}}
