@@ -1,0 +1,18 @@
+.school-paper-builder{display:grid;gap:1rem}
+.paper-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:.8rem}
+.paper-editor-block{padding:1rem;border:1px solid #d7e0e9;border-radius:.75rem;background:#f6f8fb}
+.paper-question-editor,.paper-table-editor{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end}.paper-question-editor label:first-child{flex:1 1 16rem}.paper-table-editor label{flex:1 1 8rem}
+.paper-preview{overflow:auto;padding:1rem;background:#e9edf4;border-radius:1rem}.paper-a4{box-sizing:border-box;color:#162439;background:white;width:min(100%,210mm);min-height:250mm;margin:auto;padding:12mm 14mm;font:11pt/1.45 Georgia,serif;overflow-wrap:anywhere}.paper-a4 p,.paper-question{white-space:pre-wrap}.paper-a4 h1{font-size:19pt;margin:.15em 0}.paper-a4 h2{font-size:13pt;margin:1em 0 .4em}.paper-sheet-header{text-align:center;padding-bottom:.75rem;border-bottom:2px solid #183660;margin-bottom:1rem}.paper-school-name{font:bold 15pt/1.25 Georgia;margin:0}.paper-sheet-meta{font:10pt/1.5 system-ui;margin:.5em 0 0}.paper-question{display:flex;justify-content:space-between;gap:1rem}.paper-question small{white-space:nowrap}.paper-question-section li{margin:.6em 0;break-inside:avoid}.paper-table{border-collapse:collapse;width:100%;margin:1em 0}.paper-table td,.paper-table th{padding:.35rem;border:1px solid #687889;white-space:pre-wrap}.paper-table th{background:#e8edf5}.paper-table tr{break-inside:avoid}.paper-graph{margin:1em 0;break-inside:avoid}.paper-graph svg{width:100%;height:auto;display:block}.paper-graph figcaption{margin-top:.25rem;font:9pt/1.4 system-ui}.school-paper-print{display:none}
+@media(max-width:560px){.paper-preview{padding:.4rem}.paper-a4{padding:.8rem;min-height:0}}
+@media print{
+ @page school-paper-a4{size:A4;margin:13mm}
+ body.school-paper-printing>*:not(.school-paper-print){display:none!important}
+ body.school-paper-printing>.school-paper-print{display:block!important;page:school-paper-a4}
+ body.school-paper-printing{background:white!important}
+ .school-paper-print .paper-a4{padding:0;width:auto;min-height:0}
+ .paper-a4 h1,.paper-a4 h2{break-after:avoid}
+}
+
+.paper-manual-editor{width:min(100%,210mm);margin-inline:auto;background:white;padding:clamp(.75rem,3vw,2rem);box-shadow:0 6px 22px #25395614}
+.paper-manual-editor .paper-editor-block{background:#fff}
+.paper-manual-editor textarea{min-height:5rem;resize:vertical}

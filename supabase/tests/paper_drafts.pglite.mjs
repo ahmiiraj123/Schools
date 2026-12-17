@@ -1,0 +1,43 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
+const db=new PGlite();
+const uid=n=>'42000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const [school,foreign,owner,otherOwner,teacher]=[1,2,3,4,5].map(uid);
+await db.exec(`
+create role anon; create role authenticated;
+create schema auth;create schema schools_private;
+create type school_role as enum ('owner','teacher');
+create table schools(id uuid primary key);
+create table auth.users(id uuid primary key);
+insert into schools values ('${school}'),('${foreign}');
+insert into auth.users values ('${owner}'),('${otherOwner}'),('${teacher}');
+create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create function schools_private.has_role(uuid,school_role[]) returns boolean language sql stable as $$
+select 'owner'=any($2) and $1='${school}'::uuid and auth.uid() in ('${owner}','${otherOwner}')
+$$;
+`);
+await db.exec(readFileSync(new URL('../migrations/20261217024000_schools_paper_drafts.sql',import.meta.url),'utf8'));
+const call=async(action,{schoolId=school,id=null,title=null,document=null,revision=null}={})=>(await db.query('select schools_paper_drafts($1,$2,$3,$4,$5,$6) result',[schoolId,action,id,title,document,revision])).rows[0].result;
+const login=id=>db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${id}';`);
+await login(owner);
+assert.deepEqual(await call('list'),[]);
+const input={version:1,mode:'auto',questions:[{text:'<img onerror=alert(1)>'}]};
+const created=await call('save',{title:'  Maths Midterm  ',document:input});
+assert.equal(created.title,'Maths Midterm');assert.deepEqual(created.document,input);
+assert.ok(!(await call('list'))[0].document);
+assert.deepEqual((await call('read',{id:created.id})).document,input);
+const updated=await call('save',{id:created.id,title:'Maths exam',document:input,revision:created.updated_at});
+assert.notEqual(updated.updated_at,created.updated_at);
+await assert.rejects(call('save',{id:created.id,title:'Stale',document:input,revision:created.updated_at}),e=>e.code==='40001');
+await assert.rejects(call('save',{title:'Invalid',document:{version:2}}),e=>e.code==='22023');
+await assert.rejects(call('save',{title:'Too big',document:{version:1,text:'x'.repeat(262145)}}),e=>e.code==='22023');
+await assert.rejects(call('list',{schoolId:foreign}),e=>e.code==='42501');
+await assert.rejects(db.query('select title from schools_private.paper_drafts'),e=>e.code==='42501');
+await login(otherOwner);assert.deepEqual(await call('list'),[]);
+await assert.rejects(call('read',{id:created.id}),e=>e.code==='42501');
+await assert.rejects(call('save',{id:created.id,title:'Not owner',document:input,revision:updated.updated_at}),e=>['42501','40001'].includes(e.code));
+await login(teacher);await assert.rejects(call('list'),e=>e.code==='42501');
+await db.exec('reset role; set role anon');await assert.rejects(call('list'),e=>e.code==='42501');
+await db.close();
+console.log('Paper drafts: owner and tenant scope, input limits, no direct read, and stale edit protection passed.');

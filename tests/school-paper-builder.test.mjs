@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizePaper,paperDetails,renderPaper} from '../school-paper-builder.mjs';
+const flat=n=>[n,...n.kids.flatMap(flat)];
+class Node{
+ constructor(tag){this.tag=tag;this.textContent='';this.kids=[];this.attrs={};}
+ append(...items){this.kids.push(...items);}
+ setAttribute(k,v){this.attrs[k]=v;}
+}
+const dom={createElement:t=>new Node(t),createElementNS:(_,t)=>new Node(t)};
+const subjects=[{id:'1',name:'Physics'}];
+const doc=(x={})=>normalizePaper({version:1,subject:'1',start:'09:00',end:'10:30',...x});
+test('guided paper is numbered, prefilled and calculates valid time and marks',()=>{
+ const m=doc({title:'Final',sections:[{name:'Section A',questions:[{text:'First',marks:'4.5'},{text:'Second',marks:'3'}]}]});
+ assert.deepEqual(paperDetails(m,subjects),{subject:'Physics',minutes:90,total:7.5});
+ assert.equal(paperDetails({...m,end:'08:00'},subjects).minutes,null);
+ const nodes=flat(renderPaper(dom,m,{schoolName:'Our School',subjects,timeZone:'Asia/Karachi'}));
+ assert.ok(nodes.some(n=>n.textContent==='Our School'));assert.ok(nodes.some(n=>n.tag==='ol'&&n.kids.length===2));
+ assert.ok(nodes.some(n=>n.textContent.includes('90 minutes')&&n.textContent.includes('7.5')));
+});
+test('draft text stays text and manual headings, runs, lists, table and graph render safely',()=>{
+ const m=doc({mode:'manual',blocks:[
+  {kind:'heading',text:'<img onerror=x>',bold:true},{kind:'paragraph',text:'Example',marks:[{start:0,end:2,style:'italic'}]},
+  {kind:'bullet',text:'One'},{kind:'bullet',text:'Two'},{kind:'number',text:'Three'},
+  {kind:'table',cells:[['<b>','Second'],['X','Y']]},{kind:'line',points:[{label:'A',value:'2'},{label:'B',value:'-1'}]},
+  {kind:'script',text:'must not be accepted'}]});
+ const nodes=flat(renderPaper(dom,m));
+ assert.ok(nodes.some(n=>n.textContent==='<img onerror=x>'));assert.ok(!nodes.some(n=>['script','img'].includes(n.tag)));
+ assert.ok(nodes.some(n=>n.tag==='em'));assert.ok(nodes.some(n=>n.tag==='ul'&&n.kids.length===2));assert.ok(nodes.some(n=>n.tag==='ol'));
+ assert.ok(nodes.some(n=>n.tag==='th'&&n.textContent==='<b>'));assert.ok(nodes.some(n=>n.tag==='polyline'));
+});
+test('owner can create, save and reopen an editable draft through callbacks',async()=>{
+ const {mountPaperBuilder}=await import('../school-paper-builder.mjs');
+ class Interactive extends Node{
+  constructor(tag){super(tag);this.ownerDocument=browser;this.listeners={};this.classList={add(){},remove(){}};}
+  addEventListener(k,fn){this.listeners[k]=fn;}
+  replaceChildren(...items){this.kids=items;}
+  scrollIntoView(){}
+ }
+ const browser={defaultView:{confirm:()=>true},querySelector:()=>null,createElement:t=>new Interactive(t),head:new Node('head')};
+ const root=new Interactive('main'),calls=[],settled=[{id:'draft-1',title:'Saved paper',updated_at:'before'}];
+ await mountPaperBuilder(root,{active:()=>true,schoolName:'School',timeZone:'UTC',subjects,list:async()=>settled,load:async id=>({id,title:'Saved paper',document:doc({title:'Saved paper'}),updated_at:'before'}),save:async payload=>{calls.push(payload);return {id:'draft-1',title:payload.title,document:payload.document,updated_at:'after'};}});
+ const pick=(tag,txt)=>flat(root).find(n=>n.tag===tag&&n.textContent===txt);
+ await pick('button','Saved paper').listeners.click();
+ await new Promise(r=>setImmediate(r));
+ const name=pick('label','Paper title').kids[0];name.value='Updated paper';name.listeners.input();
+ await pick('button','Save private draft').listeners.click();
+ assert.equal(calls[0].id,'draft-1');assert.equal(calls[0].updated_at,'before');
+ assert.equal(calls[0].document.title,'Updated paper');assert.ok(pick('p','Private draft saved.'));
+ await pick('button','New paper').listeners.click();assert.equal(pick('label','Paper title').kids[0].value,'');
+});
