@@ -621,6 +621,19 @@ function tokenForSchoolPage(current){
  const getFresh=sessionTokenProvider();
  return async()=>{if(!current())throw new ApiError(403);const token=await getFresh();if(!current()||!token)throw new ApiError(403);return token;};
 }
+const canReadClassAnnouncements=()=>role(...managers,'teacher','student');
+async function startClassAnnouncements(run,pane){
+ const school=state.school?.id,account=state.account?.id,branch=state.branch?.id??null;
+ const current=()=>still(run)&&state.screen==='Communications'&&state.school?.id===school&&state.account?.id===account&&
+  (state.branch?.id??null)===branch&&canReadClassAnnouncements();
+ if(!current())return;
+ const {mountClassAnnouncements}=await import('./school-class-announcements.mjs?v=1');
+ if(!current())return;
+ await mountClassAnnouncements(pane,{current,canPost:()=>current()&&role('teacher'),
+  call:(action,input)=>{if(!current()||!['list','classes','post'].includes(action)||action!=='list'&&!role('teacher'))throw new ApiError(403);
+   return rpc('schools_class_announcements',{p_school_id:school,p_branch_id:branch,p_action:action,p_input:input});}
+ });
+}
 async function openPage(name,notice='',admissionStudent=null,classId=null,plannerBranch=null,timetableView='published'){
  const scheduling=name==='Timetable'&&timetableView==='schedule';
  if(scheduling&&!can.Timetable())return;
@@ -782,6 +795,13 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    }:null
   });
   return;
+ }
+ if(name==='Communications'&&state.branch&&canReadClassAnnouncements()){
+  screen.innerHTML=title(name,'Class announcements in the selected branch. Official school announcements are in the school-wide view.')+
+   '<button type="button" class="quiet" id="class-announcement-branch">Choose a view</button>';
+  $('class-announcement-branch')?.addEventListener('click',openBranchPicker);
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await startClassAnnouncements(run,pane);return;
  }
  if(state.branch&&branchTools&&name!=='Subjects'&&!planner&&!branchTools.scopedPages.has(name)){
   screen.innerHTML=title(name,'Selected branch: '+state.branch.name)+
@@ -1077,7 +1097,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  const isCurrent=()=>still(run)&&state.screen===name&&state.school?.id===schoolId&&role('owner','administrator');
  if(configured&&origin===configured&&host&&isCurrent()){
   try {
-   const policy=await import('./school-policy-transfer.mjs');
+   const policy=await import('./school-policy-transfer.mjs?v=private-pdf-pilot-1');
    if(isCurrent()&&policy.allowed(origin,configured))reportCleanup=policy.mount($('policyTransfer'),{rpc,rows:row.docs,origin,configured,host,key,token:state.token,getToken:tokenForSchoolPage(isCurrent),schoolId,isCurrent});
   } catch { /* Preserve the metadata register when transfers are unavailable. */ }
  }
@@ -1281,6 +1301,10 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(!still(run))return;
  state.cache={branches,classes,students,subjects,list,extra,schoolSetup,teachers,classYear,assignmentChoices};
  screen.innerHTML=title(name,name==='Students'&&teacherWorkspace()?'Students from your linked classes.':intros[name]??'')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'')+'<div class="stack">'+draw(name,state.cache)+(['Overview','Timetable'].includes(name)?'':showPagePager(list.length,offset))+(name==='Students'&&uuid(admissionStudent)?'<button class="quiet" type="button" data-refresh>Show all students</button>':refreshButtons())+'</div>';
+ if(name==='Communications'&&canReadClassAnnouncements()){
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await startClassAnnouncements(run,pane);
+ }
  if(name==='Timetable'){if(scheduling)setupLessonRoom();else await setupPublishedSchedule(run,'school-timetable');}
  if(name==='Fees & finance')void setupMonthlyFeeReport(run,students);
  if(teacherLearning)setupTeacherAssignmentForm(run,assignmentChoices);
@@ -1310,7 +1334,7 @@ const intros={
  'School settings':'Set each branch’s public display label and contact email.',
  'Academic settings':'Manage school identity, branch names, academic years and terms.',
  'Nurse follow-ups':'Scheduling only. Do not enter medical or safeguarding notes.',
- 'Documents':'Maintain a private school document index. File transfer is limited to generic policy PDFs where enabled.',
+ 'Documents':'Register a policy, form, staff resource or notice. For PDF uploads, choose PDF and register the title first. Verified staff at an enabled school can then upload one generic PDF up to 5 MB. Do not upload personal or confidential records.',
  'Canteen':'View your school’s published menus; staff can update food listings. No orders or payments are taken here.',
  'Hostel':'Manage rooms, bed capacity and allocations with your school’s staff access.',
  'Calendar':'Browse school events by date.',
@@ -1579,8 +1603,8 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
  case 'Transport':return (editable?form('route','Add route',field('Route name','text','name','required maxlength="120"')+field('Vehicle label','text','vehicle','required maxlength="100"')+field('Capacity','number','capacity','required min="1" step="1"')+field('Existing driver account UUID (optional)','text','driver','maxlength="36"'),'Add route'):'')+(rows.length?table(['Route','Vehicle','Capacity','Stops and allocation'],rows.map(r=>[text(r.name),text(r.vehicle_label),text(r.capacity),'<button class="quiet" type="button" data-route="'+text(r.id)+'">View route</button>'])):empty('No accessible routes.'))+'<section class="card" id="route-detail" hidden></section>';
  case 'Communications':{const readIds=new Set(extra.map(x=>x.announcement_id));const a=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','student','parent','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
- return (editable?form('announcement','Create an in-app announcement',field('Title','text','title','required maxlength="120"')+field('Message','text','body','required maxlength="1000"')+select('Audience','audience',option('_all','All school members')+a.map(x=>option(x,short(x))).join('')),'Post announcement'):'')+
- (rows.length?rows.map(r=>'<article class="card"><div class="row between"><h2>'+text(r.title)+'</h2>'+status(r.audience||'all')+'</div><p>'+text(r.body)+'</p>'+(readIds.has(r.id)?'<span class="badge green">Read</span>':'<form data-form="readAnnouncement"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Mark read</button><div role="status"></div></form>')+'</article>').join(''):empty('No announcements for this account.'));}
+ return '<h2>Official school announcements</h2>'+(editable?form('announcement','Create an official school announcement',field('Title','text','title','required maxlength="120"')+field('Message','text','body','required maxlength="1000"')+select('Audience','audience',option('_all','All school members')+a.map(x=>option(x,short(x))).join('')),'Post announcement'):'')+
+ (rows.length?rows.map(r=>'<article class="card"><div class="row between"><h2>'+text(r.title)+'</h2><span class="badge">Official school announcement</span>'+status(r.audience||'all')+'</div><p>'+text(r.body)+'</p>'+(readIds.has(r.id)?'<span class="badge green">Read</span>':'<form data-form="readAnnouncement"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Mark read</button><div role="status"></div></form>')+'</article>').join(''):empty('No official school announcements for this account.'));}
  case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Billing settings</h2><p>Loading billing settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
 }

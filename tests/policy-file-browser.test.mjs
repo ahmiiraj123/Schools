@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {allowed,eligible,transfer} from '../school-policy-transfer.mjs';
 const origin='https://schools.example.org', base={origin,configured:origin,host:'https://exampleabc.supabase.co',key:'sb_publishable_test',token:'synthetic'};
 const schoolId='fa50801c-d67d-4b5a-9cf4-0f49d9cf8474',documentId='a6513b11-6380-4280-bb58-0d6c76c4818e';
@@ -8,6 +10,14 @@ for(const candidate of ['https://account.github.io','https://tenant.pages.dev','
 assert.equal(allowed(origin,origin),true);
 assert.equal(allowed(origin,undefined),false);
 assert.equal(allowed('https://other.example.org',origin),false);
+const pilot='https://schools-workspace-live.pages.dev';
+assert.equal(allowed(pilot,pilot),true);
+assert.equal(allowed('https://preview.schools-workspace-live.pages.dev',pilot),false);
+const config=readFileSync(new URL('../school-config.js',import.meta.url),'utf8');
+for(const origin of [pilot,'https://other.pages.dev','https://preview.schools-workspace-live.pages.dev']){
+ const window={location:{origin}};runInNewContext(config,{window});
+ assert.equal(window.SCHOOLS_POLICY_FILE_ORIGIN,origin===pilot?pilot:undefined);
+}
 const doc={id:documentId,extension:'pdf',kind:'policy',state:'draft_metadata'};
 assert.deepEqual(eligible([doc,{...doc,kind:'other'},{...doc,state:'archived'},{...doc,extension:'docx'},{...doc,id:'not-a-uuid'}]),[doc]);
 let calls=0;
