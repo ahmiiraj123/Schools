@@ -533,3 +533,16 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .teacher-profile-actions p{margin:0}
 @media(max-width:760px){.teacher-profile-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.teacher-profile-fields{grid-template-columns:minmax(0,1fr)}}
+
+.lesson-feedback-view,.school-performance-view{justify-items:start}
+.lesson-feedback-view>.stack,.school-performance-view>.stack{width:100%}
+.lesson-feedback-card summary{cursor:pointer;font-weight:750;line-height:1.5;padding:.35rem 0}
+.lesson-feedback-card form{margin-top:.85rem}
+.lesson-feedback-question{border:1px solid #d5e6e0;border-radius:.7rem;padding:.9rem;min-width:0;margin:0}
+.lesson-feedback-question legend{font-weight:650;padding:0 .25rem}
+.lesson-feedback-options{display:flex;flex-wrap:wrap;gap:.45rem}
+.lesson-feedback-options label{display:inline-flex;align-items:center;gap:.4rem;min-height:44px;margin:0;padding:.35rem .6rem;border:1px solid #bfd6cd;border-radius:.55rem;background:#fafdfc;white-space:nowrap;cursor:pointer}
+.lesson-feedback-options label:has(:checked){background:#e3f3eb;border-color:#318365;color:#164d3b}
+.lesson-feedback-options label:has(:focus-visible){outline:2px solid #1876a6;outline-offset:2px}
+.lesson-feedback-options input{margin:0;accent-color:#2f775c}
+.school-performance-month meter{height:1.1rem;margin:.4rem 0 .7rem}
