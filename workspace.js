@@ -503,11 +503,11 @@ const read={
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Academic settings':()=>true,'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Recruitment':()=>role('owner','administrator'),'Online admissions enquiries':()=>role('owner','administrator'),'Academic settings':()=>true,'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Students','My profile','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Staff time','Employee Attendance','Payroll','Staff access','School settings','Academic settings','School Performance','School membership'];
+const sections=['Overview','Classes','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Academic settings','School Performance','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -802,6 +802,29 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   $('class-announcement-branch')?.addEventListener('click',openBranchPicker);
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   await startClassAnnouncements(run,pane);return;
+ }
+ if(name==='Online admissions enquiries'&&role('owner','administrator')){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&role('owner','administrator');
+  const {mountPublicAdmissionsReview}=await import('./school-public-admissions-review.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'Review private online enquiries without enrolling or accepting a student.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await mountPublicAdmissionsReview(pane,{current,call:params=>{if(!current())throw new ApiError(403);
+   return rpc('schools_review_public_admissions',{...params,p_school_id:school});}});
+  return;
+ }
+ if(name==='Recruitment'&&role('owner','administrator')){
+  const school=state.school.id,account=state.account?.id,branch=state.branch?.id??null;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===account&&
+   (state.branch?.id??null)===branch&&role('owner','administrator');
+  const {mountSchoolRecruitment}=await import('./school-recruitment.mjs?v=1');if(!current())return;
+  screen.innerHTML=title(name,'Create school-wide vacancies and review private applications.');
+  const pane=document.createElement('section');screen.append(pane);
+  await mountSchoolRecruitment(pane,{current,errorText:e=>e?.code==='40001'?'This record changed. Refresh recruitment and try again.':nameError(e),
+   call:(action,input)=>{if(!current()||!['vacancies','applications','create','edit','publish','close','review'].includes(action))throw new ApiError(403);
+    return rpc('schools_manage_recruitment',{p_school_id:school,p_action:action,p_input:input});}
+  });return;
  }
  if(state.branch&&branchTools&&name!=='Subjects'&&!planner&&!branchTools.scopedPages.has(name)){
   screen.innerHTML=title(name,'Selected branch: '+state.branch.name)+
