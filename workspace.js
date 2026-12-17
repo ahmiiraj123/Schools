@@ -1419,7 +1419,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
     '<p class="span muted" data-lesson-end role="status"></p><p class="span muted" data-lesson-room-hint role="status"></p><p class="span muted" data-lesson-teacher-hint role="status"></p>','Schedule lesson'):
     empty(teachers===null?'Teacher names could not load. Refresh the timetable to try again.':'No active teachers are available. Add an active teacher in Staff access first.')):empty('Add a branch before scheduling a lesson.'));
   }
-  return timetableToolbar('published')+(teacherWorkspace()?'<section id="timetable-today" class="card"></section><section id="my-period-cover" class="card" hidden></section>':'')+'<div id="published-timetable"></div>'+(role(...managers)?'<section class="card" id="period-cover"></section>':'');
+  return timetableToolbar('published')+(teacherWorkspace()?'<div id="published-timetable" class="stack"></div><section id="timetable-today" class="card"></section><section id="my-period-cover" class="card" hidden></section>':'<div id="published-timetable"></div>')+(role(...managers)?'<section class="card" id="period-cover"></section>':'');
  }
  case 'Learning':{
  const teacher=teacherWorkspace(), choices=state.cache.assignmentChoices, quizzes=state.learningView==='quizzes';
@@ -2133,13 +2133,17 @@ openWorkspace();
 
 
 async function setupPublishedSchedule(run,label){
- const personal=studentOnly()||teacherWorkspace();
- const [work,todayUi]=await Promise.all([import('./school-timetable-review.mjs?v=exact-start-1'),personal?import('./school-timetable-today.mjs?v=1'):null]);
+ const teacher=teacherWorkspace(),personal=studentOnly()||teacher;
+ const [work,todayUi]=await Promise.all([teacher?import('./school-teacher-timetable.mjs?v=1'):import('./school-timetable-review.mjs?v=exact-start-1'),personal?import('./school-timetable-today.mjs?v=1'):null]);
  if(!still(run)||state.screen!=='Timetable')return;
  const root=$('published-timetable'),school=state.school.id,branch=state.branch?.id??null,token=state.token;
  if(!root)return;
  const active=()=>still(run)&&state.screen==='Timetable'&&state.school?.id===school&&(state.branch?.id??null)===branch&&root.isConnected;
- const clean=work.mountPublishedTimetable(root,{active,label,errorText:nameError,
+ const teacherActive=()=>active()&&teacherWorkspace()&&teacherPanelAllowed('Timetable');
+ const clean=teacher?work.mountTeacherTimetable(root,{active:teacherActive,errorText:nameError,
+  call:classId=>{if(!teacherActive()||(classId!==null&&!uuid(classId)))throw new ApiError(403);
+   return rpc('schools_teacher_class_timetable',{p_school_id:school,p_branch_id:branch,p_class_id:classId});}
+ }):work.mountPublishedTimetable(root,{active,label,errorText:nameError,
   call:()=>{if(!active())throw new ApiError(403);return api('/rest/v1/rpc/schools_timetable_active_view',{method:'POST',body:{p_school_id:school,p_branch_id:branch},token});}});
  const todayRoot=personal?$('timetable-today'):null;
  const cleanToday=todayRoot?todayUi.mountTodayTimetable(todayRoot,{active,viewer:studentOnly()?'student':'teacher',errorText:nameError,
