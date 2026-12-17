@@ -1,3 +1,4 @@
+import {overviewBars} from './school-overview-bars.mjs?v=1';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const roles=['principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
 const label=v=>String(v??'').replace(/[_.]/g,' ').replace(/^./,c=>c.toUpperCase());
@@ -17,12 +18,21 @@ export async function mountPlatformAdmin(element,{view,rpc,school,active,provisi
  const message=document.createElement('div');message.setAttribute('role','status');
  const body=document.createElement('div');element.replaceChildren(message,body);
  const info=async()=>{
-  const data=await rpc('schools_super_admin_overview',{});
+  const [data,plans]=await Promise.all([rpc('schools_super_admin_overview',{}),
+   Promise.resolve().then(()=>rpc('schools_list_plans',{})).catch(()=>null)]);
+  const planBars=Array.isArray(plans)?'<section class="overview-panel"><h2>Membership plan catalogue</h2>'+
+   overviewBars('Membership plan status',[
+    ['Active',plans.filter(p=>p?.status==='active').length,'present'],['Draft',plans.filter(p=>p?.status==='draft').length,'late'],
+    ['Archived',plans.filter(p=>p?.status==='archived').length,'unmarked']
+   ])+'</section>':'';
   const rows=Array.isArray(data?.schools)?data.schools:[], totals=data?.totals??{};
   const metric=(heading,value,sub)=>'<article class="platform-metric"><span>'+esc(heading)+'</span><b>'+number(value)+'</b><small>'+esc(sub)+'</small></article>';
   return '<header class="platform-banner"><div><div class="eyebrow">Platform overview</div><h2>Schools at a glance</h2><p>Track onboarding and active schools without exposing individual records.</p></div><button type="button" class="quiet" data-target="Platform schools">Manage schools</button></header>'+
   '<section class="platform-metrics" aria-label="School status totals">'+metric('All schools',totals.schools,'Across the platform')+metric('Active',totals.active,'Available to use')+metric('Pending',totals.pending,'In onboarding')+metric('Suspended',totals.suspended,'Access paused')+'</section>'+
-  '<div class="platform-subhead"><h2>Latest schools</h2><button type="button" class="quiet" data-target="Audit history">View audit history</button></div><p class="muted">Showing '+number(data?.returned_count??rows.length)+' of '+number(data?.total_count??totals.schools)+' schools. Counts only; no individual student records.</p>'+
+  '<section class="overview-panel"><h2>School status breakdown</h2>'+overviewBars('School status',[
+   ['Active',totals.active,'present'],['Pending',totals.pending,'late'],['Suspended',totals.suspended,'absent']
+  ],{maximum:totals.schools})+'</section>'+
+  planBars+'<div class="platform-subhead"><h2>Latest schools</h2><button type="button" class="quiet" data-target="Audit history">View audit history</button></div><p class="muted">Showing '+number(data?.returned_count??rows.length)+' of '+number(data?.total_count??totals.schools)+' schools. Counts only; no individual student records.</p>'+
   (rows.length?table(['School','Status','Active staff','Student records'],rows.map(x=>['<div class="platform-school-cell"><strong>'+esc(x.name)+'</strong><small>'+esc(x.slug)+'</small></div>','<span class="badge">'+esc(label(x.status))+'</span>',number(x.active_staff),number(x.student_count)])):no('No schools yet.'));
  };
  const activity=async()=>{
