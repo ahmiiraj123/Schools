@@ -113,9 +113,9 @@ do $$begin
 end$$;
 set role authenticated;
 set request.jwt.claim.sub='30000000-0000-0000-0000-000000000001';
-do $begin
+do $$begin
  perform set_config('test.fresh_card_token',public.schools_issue_exam_result_card('10000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001',false)->>'token',false);
-end$;
+end$$;
 reset role;
 update public.school_exams set published=false where id='70000000-0000-0000-0000-000000000001';
 do $$begin
