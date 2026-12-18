@@ -1396,52 +1396,43 @@ async function studentClassPage(run,notice){
  const school=state.school?.id,user=state.account?.id;
  const current=()=>still(run)&&state.screen==='My Class'&&state.school?.id===school&&state.account?.id===user&&studentOnly();
  if(!school||!user||!current())return;
- const pupils=await records('school_students','class_id',{school,filters:{user_id:user},allBranches:true,limit:2});
+ const pupils=await records('school_students','id,class_id',{school,filters:{user_id:user},allBranches:true,limit:2});
  if(!current())return;
- const ids=[...new Set((Array.isArray(pupils)?pupils:[]).map(row=>row.class_id).filter(uuid))];
+ const own=Array.isArray(pupils)&&pupils.length===1?pupils[0]:null;
  const noClass=()=>{screen.innerHTML=title('My Class','Your assigned class and subjects.')+empty('No assigned class could be confirmed. Please check with your school office.')+refreshButtons();};
- if(ids.length!==1){noClass();return;}
- const [id]=ids;
- const loadParticipants=offset=>rpc('schools_my_class_participants',{p_school_id:school,p_expected_class_id:id,p_offset:offset});
- const [classes,subjects,participants]=await Promise.all([
+ if(!uuid(own?.class_id)||!uuid(own?.id)){noClass();return;}
+ const id=own.class_id;
+ const [classes,ui]=await Promise.all([
   records('school_classes','id,name,academic_year,school_branches(name)',{school,filters:{id},allBranches:true,limit:1}),
-  records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:id},allBranches:true,limit:250}).catch(()=>null),
-  loadParticipants(0).catch(()=>null)
+  import('./school-my-class-dashboard.mjs?v=1')
  ]);
  if(!current())return;
  const assigned=Array.isArray(classes)?classes.find(row=>row.id===id):null;
  if(!assigned){noClass();return;}
- const names=subjects===null?null:[...new Set((Array.isArray(subjects)?subjects:[]).map(row=>row.school_subjects?.name).filter(name=>typeof name==='string'&&name.trim()))].sort((a,b)=>a.localeCompare(b));
- const safe=escapeText;
- screen.innerHTML=title('My Class','Your assigned class and subjects.')+
-  (notice?'<p class="note" role="status">'+safe(notice)+'</p>':'')+
-  '<section class="card class-detail-hero"><h2>'+safe(assigned.name)+'</h2><dl class="class-metadata">'+
-  '<div><dt>Branch</dt><dd>'+safe(assigned.school_branches?.name||'—')+'</dd></div>'+
-  '<div><dt>Academic year</dt><dd>'+safe(assigned.academic_year||'—')+'</dd></div></dl></section>'+
-  '<section class="card"><h2>Subjects</h2>'+(names===null?empty('Subjects could not load.'):names.length?
-   '<ul class="class-subject-list">'+names.map(name=>'<li>'+safe(name)+'</li>').join('')+'</ul>':empty('No subjects have been assigned yet.'))+'</section>'+
-  (participants?.enabled===false?'':'<section class="card" id="my-class-participants"><h2>Class Participants</h2>'+
-  (Array.isArray(participants?.names)?(participants.names.length?
-   '<ul id="my-class-participant-names" class="class-subject-list">'+participants.names.filter(x=>typeof x==='string').map(name=>'<li>'+safe(name)+'</li>').join('')+'</ul>':empty('No class participants to show.')):empty('Class participants could not load.'))+
-  (participants?.has_more?'<button id="my-class-more-participants" type="button" class="quiet">Show more participants</button><p id="my-class-participant-notice" role="status"></p>':'')+'</section>')+refreshButtons();
- const more=$('my-class-more-participants');
- if(more){
-  let offset=50;
-  more.onclick=async()=>{
-   if(!current()||more.disabled)return;
-   more.disabled=true;
-   try{
-    const page=await loadParticipants(offset);if(!current())return;
-    if(!page?.enabled||!Array.isArray(page.names))throw new Error('Participants unavailable');
-    const list=$('my-class-participant-names');
-    for(const name of page.names.filter(x=>typeof x==='string')){
-     const item=document.createElement('li');item.textContent=name;list.append(item);
-    }
-    offset+=50;more.hidden=!page.has_more;$('my-class-participant-notice').textContent='';
-   }catch{if(current())$('my-class-participant-notice').textContent='Could not load more participants. Try again.';}
-   finally{if(current())more.disabled=false;}
-  };
- }
+ const bound=(method,body={})=>{if(!current())throw new ApiError(403);return rpc(method,{...body,p_school_id:school});};
+ let details,timetable;
+ const loadDetails=()=>details??=bound('schools_my_class_details',{p_expected_class_id:id});
+ const loadTimetable=()=>timetable??=bound('schools_my_timetable');
+ const loadHomework=async()=>{
+  if(!current())throw new ApiError(403);
+  const q=new URLSearchParams({select:'id,title,due_at,submission_type,published',school_id:'eq.'+school,class_id:'eq.'+id,
+   published:'eq.true',submission_type:'in.(online,physical)',due_at:'gte.'+new Date().toISOString(),order:'due_at.asc,id.asc',limit:'60'});
+  const [assignments,t]=await Promise.all([api('/rest/v1/school_assignments?'+q),loadTimetable().catch(()=>null)]);
+  if(!current())throw new ApiError(403);
+  if(!Array.isArray(assignments))throw new ApiError(502);
+  const assignmentIds=assignments.map(a=>a.id).filter(uuid);
+  const submissions=assignmentIds.length?await api('/rest/v1/school_assignment_submissions?'+new URLSearchParams({
+   select:'assignment_id',school_id:'eq.'+school,class_id:'eq.'+id,student_id:'eq.'+own.id,assignment_id:'in.('+assignmentIds.join(',')+')',limit:'60'
+  })):[];
+  if(!current())throw new ApiError(403);
+  return {assignments,submissions,zone:t?.time_zone};
+ };
+ screen.innerHTML='<div id="student-my-class"></div>'+refreshButtons();
+ await ui.mountMyClass($('student-my-class'),{assigned,current,notice,loadDetails,loadTimetable,loadHomework,
+  loadExams:()=>bound('schools_exam_feed',{p_branch_id:null,p_view:'upcoming',p_limit:51,p_offset:0}),
+  loadParticipants:offset=>bound('schools_my_class_participants',{p_expected_class_id:id,p_offset:offset}),
+  go:target=>{if(current()&&['Timetable','Learning','Exams','Attendance'].includes(target))void openPage(target);}
+ });
 }
 async function classDirectoryPage(run,notice,classId,offset){
  const school=state.school.id, branch=state.branch?.id??null, text=escapeText;
