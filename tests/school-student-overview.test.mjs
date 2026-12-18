@@ -83,3 +83,18 @@ test('visual overview shows school-local agenda and routes hero shortcuts',async
  find(root,'View timetable').events.click();find(root,'View learning').events.click();
  assert.deepEqual(targets,['Timetable','Learning']);
 });
+
+test('Overview shows one published average per exam and omits individual exam subjects',async()=>{
+ const root=new N('main');
+ await mountStudentOverview(root,{...sources,current:()=>true,go(){},
+ loadResults:async()=>[
+  {source:'exam',subject_name:'Hidden individual math mark',title:'Midterm',marks:80,max_marks:100,status:'pass',assessment_date:'2026-12-15'},
+  {source:'physical',subject_name:'Science',title:'Lab quiz',marks:9,max_marks:10,status:'graded',assessment_date:'2026-12-14'}],
+ loadExamAverages:async()=>[
+  {name:'Midterm',average_percent:70,published_subjects:2,release_day:'2026-12-15'},
+  {name:'Final',average_percent:55,published_subjects:1,release_day:'2026-12-13'}]});
+ assert.equal(all(root).filter(n=>n.textContent==='Midterm').length,1);
+ assert.ok(all(root).some(n=>n.textContent?.includes('70% average · 2 published subjects')));
+ assert.ok(!all(root).some(n=>n.textContent?.includes('Hidden individual math mark')||n.textContent?.includes('80 / 100')));
+ assert.ok(find(root,'Lab quiz'));assert.ok(find(root,'Final'));
+});

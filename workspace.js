@@ -659,7 +659,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    q.append('due_at','lt.'+new Date(Date.now()+7*86400000).toISOString());
    return api('/rest/v1/school_assignments?'+q);
   };
-  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=overview-visual-1');if(!current())return;
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=overview-exam-averages-1');if(!current())return;
   screen.innerHTML=title(name,'Your school day, deadlines, exam dates, recent marks and attendance.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
@@ -667,6 +667,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    loadToday:()=>bound('schools_timetable_today',{p_branch_id:null}),
    loadExams:()=>bound('schools_exam_feed',{p_branch_id:null,p_view:'upcoming',p_limit:51,p_offset:0}),
    loadResults:()=>bound('schools_assessment_performance',{p_student_id:null,p_branch_id:null,p_limit:20,p_offset:0}),
+   loadExamAverages:()=>bound('schools_my_exam_averages'),
    loadAttendance:()=>bound('schools_my_attendance_summary',{p_period:'month',p_anchor:null}),
    go:target=>{if(current()&&['Attendance','Learning','Timetable','My performance','Exams'].includes(target))void openPage(target);}
   });
@@ -1294,8 +1295,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   };
   screen.innerHTML=title(name,editable?'Manage exam dates and results separately.':teacher?'Enter marks for your assigned subjects and submit them for owner approval.':'See your exam dates and published results.')+
    '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
-  const {mountSchoolExams}=await import('./school-exams.mjs?v=result-card-2'),panel=$('class-exams');
-  if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,schoolName:state.school.name,
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=student-sections-1'),panel=$('class-exams');
+  if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,student:studentOnly(),schoolName:state.school.name,
    errorText:e=>['22023','55000','23505','40001'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
    read:(view,limit,offset)=>call('schools_exam_feed',{p_branch_id:branch,p_view:view,p_limit:limit,p_offset:offset}),
    publishDates:(id,legacy)=>{if(!editable||!can.Exams())throw new ApiError(403);
@@ -2099,12 +2100,12 @@ async function setupMonthlyFeeReport(run,students){
  const key=[school,branch,state.account?.id].join('/');
  if(!monthlyFeeFilters.has(key))monthlyFeeFilters.set(key,{});
  try{
-  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=international-billing-1'),schoolFinanceContext(school)]);
+  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=international-billing-2'),schoolFinanceContext(school)]);
   if(!active())return;
   const call=(name,body)=>{if(!active())throw new ApiError(403);return rpc(name,{p_school_id:school,...body});};
   const manual=screen.querySelector('form[data-form="fee"] input[name="currency"]');
   if(manual&&manual.value===manual.defaultValue)manual.value=ctx.currency;
-  await ui.mountMonthlyFeeReport(panel,{active,staff,students,...ctx,remember:monthlyFeeFilters.get(key),
+  await ui.mountMonthlyFeeReport(panel,{active,staff,student:studentOnly(),students,...ctx,remember:monthlyFeeFilters.get(key),
    errorText:e=>e.code==='22023'&&e.serverMessage?e.serverMessage:nameError(e),
    read:(month,status,offset)=>call('schools_monthly_fee_report',{p_branch_id:branch,p_month:month,p_status:status,p_limit:51,p_offset:offset}),
    add:data=>{if(!staff||!can['Fees & finance']())throw new ApiError(403);return call('schools_add_next_month_fee',{...data,p_branch_id:branch});},
