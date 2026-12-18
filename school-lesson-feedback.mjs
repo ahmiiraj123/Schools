@@ -27,7 +27,7 @@ export async function mountLessonFeedback(root,{call,current=()=>true}){
  const add=ui(root),status=add('p'),refresh=add('button','Refresh eligible lessons'),cards=add('div');
  refresh.type='button';refresh.className='quiet';cards.className='stack';
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- add('p','Feedback is optional. Lessons appear after they finish and your Present attendance is published. Teachers and school leaders see only grouped ratings, never your individual answers.');
+ add('p','Feedback is optional. Lessons appear after they finish and your Present attendance is visible to you, including approved corrections. Teachers and school leaders see only grouped ratings, never your individual answers.');
  let pending=false,posting=false;const done=new Set();
  async function load(confirmation=''){
   if(!current()||pending||posting)return;
@@ -49,13 +49,29 @@ export async function mountLessonFeedback(root,{call,current=()=>true}){
      const group=add('fieldset',undefined,form);groups.push(group);group.className='lesson-feedback-question';
      add('legend',label,group);
      const choices=add('div',undefined,group);choices.className='lesson-feedback-options';
+     const icons=[];
+     const paint=value=>icons.forEach((icon,index)=>{
+      const filled=index<value;
+      icon.textContent=filled?'★':'☆';
+      icon.style.color=filled?'#9a5700':'#596579';
+     });
      for(let n=1;n<=5;n++){
       const wrapper=add('label',undefined,choices),control=add('input',undefined,wrapper);
+      wrapper.style.position='relative';wrapper.style.cursor='pointer';
+      wrapper.style.display='inline-flex';wrapper.style.alignItems='center';wrapper.style.justifyContent='center';
+      wrapper.style.width='44px';wrapper.style.minHeight='44px';wrapper.style.borderRadius='6px';
       control.type='radio';control.name=key;control.value=String(n);control.required=true;
-      control.style.width='auto';control.style.minHeight='auto';
-      const choice=add('span',n===1?'1 star':`${n} stars`,wrapper);
-      choice.className='lesson-feedback-option';
+      control.setAttribute('aria-label',n===1?'1 star':n+' stars');
+      control.style.position='absolute';control.style.width='1px';control.style.height='1px';
+      control.style.minHeight='0';control.style.opacity='0';
+      const icon=add('span',undefined,wrapper);icon.className='lesson-feedback-star';
+      icon.setAttribute('aria-hidden','true');icon.style.fontSize='28px';icon.style.lineHeight='1';
+      icons.push(icon);
+      control.addEventListener('change',()=>{if(control.checked)paint(n);});
+      control.addEventListener('focus',()=>{wrapper.style.outline='2px solid #3454a4';wrapper.style.outlineOffset='1px';});
+      control.addEventListener('blur',()=>{wrapper.style.outline='';wrapper.style.outlineOffset='';});
      }
+     paint(0);
     }
     const button=add('button','Submit feedback',form);button.type='submit';button.className='action';
     const feedback=add('p',undefined,form);feedback.setAttribute('role','status');
