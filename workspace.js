@@ -494,11 +494,34 @@ const can={
  'Fees & finance':()=>role(...finance),'School settings':()=>role('owner','administrator'),'Staff access':()=>role('owner'),
  Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
+function schoolOwnProfileAllowed(){
+ const school=state.school?.id;
+ return !!school&&school!=='_platform'&&state.school?.gate?.access_allowed===true&&
+  state.members.some(m=>m.school_id===school&&m.active!==false);
+}
+function ownProfileContent(){
+ const wrapper=document.createElement('section');wrapper.className='school-own-profile';screen.append(wrapper);return wrapper;
+}
+async function setupOwnProfilePhoto(wrapper,run){
+ const school=state.school?.id,user=state.account?.id;
+ const current=()=>still(run)&&state.screen==='My profile'&&state.school?.id===school&&state.account?.id===user&&schoolOwnProfileAllowed();
+ if(!current())return;
+ const pane=document.createElement('section');wrapper.append(pane);
+ try{
+  const ui=await import('./school-profile-photo.mjs?v=1');
+  if(!current())return;
+  const roleLabel=state.members.filter(m=>m.school_id===school&&m.active!==false).map(m=>short(m.role)).join(' · ');
+  await ui.mountSchoolProfilePhoto(pane,{current,schoolName:state.school?.name,roleLabel,
+   call:(action,data=null)=>{if(!current()||!['read','save','remove'].includes(action))throw new ApiError(403);
+    return rpc('schools_my_profile_photo',{p_school_id:school,p_action:action,p_jpeg_base64:action==='save'?data:null});}
+  });
+ }catch(error){if(current())pane.textContent=nameError(error);}
+}
 const read={
  'Lesson Feedback':studentOnly,'School Performance':()=>role('owner','administrator'),
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
  'Leave':()=>role('student','owner','administrator'),
- 'My profile':()=>role('student','teacher'),'My performance':()=>role('student','teacher'),
+ 'My profile':schoolOwnProfileAllowed,'My performance':()=>role('student','teacher'),
  'My Class':studentOnly,
  'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
@@ -935,8 +958,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Leave'){
   const school=state.school?.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen==='Leave'&&state.school?.id===school&&(state.branch?.id??null)===branch&&read.Leave();
-  const mod=await import('./school-student-leave.mjs?v=range-1');if(!current())return;
-  screen.innerHTML=title(name,'Request student leave or review requests for your school.');
+  const mod=await import('./school-student-leave.mjs?v=student-leave-ui-1');if(!current())return;
+  screen.innerHTML=title(name,studentOnly()?'Request time off and track your requests.':'Request student leave or review requests for your school.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const allowed=new Set(['schools_student_leave_workspace','schools_request_student_leave','schools_request_student_leave_range','schools_review_student_leave']);
   await mod.mountStudentLeave(pane,{branchId:branch,requestAllowed:role('student'),reviewAllowed:role('owner','administrator'),current,errorText:nameError,
@@ -1219,10 +1242,16 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const current=()=>still(run)&&state.school?.id===schoolId&&state.screen==='My profile'&&role('teacher');
   const getToken=tokenForSchoolPage(current);
   screen.innerHTML=title('My profile','Manage your personal teacher profile.');
-  const pane=document.createElement('section');pane.className='teacher-my-profile';screen.append(pane);
+  const wrapper=ownProfileContent();void setupOwnProfilePhoto(wrapper,run);
+  const pane=document.createElement('section');pane.className='teacher-my-profile';wrapper.append(pane);
   const {mountTeacherMyProfile}=await import('./school-teacher-my-profile.mjs?v=professional-1');
   if(current())await mountTeacherMyProfile(pane,{schoolId,getToken,url:host,key,current});
   return;
+ }
+ if(name==='My profile'&&!role('student')){
+  if(!schoolOwnProfileAllowed())return;
+  screen.innerHTML=title(name,'Manage your own profile for this school.');
+  await setupOwnProfilePhoto(ownProfileContent(),run);return;
  }
  if(['Student details','My profile'].includes(name)){
   const school=state.school.id,branch=state.branch?.id??null,selected=name==='Student details'?state.studentDetail:null;
@@ -1235,7 +1264,9 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    (seeStudentPerformance()?'<button type="button" class="quiet" aria-haspopup="dialog" data-student-performance="'+escapeText(selected??'own')+'">Student performance</button>':'')+'</div>'+
    (seeStudentPerformance()?studentPerformanceDialog():'')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
-  const pane=document.createElement('section');pane.className='student-profile';screen.append(pane);
+  const wrapper=name==='My profile'?ownProfileContent():screen;
+  if(name==='My profile')void setupOwnProfilePhoto(wrapper,run);
+  const pane=document.createElement('section');pane.className='student-profile';wrapper.append(pane);
   await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',
    onDeleted:name==='Student details'?()=>{if(current()){state.studentDetail=null;void openPage('Students','Student deleted.');}}:null,
    sendGuardian:name==='Student details'&&role('owner')&&cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin
