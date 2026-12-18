@@ -9,6 +9,12 @@ export function leavePayload(day,today,time,reason='',end=day){
  if(clean.length>280)return {error:'Keep the optional reason under 280 characters.'};
  return {p_day:day,p_ends_on:end,p_from_time:day===today?time:null,p_reason:clean||null};
 }
+function addStudentLeaveStyle(doc){
+ if(doc.querySelector('link[data-student-leave-style]'))return;
+ const link=doc.createElement('link');link.rel='stylesheet';link.href='./school-student-leave-style.css?v=1';
+ link.dataset.studentLeaveStyle='';doc.head.append(link);
+}
+const shownDate=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'));
 export async function mountStudentLeave(root,{branchId=null,requestAllowed,reviewAllowed,rpc,current=()=>true,errorText=()=>'Try again.'}){
  const doc=root.ownerDocument??document;
  const el=(tag,label,cls)=>{const n=doc.createElement(tag);if(label!==undefined)n.textContent=String(label);if(cls)n.className=cls;return n;};
@@ -25,10 +31,26 @@ export async function mountStudentLeave(root,{branchId=null,requestAllowed,revie
    if(!Array.isArray(data?.requests)||!asDate(data?.today))throw Error('Invalid leave workspace');
    const canRequest=requestAllowed===true&&data.can_request===true,canReview=reviewAllowed===true&&data.can_review===true;
    if(!canRequest&&!canReview){root.replaceChildren(status('You do not have access to student leave in this workspace.',true));return;}
-   const content=el('div',undefined,'stack');
-   content.append(status('Times on this page use the school time zone: '+(data.time_zone||'UTC')+'.'));
-   if(message)content.append(status(message));
-   content.append(button('Refresh leave requests',()=>{if(!busy&&active())void load();}));
+   const studentView=canRequest&&!canReview&&!reviewAllowed;
+   const content=el('div',undefined,studentView?'stack student-leave-layout':'stack');
+   const timezone=status('Times on this page use the school time zone: '+(data.time_zone||'UTC')+'.');
+   const refresh=button('Refresh leave requests',()=>{if(!busy&&active())void load();});
+   if(studentView){
+    addStudentLeaveStyle(doc);
+    const hero=el('div',undefined,'student-leave-hero'), copy=el('div');
+    const icon=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+    icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+    const path=doc.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d','M8 3v4m8-4v4M3.5 10h17M6 5.5h12A2.5 2.5 0 0 1 20.5 8v11A2.5 2.5 0 0 1 18 21.5H6A2.5 2.5 0 0 1 3.5 19V8A2.5 2.5 0 0 1 6 5.5ZM9 15l2 2 4-4');
+    icon.append(path);
+    copy.append(el('p','Student attendance','student-leave-eyebrow'),el('h2','Plan time away from school'),el('p','Send a request for one day or a date range, then check whether it’s been approved.'),timezone);
+    hero.append(icon,copy);content.append(hero);
+    if(message){const success=status(message);success.className='student-leave-notice';content.append(success);}
+   }else{
+    content.append(timezone);
+    if(message)content.append(status(message));
+    content.append(refresh);
+   }
    async function save(call,success,feedback,buttons,clearDraft=false){
     if(!active()||busy)return;
     busy=true;for(const button of buttons)button.disabled=true;feedback.textContent='Saving…';
@@ -59,7 +81,15 @@ export async function mountStudentLeave(root,{branchId=null,requestAllowed,revie
     day.addEventListener('change',syncDate);day.addEventListener('input',syncDate);
     for(const input of [end,time,why]){input.addEventListener('change',remember);input.addEventListener('input',remember);}
     syncDate();
-    form.append(el('h2','Request student leave','span'),hint,dateWrap,endWrap,timeWrap,whyWrap,status('Use a short reason. Do not include medical records, safeguarding information or documents.'),request,feedback);
+    const privacy=status('Use a short reason. Do not include medical records, safeguarding information or documents.');
+    if(studentView){
+     form.className='card student-leave-form';
+     hint.className='student-leave-hint';privacy.className='student-leave-hint';
+     feedback.className='student-leave-feedback';
+     const dates=el('div',undefined,'student-leave-dates'), footer=el('div',undefined,'student-leave-actions');
+     dates.append(dateWrap,endWrap,timeWrap);footer.append(request,feedback);
+     form.append(el('h2','New leave request'),hint,dates,whyWrap,privacy,footer);
+    }else form.append(el('h2','Request student leave','span'),hint,dateWrap,endWrap,timeWrap,whyWrap,privacy,request,feedback);
     form.addEventListener('submit',e=>{
      e.preventDefault();if(!active()||!canRequest||busy)return;
      const payload=leavePayload(day.value,data.today,time.value,why.value,end.value);
@@ -70,17 +100,33 @@ export async function mountStudentLeave(root,{branchId=null,requestAllowed,revie
     content.append(form);
    }
    const queue=el('section',undefined,'card stack');
-   queue.append(el('h2',canReview?'Student leave requests':'My leave requests'));
+   const queueTitle=el('h2',canReview?'Student leave requests':'My leave requests');
+   if(studentView){
+    queue.className='card student-leave-history';
+    const heading=el('div',undefined,'student-leave-history-head');heading.append(queueTitle,refresh);queue.append(heading);
+   }else queue.append(queueTitle);
    const allowed=data.requests.filter(row=>idPattern.test(row.id??'')&&asDate(row.leave_day)&&['pending','approved','rejected'].includes(row.status));
-   if(!allowed.length)queue.append(status('No leave requests to show.'));
+   if(!allowed.length){
+    const empty=status(studentView?'You haven’t sent any leave requests yet.':'No leave requests to show.');
+    if(studentView)empty.className='student-leave-empty';
+    queue.append(empty);
+   }
    for(const row of allowed){
     const card=el('article',undefined,'card stack student-leave-request');
     if(canReview)card.append(el('h3',row.student_name||'Student'));
     const last=asDate(row.ends_on)&&row.ends_on>=row.leave_day?row.ends_on:row.leave_day;
     const label=last===row.leave_day?row.leave_day+' · '+(row.from_time?'From '+String(row.from_time).slice(0,5):'Whole day'):
      row.leave_day+' to '+last+' (inclusive)'+(row.from_time?' · First day from '+String(row.from_time).slice(0,5):' · Full school days');
-    card.append(el('strong',label),
-     status(row.status==='pending'?'Pending approval':row.status==='approved'?'Approved':'Rejected'));
+    const stateLabel=row.status==='pending'?'Pending approval':row.status==='approved'?'Approved':'Rejected';
+    if(studentView){
+     card.className='student-leave-card';
+     const rowHead=el('div',undefined,'student-leave-card-head'), dates=el('div');
+     dates.append(el('h3',last===row.leave_day?shownDate(row.leave_day):shownDate(row.leave_day)+' to '+shownDate(last)),
+      el('p',last===row.leave_day?(row.from_time?'Starts at '+String(row.from_time).slice(0,5):'Whole school day'):
+       (row.from_time?'First day starts at '+String(row.from_time).slice(0,5):'Full school days')+' · Both dates included'));
+     const badge=el('span',stateLabel,'student-leave-badge');badge.dataset.leaveState=row.status;
+     rowHead.append(dates,badge);card.append(rowHead);
+    }else card.append(el('strong',label),status(stateLabel));
     if(row.reason)card.append(el('p',row.reason));
     if(canReview&&row.status==='pending'){
      const actions=el('div',undefined,'row'),feedback=status('');
