@@ -17,7 +17,7 @@ const sources={online:'Quiz',physical:'In-class test',assignment:'Assignment',ex
 const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const number=value=>typeof value==='number'||typeof value==='string'&&value.trim()?Number(value):NaN;
 
-export async function mountStudentOverview(root,{current,loadToday,loadLearning,loadExams=async()=>[],loadResults,loadAttendance,go,now=Date.now,errorText=()=>''}){
+export async function mountStudentOverview(root,{current,loadToday,loadLearning,loadExams=async()=>[],loadResults,loadExamAverages=async()=>[],loadAttendance,go,now=Date.now,errorText=()=>''}){
  if(!current())return;
  const doc=root.ownerDocument;
  const el=(tag,text='',cls='')=>{const n=doc.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
@@ -114,21 +114,32 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
    return [[g.name||'Exam',p.subject].filter(Boolean).join(' · '),scheduled];
   }));
  });
- const results=card('Recent assessments','My performance','View my performance',loadResults,rows=>{
-  if(!Array.isArray(rows))throw Error('Invalid assessment response');
-  const results=rows.filter(r=>r&&Object.hasOwn(statuses,r.status));
-  if(!results.length)return el('p','No assessment result has been recorded yet.','muted');
+ const results=card('Recent assessments','My performance','View my performance',async()=>{
+  const [individual,averages]=await Promise.allSettled([loadResults(),loadExamAverages()]);
+  if(individual.status==='rejected'&&averages.status==='rejected')throw individual.reason;
+  return {individual:individual.value,averages:averages.value,examUnavailable:averages.status==='rejected'};
+ },data=>{
+  const individuals=(Array.isArray(data.individual)?data.individual:[]).filter(r=>r&&r.source!=='exam'&&Object.hasOwn(statuses,r.status));
+  const exams=(Array.isArray(data.averages)?data.averages:[]).filter(r=>typeof r?.name==='string'&&Number.isFinite(r.average_percent)&&r.average_percent>=0&&r.average_percent<=100&&Number.isSafeInteger(r.published_subjects)&&r.published_subjects>0).map(r=>({
+   title:r.name,assessment_date:r.release_day,source:'exam_average',status:'graded',
+   marks:r.average_percent,max_marks:100,published_subjects:r.published_subjects
+  }));
+  const results=[...exams,...individuals].sort((a,b)=>(dateOnly(b.assessment_date)||0)-(dateOnly(a.assessment_date)||0));
+  if(!results.length)return el('p',data.examUnavailable?'Exam averages could not load.':'No assessment result has been recorded yet.','muted');
   const panel=el('div','','stack');
   const graded=results.map(r=>({r,pct:resultPercent(r),when:dateOnly(r.assessment_date)})).filter(x=>x.pct!==null&&Number.isFinite(x.when)).slice(0,5).reverse();
   if(graded.length>=2){
    const chart=el('div');chart.innerHTML=overviewBars('Recent scores, oldest first',graded.map(({r,pct,when})=>[[shortDate.format(when),r.title||'Assessment',r.subject_name].filter(Boolean).join(' · '),pct]),{maximum:100,suffix:'%'});
-   panel.append(el('h3','Recent scores'),el('p','Scores as percentages, oldest first. Different assessments may vary in difficulty.','muted'),chart);
+   panel.append(el('h3','Recent scores'),el('p','Exam scores are averages of published subjects only.','muted'),chart);
   }
-  panel.append(list(results.slice(0,4).map(r=>{
-   const p=number(r.marks),max=number(r.max_marks),score=resultPercent(r)===null?null:pretty.format(p)+' / '+pretty.format(max);
+  panel.append(list(results.slice(0,5).map(r=>{
    const when=dateOnly(r.assessment_date);
-   return [r.title||'Assessment',[statuses[r.status],score,r.subject_name,sources[r.source],Number.isFinite(when)?shortDate.format(when):null].filter(Boolean).join(' · ')];
+   const label=Number.isFinite(when)?shortDate.format(when):null;
+   if(r.source==='exam_average')return [r.title,[pretty.format(r.marks)+'% average',r.published_subjects+' published '+(r.published_subjects===1?'subject':'subjects'),label].filter(Boolean).join(' · '),'Exam summary'];
+   const p=number(r.marks),max=number(r.max_marks),score=resultPercent(r)===null?null:pretty.format(p)+' / '+pretty.format(max);
+   return [r.title||'Assessment',[statuses[r.status],score,r.subject_name,sources[r.source],label].filter(Boolean).join(' · ')];
   })));
+  if(data.examUnavailable)panel.append(el('p','Exam averages could not load.','muted'));
   return panel;
  });
  const attendance=card('This month’s attendance','Attendance','Open attendance',loadAttendance,data=>{
