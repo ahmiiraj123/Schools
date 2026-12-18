@@ -546,3 +546,31 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .lesson-feedback-options label:has(:focus-visible){outline:2px solid #1876a6;outline-offset:2px}
 .lesson-feedback-options input{margin:0;accent-color:#2f775c}
 .school-performance-month meter{height:1.1rem;margin:.4rem 0 .7rem}
+
+/* Student My Class */
+.myclass-dashboard{display:grid;gap:1rem;min-width:0}
+.myclass-hero{position:relative;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:clamp(1rem,4vw,2rem);border-radius:1.15rem;background:radial-gradient(circle at 92% 10%,#2b726d 0,transparent 44%),linear-gradient(128deg,#112844,#163f49);color:#fff}
+.myclass-kicker{letter-spacing:.19em;font-size:.7rem;font-weight:750;color:#b8e7de;margin:0 0 .55rem}
+.myclass-hero h1,.myclass-hero h2{color:#fff;margin:0}.myclass-hero h1{font-size:clamp(1.75rem,6vw,2.8rem)}
+.myclass-class-name{font-size:clamp(1.05rem,3vw,1.3rem);font-weight:650;margin-top:.35rem!important}
+.myclass-hero-badge{display:grid;place-items:center;flex:none;width:clamp(3.25rem,12vw,6rem);aspect-ratio:1;border-radius:1rem;background:#ffffff1f;border:1px solid #b8e7de50;font-size:clamp(1.6rem,6vw,3rem);color:#c8f5e7}
+.myclass-pills{display:flex;gap:.4rem;flex-wrap:wrap;list-style:none;padding:0;margin:.75rem 0 0}
+.myclass-pills li{background:#ffffff18;border:1px solid #ffffff30;border-radius:999px;padding:.24rem .65rem;font-size:.77rem;color:#fff}
+.myclass-homeroom{color:#dbf4ed;margin:.6rem 0 0}
+.myclass-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.myclass-card{display:flex;align-items:flex-start;flex-direction:column;gap:.65rem;min-width:0;border-radius:1rem;margin:0;box-shadow:0 3px 14px #163b4e0a}
+.myclass-wide{grid-column:1/-1}.myclass-card[hidden]{display:none}
+.myclass-card-top{display:flex;gap:.65rem;align-items:center}.myclass-card-top h2{margin:0;font-size:1.08rem}
+.myclass-tag{padding:.24rem .45rem;border-radius:.48rem;color:#14574f;background:#e5f5ef;font-weight:750;font-size:.72rem}
+.myclass-body{width:100%;min-width:0}.myclass-value{display:block;font-size:1.13rem;overflow-wrap:anywhere}
+.myclass-muted{color:#435c67;margin:.25rem 0 0;font-size:.88rem}.myclass-action{margin-top:auto}
+.myclass-subjects,.myclass-participants,.myclass-list{list-style:none;padding:0;margin:0;display:grid;gap:.45rem}
+.myclass-subjects,.myclass-participants{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.myclass-subjects li,.myclass-participants li,.myclass-list li{min-width:0;padding:.65rem .75rem;border-radius:.65rem;background:#f2f8f7;overflow-wrap:anywhere}
+.myclass-subjects strong,.myclass-subjects span{display:block}
+.myclass-participants li{display:flex;align-items:center;gap:.55rem}.myclass-avatar{display:grid;place-items:center;flex:none;width:1.9rem;height:1.9rem;border-radius:50%;background:#dbeeea;color:#174d46;font-weight:750}
+.myclass-attendance{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:.45rem;margin:0}
+.myclass-attendance>div{padding:.45rem;border-radius:.65rem;background:#eff4f7;text-align:center}
+.myclass-attendance dt{font-size:.73rem;color:#314b58}.myclass-attendance dd{margin:0;font-size:1.15rem;font-weight:750}
+.myclass-attendance .myclass-present{background:#e7f5ee}.myclass-attendance .myclass-absent{background:#faece9}.myclass-attendance .myclass-late{background:#fff5df}
+@media(max-width:640px){.myclass-grid{grid-template-columns:minmax(0,1fr);gap:.75rem}}
