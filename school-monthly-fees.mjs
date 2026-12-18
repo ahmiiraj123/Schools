@@ -105,6 +105,53 @@ function prepareStudentFees(root){
   for(const row of invoiceTable.querySelectorAll('tbody tr'))[...row.cells].forEach((cell,i)=>{cell.setAttribute('role','cell');cell.dataset.feeColumn=columns[i]??'';});
  }
 }
+
+// Owner/staff class rollup. A pupil counts once per billed class, not once per invoice.
+export function monthlyClassRollup(invoices){
+ const classes=new Map();
+ for(const row of invoices){
+  if(!row.student_id)throw Error('Monthly invoice missing student');
+  const due=cents(row.outstanding_minor), received=pays(row), code=String(row.currency??'').toUpperCase(), digits=Number(row.minor_digits);
+  if(due===null||received===null||due<0||!(/^[A-Z]{3}$/.test(code))||row.minor_digits==null||!Number.isInteger(digits)||digits<0||digits>6)throw Error('Monthly invoice balance unavailable');
+  const key=row.billed_class_id??null, group=classes.get(key)??{id:key,name:row.class_name||(key?'Class name unavailable':'No billed class'),pupils:new Map(),outstanding:new Map()};
+  const pupil=group.pupils.get(row.student_id)??{hasDue:false,hasPaid:false};
+  pupil.hasDue ||= due>0;
+  pupil.hasPaid ||= received>0;
+  group.pupils.set(row.student_id,pupil);
+  const currencyKey=code+':'+digits, currency=group.outstanding.get(currencyKey)??{code,digits,minor:0};
+  if(!Number.isSafeInteger(currency.minor+due))throw Error('Class amount outside safe range');
+  currency.minor+=due;group.outstanding.set(currencyKey,currency);classes.set(key,group);
+ }
+ return [...classes.values()].map(({id,name,pupils,outstanding})=>{
+  const counts={paid:0,partPaid:0,unpaid:0};
+  for(const p of pupils.values())counts[!p.hasDue?'paid':p.hasPaid?'partPaid':'unpaid']++;
+  return {id,name,billed:pupils.size,...counts,outstanding:[...outstanding.values()].sort((a,b)=>a.code.localeCompare(b.code)||a.digits-b.digits)};
+ }).sort((a,b)=>a.name.localeCompare(b.name)||String(a.id).localeCompare(String(b.id)));
+}
+
+export async function loadMonthlyClassRollup(read,month,current=()=>true,maxPages=100){
+ const invoiceIds=new Set(), invoices=[];
+ for(let page=0;page<maxPages;page++){
+  if(!current())return null;
+  const result=await read(month,'all',page*50);
+  if(!current())return null;
+  if(!Array.isArray(result)||result.length>51)throw Error('Unexpected monthly report response');
+  for(const row of result.slice(0,50)){
+   if(!row.id||invoiceIds.has(row.id)||row.billing_month!==month)throw Error('Monthly report changed during paging');
+   invoiceIds.add(row.id);invoices.push(row);
+  }
+  if(result.length<=50)return monthlyClassRollup(invoices);
+ }
+ throw Error('Monthly class overview exceeds the 5,000-invoice limit. Choose a branch to narrow the scope.');
+}
+
+function classFeeMarkup(groups){
+ if(!groups.length)return '<p>No billed students for this month.</p>';
+ return groups.map(g=>'<details class="card"><summary><strong>'+esc(g.name)+'</strong> · '+g.billed+' billed '+(g.billed===1?'student':'students')+'</summary>'+
+  '<dl><div><dt>Paid</dt><dd>'+g.paid+'</dd></div><div><dt>Part-paid</dt><dd>'+g.partPaid+'</dd></div><div><dt>Unpaid</dt><dd>'+g.unpaid+'</dd></div></dl>'+
+  '<p><strong>Outstanding</strong></p><ul>'+g.outstanding.map(y=>'<li>'+esc(y.code)+' '+esc(fmt(y.minor,y.code,y.digits))+'</li>').join('')+'</ul></details>').join('');
+}
+
 export async function mountMonthlyFeeReport(root,{active,staff,student=false,students,zone,currency,remember,read,add,openInvoice,errorText}){
  let page=0,seq=0,rows=[],busy=false,request=null;
  const currentMonth=localMonth(zone);
@@ -114,6 +161,7 @@ export async function mountMonthlyFeeReport(root,{active,staff,student=false,stu
  root.innerHTML=heading+'<form data-fee-filters class="row"><label>Month<input type="month" name="month"></label>'+
   '<label>Status<select name="status"><option value="all">All statuses</option><option value="paid">Paid</option><option value="part-paid">Part-paid</option><option value="unpaid">Unpaid</option></select></label>'+
   '<button type="submit" class="quiet">Apply filters</button><button type="button" class="quiet" data-all-months>All months</button></form>'+
+  (staff?'<details data-class-fees-overview><summary>Monthly fees by class</summary><p class="muted">Billed students only. Totals cover all payment statuses for the selected month and branch scope, regardless of the invoice status filter.</p><div data-class-fees-results aria-live="polite"></div></details>':'')+
   '<div data-fee-results></div><p role="status" data-monthly-status></p>'+
   (staff&&students.length?'<details><summary>Add a fine or expense to the next bill</summary><form data-add-to-fee>'+
    '<label>Student<select name="student" required><option value="">Choose a student</option>'+students.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.display_name)+'</option>').join('')+'</select></label>'+
@@ -123,8 +171,30 @@ export async function mountMonthlyFeeReport(root,{active,staff,student=false,stu
    '<label><input type="checkbox" required> Apply this extra charge to the next bill</label><button class="action" type="submit">Queue charge</button><p role="status" data-extra-status></p></form></details>':'');
  const f=root.querySelector('[data-fee-filters]'),box=root.querySelector('[data-fee-results]'),status=root.querySelector('[data-monthly-status]');
  f.elements.month.value=remember?.month??(staff?currentMonth:'');f.elements.status.value=remember?.status??'all';
+ const overview=root.querySelector('[data-class-fees-overview]'), classBox=root.querySelector('[data-class-fees-results]');
+ let classSeq=0, shownMonth=undefined, appliedMonth=f.elements.month.value||null;
+ async function renderClass(reset=false){
+  if(!overview)return;
+  const month=appliedMonth;
+  if(reset){shownMonth=undefined;++classSeq;classBox.replaceChildren();}
+  if(!overview.open||shownMonth===month)return;
+  const n=++classSeq, current=()=>active()&&n===classSeq;
+  shownMonth=month;
+  if(!month){classBox.textContent='Select one month and apply filters to see class totals.';return;}
+  classBox.textContent='Loading complete class totals…';
+  try{
+   const groups=await loadMonthlyClassRollup(read,month+'-01',current);
+   if(current()&&groups)classBox.innerHTML=classFeeMarkup(groups);
+  }catch(e){if(current()){
+   const bounded=e?.message?.includes('5,000-invoice limit');
+   classBox.textContent=bounded?e.message:'Could not load complete class totals. No partial totals are shown. Close and reopen to retry.';
+   shownMonth=undefined;
+  }}
+ }
+ overview?.addEventListener('toggle',()=>{if(overview.open)void renderClass();});
  async function render(){
   const n=++seq,month=f.elements.month.value||null;status.textContent='Loading monthly bills…';box.replaceChildren();
+  if(appliedMonth!==month){appliedMonth=month;void renderClass(true);}
   try{
    if(remember){remember.month=month??'';remember.status=f.elements.status.value;}
    const result=await read(month?month+'-01':null,f.elements.status.value,page*50);
