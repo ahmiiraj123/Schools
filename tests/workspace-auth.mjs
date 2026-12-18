@@ -168,6 +168,10 @@ const fetch=async (url,options)=>{
     if(subject.p_action==='delete')return jsonResponse(400,{code:'P0013'});
     return jsonResponse(200,true);
   }
+  if(path.endsWith('/schools_my_class_participants')){
+   const input=JSON.parse(options.body);
+   return input.p_school_id==='tenant-a'&&input.p_expected_class_id===learningClass?jsonResponse(200,{enabled:true,names:['Classmate fixture'],has_more:false}):jsonResponse(403,{code:'42501'});
+  }
   if(path.endsWith('/schools_class_timetable_periods')){
    if(JSON.parse(options.body).p_class_id!==countedClass)return jsonResponse(200,[]);
    return jsonResponse(200,['Lab 2','Room 4','Lab 2'].map((room,i)=>({id:'fixture-period-'+i,subject_id:'00000000-0000-4000-8000-000000000099',room,begins_at:'2099-02-01T10:00:00Z',ends_at:'2099-02-01T11:00:00Z',school_subjects:{name:'Mathematics'}})));
@@ -233,6 +237,7 @@ const fetch=async (url,options)=>{
   if(path.includes('school_library_copies'))return jsonResponse(200,[{id:'copy',title_id:'title',barcode:'BOOK-1',status:'available'}]);
   if(path.includes('school_transport_routes'))return jsonResponse(200,[{id:'route',name:'Demo route',vehicle_label:'School minibus',capacity:12}]);
   if(path.includes('school_transport_stops'))return jsonResponse(200,[{id:'stop',name:'First stop',route_id:'route',stop_order:1}]);
+  if(role==='student'&&path.startsWith('/rest/v1/school_classes?')&&path.includes('id=eq.'+learningClass))return jsonResponse(200,[{id:learningClass,name:'Grade 8 A',academic_year:'2026–27',school_branches:{name:'Main branch'}}]);
   if(path.includes('school_classes')&&path.includes('order=name.asc%2Cacademic_year.desc%2Cid.asc')&&path.includes('limit=250'))return jsonResponse(200,[{id:'00000000-0000-4000-8000-000000000088',name:'Year 8 A',branch_id:'first',academic_year:'2026'}]);
   if(path.endsWith('schools_create_subject_with_classes'))return jsonResponse(200,'00000000-0000-4000-8000-000000000099');
   if(path.endsWith('schools_class_roster_counts'))return jsonResponse(200,[{class_id:countedClass,student_count:125}]);
@@ -708,13 +713,19 @@ await openPerformance('own');assert.equal(performanceMount.studentId,null);
 $('student-performance-dialog').close();
 
 assert.doesNotMatch($('nav').innerHTML,/Student requests/);
-await ctx.openPage('Students');assert.doesNotMatch($('screen').innerHTML,/enrolStudent|data-student-details|data-open-student-requests/);
+assert.match($('nav').innerHTML,/data-target="My Class"/);
+assert.doesNotMatch($('nav').innerHTML,/data-target="(?:Classes|Students)"/);
+const beforeMyClass=requests.length;
+await ctx.openPage('Students');
+await ctx.openPage('Classes');
+assert.equal(requests.length,beforeMyClass);
+await ctx.openPage('My Class');
+assert.equal(ctx.state.screen,'My Class');
+assert.match($('screen').innerHTML,/Grade 8 A/);
+assert.match($('screen').innerHTML,/Class Participants[^]*Classmate fixture/);
+assert.doesNotMatch($('screen').innerHTML,/Student number|Subject timings|enrolStudent|data-student-details/);
+assert.equal(requests.slice(beforeMyClass).some(r=>r.path.endsWith('schools_class_timetable_periods')),false);
 showRequests();assert.equal($('student-requests-dialog').open,false);
-assert.match($('screen').innerHTML,/student-card-readonly/);
-assert.match($('screen').innerHTML,/Student number: ST-1/);
-assert.doesNotMatch($('screen').innerHTML,/Guardian \/ student links/);
-document.events.click({target:{closest:selector=>selector==='button'?firstStudentCard:null}});
-assert.equal(ctx.state.screen,'Students');
 const beforeEnrol=requests.length;await ctx.submitRecord(enrol);
 assert.equal(requests.length,beforeEnrol);
 ctx.resetSession();role='principal';await signin();await ctx.openPage('Students');
