@@ -225,3 +225,17 @@ for(const cancel of [false,true]){
  await tick();assert.equal(downloads,0);
  if(!cancel)assert.ok(child(modal,'The list could not be downloaded. Try again.'));
 }
+{
+ const lateEditable=await drill(await fixture(['teacher'],periods,classes,{
+  phase:'ended',server_now:'2026-12-16T10:05:00Z',lock_at:'2026-12-18T10:00:00Z',can_mark:true
+ }));
+ assert.ok(child(lateEditable.root,'Save attendance'));
+ const atDeadline=await drill(await fixture(['teacher'],periods,classes,{
+  phase:'ended',server_now:'2026-12-18T10:00:00Z',lock_at:'2026-12-18T10:00:00Z',can_mark:true
+ }));
+ assert.equal(child(atDeadline.root,'Save attendance'),undefined);
+ const sealed=await drill(await fixture(['teacher'],periods,classes,{
+  status:'published',phase:'ended',server_now:'2026-12-16T10:05:00Z',lock_at:'2026-12-18T10:00:00Z',can_mark:true
+ }));
+ assert.equal(child(sealed.root,'Save attendance'),undefined);
+}
