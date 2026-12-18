@@ -979,7 +979,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    if(branch)branchTools.branchQuery(table,params,branch);
    return request('/rest/v1/'+table+'?'+params);
   };
-  const mod=await import('./school-attendance.mjs?v=attendance-pdf-1');if(!active())return;
+  const mod=await import('./school-attendance.mjs?v=attendance-lock-1');if(!active())return;
   screen.innerHTML=title(name,classId?'Attendance for the selected class only.':'Attendance by class, subject and scheduled period.')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
   const pane=document.createElement('section');pane.className='card';screen.append(pane);
   await mod.mountSchoolsAttendance(pane,{school:schoolId,schoolName:state.school.name,branchName:state.branch?.name,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),rpc:backend,records:read,live:active,branchId:branch,initialClass:classId,onReturnToClass:classId?()=>{if(active())void openPage('Classes','',null,classId);}:null});return;
@@ -1340,7 +1340,16 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Timetable'){if(scheduling)setupLessonRoom();else await setupPublishedSchedule(run,'school-timetable');}
  if(name==='Fees & finance')void setupMonthlyFeeReport(run,students);
  if(teacherLearning)setupTeacherAssignmentForm(run,assignmentChoices);
- if(name==='School settings'&&role('owner'))void loadBankSettings(run);
+ if(name==='School settings'&&role('owner')){
+  void loadBankSettings(run);
+  const school=state.school.id,owner=state.account?.id,branch=state.branch?.id??null,pane=$('attendance-lock-settings');
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===owner&&(state.branch?.id??null)===branch&&role('owner');
+  const {mountAttendanceLockSettings}=await import('./school-attendance-lock-settings.mjs?v=1');
+  if(current()&&pane)await mountAttendanceLockSettings(pane,{current,errorText:nameError,call:days=>{
+   if(!current())throw new ApiError(403);
+   return rpc('schools_attendance_lock_setting',{p_school_id:school,...(days===undefined?{}:{p_lock_days:days})});
+  }});
+ }
 
  }catch(error){if(still(run)){if(error.status===401&&!authSession?.refresh_token){resetSession('Session could not be verified. Please sign in again.');return}renderError(nameError(error));}}
 }
@@ -1688,7 +1697,7 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
  case 'Communications':{const readIds=new Set(extra.map(x=>x.announcement_id));const a=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','student','parent','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
  return '<h2>Official school announcements</h2>'+(editable?form('announcement','Create an official school announcement',field('Title','text','title','required maxlength="120"')+field('Message','text','body','required maxlength="1000"')+select('Audience','audience',option('_all','All school members')+a.map(x=>option(x,short(x))).join('')),'Post announcement'):'')+
  (rows.length?rows.map(r=>'<article class="card"><div class="row between"><h2>'+text(r.title)+'</h2><span class="badge">Official school announcement</span>'+status(r.audience||'all')+'</div><p>'+text(r.body)+'</p>'+(readIds.has(r.id)?'<span class="badge green">Read</span>':'<form data-form="readAnnouncement"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Mark read</button><div role="status"></div></form>')+'</article>').join(''):empty('No official school announcements for this account.'));}
- case 'School settings':return (role('owner')?'<section id="bank-settings" class="card"><h2>Billing settings</h2><p>Loading billing settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
+ case 'School settings':return (role('owner')?'<section id="attendance-lock-settings" class="card"><h2>Attendance register lock</h2></section><section id="bank-settings" class="card"><h2>Billing settings</h2><p>Loading billing settings…</p></section>':'')+(branches.length?branches.map(b=>{const current=rows.find(r=>r.branch_id===b.id);return form('branchPreference','Branch settings: '+text(b.name),'<input type="hidden" name="id" value="'+text(b.id)+'">'+field('Display label','text','label','required maxlength="100" value="'+text(current?.public_label??b.name)+'"')+field('Contact email','email','email','maxlength="254" value="'+text(current?.contact_email??'')+'"'),'Save branch settings')}).join(''):empty('No accessible branches.'));
  default:return empty('No records.');}
 }
 function studentLessonGroups(lessons,now){

@@ -85,7 +85,7 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
    settings.append(button('Back to today',backToday),form);
    if(pastReady)settings.append(el('strong','Showing '+day+' (UTC)'));
   }
-  p.textContent=lockedClass?'Showing attendance for the selected class only.':caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record the marks for their assigned periods.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
+  p.textContent=lockedClass?'Showing attendance for the selected class only.':caps.staff?(caps.admin?(caps.teacher?'Review all permitted periods. You can also mark your own assigned lessons while they are in progress.':'Review attendance by class, subject and scheduled period. Teachers record marks for their assigned periods before the editing deadline.'):'You only see classes and scheduled periods assigned to you. Open a class and subject to mark a period.'):'Read-only attendance for the pupils linked to your account.';
  }
 
  function summary(title,stats,drilldown=null){
@@ -253,7 +253,7 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
    form.addEventListener('submit',async e=>{
     e.preventDefault();
     if(!active(serial)||save.disabled||pendingSaves.has(lesson)||!changes.size)return;
-    if(!markAllowed()){await load('The lesson ended. Unsaved choices were not recorded.');return;}
+    if(!markAllowed()){await load('The attendance editing window has closed. Unsaved choices were not recorded.');return;}
     const batch=[...changes].map(([student_id,status])=>({student_id,status}));
     pendingSaves.add(lesson);sync();report.textContent='Saving attendance…';
     try{
@@ -327,12 +327,13 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
   const panel=el('section',undefined,'card attendance-publication');
   const status=meta?.status,phase=meta?.phase;
   const observed=globalThis.performance?.now()??0, serverNow=Date.parse(meta?.server_now), start=Date.parse(meta?.starts_at??lesson.begins_at),end=Date.parse(meta?.ends_at??lesson.ends_at);
-  const markAllowed=()=>status==='draft'&&phase==='ongoing'&&meta?.can_mark===true&&Number.isFinite(serverNow)&&Number.isFinite(start)&&Number.isFinite(end)&&serverNow>=start&&serverNow+((globalThis.performance?.now()??observed)-observed)<end;
+  const lock=meta?.lock_at?Date.parse(meta.lock_at):end;
+  const markAllowed=()=>status==='draft'&&phase!=='upcoming'&&meta?.can_mark===true&&Number.isFinite(serverNow)&&Number.isFinite(start)&&Number.isFinite(lock)&&serverNow>=start&&serverNow+((globalThis.performance?.now()??observed)-observed)<lock;
   panel.append(el('h2','Attendance register'));
   if(status==='published')panel.append(message('Published · teacher marks are locked.'));
   else if(phase==='upcoming')panel.append(message('Upcoming · teachers can mark attendance once this period starts.'));
   else if(phase==='ongoing')panel.append(message('In progress · teacher marks are saved as drafts until published.'));
-  else if(phase==='ended')panel.append(message('Period ended · teacher marks are locked. A complete draft can still be published.'));
+  else if(phase==='ended')panel.append(message(Number.isFinite(lock)&&serverNow<lock?'Period ended · unpublished marks can be edited until '+new Date(lock).toLocaleString()+'.':'Editing deadline passed · teacher marks are locked. A complete draft can still be published.'));
   else panel.append(message('Register availability could not be confirmed. Refresh attendance before making changes.'));
   let publishControl=null;
   const syncPublication=()=>{if(publishControl)publishControl.disabled=pendingSaves.has(lesson.id)||Boolean(staged.get(lesson.id)?.size);};
@@ -354,10 +355,10 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
     }finally{if(active(serial))publish.disabled=false;}
    });
   }
-  const boundary=phase==='upcoming'?start:phase==='ongoing'?end:NaN;
+  const boundary=phase==='upcoming'?start:serverNow<lock?lock:NaN;
   const delay=boundary-serverNow;
-  if(status!=='published'&&Number.isFinite(delay)&&delay>=0&&delay<=86400000){
-   boundaryTimer=setTimeout(()=>{if(active(serial))void load(phase==='ongoing'&&staged.get(lesson.id)?.size&&!pendingSaves.has(lesson.id)?'The lesson ended. Unsaved choices were not recorded.':'');},Math.max(250,delay+150));
+  if(status!=='published'&&Number.isFinite(delay)&&delay>=0){
+   boundaryTimer=setTimeout(()=>{if(active(serial))void load(phase!=='upcoming'&&staged.get(lesson.id)?.size&&!pendingSaves.has(lesson.id)?'The attendance editing window has closed. Unsaved choices were not recorded.':'');},Math.min(2147483000,Math.max(250,delay+150)));
    boundaryTimer?.unref?.();
   }
   return {panel,editable:caps.teacher&&markAllowed(),markAllowed,correctable:caps.corrector&&meta?.can_correct===true,syncPublication};
