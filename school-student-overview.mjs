@@ -3,6 +3,13 @@ const stamp=value=>typeof value==='string'?Date.parse(value):NaN;
 const statuses={pass:'Pass',fail:'Fail',missed:'Missed',not_attempted:'Fail · Not attempted',graded:'Graded',not_recorded:'Not recorded',excused:'Excused'};
 const pretty=new Intl.NumberFormat('en-GB',{maximumFractionDigits:1});
 const week=7*24*60*60*1000;
+const accents={
+ Timetable:['schedule','School day','Schedule'],
+ Learning:['learning','Due this week','Learning'],
+ Exams:['exams','Published schedule','Exams'],
+ 'My performance':['progress','Progress','Results'],
+ Attendance:['attendance','Daily register','Attendance']
+};
 const shortDate=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
 const localDate=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short'});
 const dateOnly=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?stamp(value+'T00:00:00Z'):NaN;
@@ -14,16 +21,41 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
  if(!current())return;
  const doc=root.ownerDocument;
  const el=(tag,text='',cls='')=>{const n=doc.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
+ const page=el('div','','student-overview-vision');
+ const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-student-overview-style.css?v=1';
+ const hero=el('header','','student-overview-hero'),heroCopy=el('div','','student-overview-hero-copy');
+ heroCopy.append(el('p','Student workspace','student-overview-hero-eyebrow'),el('h2','Your school day'),
+  el('p','Keep track of your lessons, deadlines and progress in one place.','student-overview-hero-description'));
+ const quick=el('div','','student-overview-quick-links');
+ for(const [target,caption] of [['Timetable','View timetable'],['Learning','View learning']]){
+  const link=el('button',caption,'student-overview-quick-link');link.type='button';
+  link.addEventListener('click',()=>{if(current())go(target);});quick.append(link);
+ }
+ heroCopy.append(quick);
+ const agenda=el('aside','','student-overview-hero-agenda');
+ const agendaLabel=el('p','Today’s timetable','student-overview-agenda-label');
+ const agendaTitle=el('p','Checking your schedule…','student-overview-agenda-title');
+ const agendaDetail=el('p','','student-overview-agenda-detail');
+ agenda.setAttribute('aria-live','polite');
+ agenda.append(agendaLabel,agendaTitle,agendaDetail);hero.append(heroCopy,agenda);
  const grid=el('div','','student-overview-grid');
+ function updateAgenda(label,title,detail=''){
+  agendaLabel.textContent=label;agendaTitle.textContent=title;agendaDetail.textContent=detail;
+ }
+ page.append(hero,grid);
  function list(rows){
   const group=el('ul','','student-overview-list');
   for(const [title,detail,chip] of rows){const item=el('li');item.append(el('strong',title),el('div',detail,'muted'));if(chip)item.append(el('span',chip,'student-overview-chip'));group.append(item);}
   return group;
  }
  function card(title,target,shortcut,loader,render){
-  const section=el('section','','card stack student-overview-card'),body=el('div','','stack'),link=el('button',shortcut,'quiet');
+  const [key,eyebrow,mark]=accents[target];
+  const section=el('section','','card student-overview-card student-overview-card-'+key),body=el('div','','stack student-overview-card-body'),link=el('button',shortcut,'quiet student-overview-card-link');
+  const header=el('header','','student-overview-card-header'),copy=el('div');
+  copy.append(el('p',eyebrow,'student-overview-card-eyebrow'),el('h2',title));
+  header.append(copy,el('span',mark,'student-overview-card-mark'));
   body.setAttribute('aria-live','polite');link.type='button';link.addEventListener('click',()=>{if(current())go(target);});
-  section.append(el('h2',title),body,link);grid.append(section);
+  section.append(header,body,link);grid.append(section);
   let run=0;
   async function load(){
    const revision=++run,active=()=>current()&&run===revision;
@@ -32,6 +64,7 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
    try{const data=await loader();if(active())body.replaceChildren(render(data));}
    catch(e){
     if(!active())return;
+    if(target==='Timetable')updateAgenda('Today’s timetable','Schedule unavailable','Retry the timetable card below.');
     const feedback=el('p',errorText(e)||'Unable to load this section.','note warn');
     const retry=el('button','Retry '+title.toLowerCase(),'quiet');retry.type='button';retry.addEventListener('click',()=>{if(active())void load();});
     body.replaceChildren(feedback,retry);
@@ -41,12 +74,19 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
  }
  const timetable=card('Today’s timetable','Timetable','Open timetable',loadToday,data=>{
   if(!Array.isArray(data?.periods)||typeof data.time_zone!=='string'||!Number.isFinite(stamp(data.server_now)))throw Error('Invalid timetable response');
-  if(data.rolling_active===false)return el('p','No active timetable in your view.','muted');
+  if(data.rolling_active===false){updateAgenda('Today’s timetable','No active timetable');return el('p','No active timetable in your view.','muted');}
   const timed=new Intl.DateTimeFormat('en-GB',{timeZone:data.time_zone,hour:'2-digit',minute:'2-digit'});
   const now=stamp(data.server_now);
   const all=data.periods.map(p=>({p,start:stamp(p?.begins_at),end:stamp(p?.ends_at)})).filter(x=>Number.isFinite(x.start)&&x.end>x.start).sort((a,b)=>a.start-b.start);
   const remaining=all.filter(x=>x.end>now);
-  if(!all.length)return el('p','No periods are scheduled for today.','muted');
+  if(!all.length){updateAgenda('Today’s timetable','No lessons scheduled','There are no published lessons for today.');return el('p','No periods are scheduled for today.','muted');}
+  const schoolDay=new Intl.DateTimeFormat('en-GB',{timeZone:data.time_zone,weekday:'long',day:'numeric',month:'long'}).format(now);
+  const nextPeriod=remaining[0];
+  if(nextPeriod){
+   const {p,start,end}=nextPeriod;
+   updateAgenda(start<=now?'In progress':'Next up',p.subject_name||'Scheduled period',
+    [timed.format(start)+' – '+timed.format(end),p.room?'Room '+p.room:null,schoolDay].filter(Boolean).join(' · '));
+  }else updateAgenda('Today’s timetable','Lessons finished',schoolDay);
   const panel=el('div','','stack'),chart=el('div');
   chart.innerHTML=overviewBars('Today’s lesson progress',[['Finished',all.length-remaining.length,'present'],['Remaining',remaining.length]],{maximum:all.length});
   panel.append(chart);
@@ -111,6 +151,6 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
   }
   return summary;
  });
- root.replaceChildren(grid);
+ root.replaceChildren(stylesheet,page);
  return Promise.allSettled([timetable(),learning(),exams(),results(),attendance()]);
 }

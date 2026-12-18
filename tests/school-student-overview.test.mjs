@@ -71,3 +71,15 @@ test('shows normalized marks oldest first, excludes missed scores, and shows rec
  assert.match(trend.innerHTML,/Older.*60%.*Newest.*90%/s);assert.doesNotMatch(trend.innerHTML,/Missed/);
  assert.ok(find(root,'14 Dec'));assert.ok(!find(root,'15 Dec'));assert.ok(find(root,'75%'));
 });
+
+test('visual overview shows school-local agenda and routes hero shortcuts',async()=>{
+ const root=new N('main'),targets=[];
+ await mountStudentOverview(root,{...sources,current:()=>true,go:target=>targets.push(target)});
+ assert.ok(find(root,'Your school day'));
+ assert.ok(find(root,'In progress'));
+ assert.ok(all(root).find(n=>n.tag==='link'&&n.href==='./school-student-overview-style.css?v=1'));
+ const agenda=all(root).find(n=>n.className==='student-overview-hero-agenda');
+ assert.ok(all(agenda).some(n=>n.textContent.includes('09:00 – 09:30')&&n.textContent.includes('Room 4')));
+ find(root,'View timetable').events.click();find(root,'View learning').events.click();
+ assert.deepEqual(targets,['Timetable','Learning']);
+});
