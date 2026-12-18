@@ -7,6 +7,7 @@ const accents={
  Timetable:['schedule','School day','Schedule'],
  Learning:['learning','Due this week','Learning'],
  Exams:['exams','Published schedule','Exams'],
+ Calendar:['calendar','School calendar','Events'],
  'My performance':['progress','Progress','Results'],
  Attendance:['attendance','Daily register','Attendance']
 };
@@ -17,7 +18,7 @@ const sources={online:'Quiz',physical:'In-class test',assignment:'Assignment',ex
 const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const number=value=>typeof value==='number'||typeof value==='string'&&value.trim()?Number(value):NaN;
 
-export async function mountStudentOverview(root,{current,loadToday,loadLearning,loadExams=async()=>[],loadResults,loadExamAverages=async()=>[],loadAttendance,go,now=Date.now,errorText=()=>''}){
+export async function mountStudentOverview(root,{current,loadToday,loadLearning,loadExams=async()=>[],loadEvents=async()=>({items:[]}),loadResults,loadExamAverages=async()=>[],loadAttendance,go,now=Date.now,errorText=()=>''}){
  if(!current())return;
  const doc=root.ownerDocument;
  const el=(tag,text='',cls='')=>{const n=doc.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
@@ -114,6 +115,19 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
    return [[g.name||'Exam',p.subject].filter(Boolean).join(' · '),scheduled];
   }));
  });
+ const events=card('Upcoming events','Calendar','Open Calendar',loadEvents,data=>{
+  if(!Array.isArray(data?.items))throw Error('Invalid events');
+  const threshold=now();
+  const upcoming=data.items.filter(r=>r?.published===true&&stamp(r.starts_at)>=threshold)
+   .sort((a,b)=>stamp(a.starts_at)-stamp(b.starts_at)).slice(0,4);
+  if(!upcoming.length)return el('p','No upcoming events have been published.','muted');
+  let clock;
+  try{if(data.timeZone)clock=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:data.timeZone});}catch{}
+  return list(upcoming.map(event=>[
+   event.title||'School event',
+   (clock??localDate).format(stamp(event.starts_at))+(clock?' · School time':' · Device time')
+  ]));
+ });
  const results=card('Recent assessments','My performance','View my performance',async()=>{
   const [individual,averages]=await Promise.allSettled([loadResults(),loadExamAverages()]);
   if(individual.status==='rejected'&&averages.status==='rejected')throw individual.reason;
@@ -163,5 +177,5 @@ export async function mountStudentOverview(root,{current,loadToday,loadLearning,
   return summary;
  });
  root.replaceChildren(stylesheet,page);
- return Promise.allSettled([timetable(),learning(),exams(),results(),attendance()]);
+ return Promise.allSettled([timetable(),learning(),exams(),events(),results(),attendance()]);
 }

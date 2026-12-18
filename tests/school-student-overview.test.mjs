@@ -98,3 +98,19 @@ test('Overview shows one published average per exam and omits individual exam su
  assert.ok(!all(root).some(n=>n.textContent?.includes('Hidden individual math mark')||n.textContent?.includes('80 / 100')));
  assert.ok(find(root,'Lab quiz'));assert.ok(find(root,'Final'));
 });
+
+test('upcoming events show only published future entries, sorted and linked to Calendar',async()=>{
+ const root=new N('main'),routes=[];
+ await mountStudentOverview(root,{...sources,current:()=>true,go:x=>routes.push(x),
+  loadEvents:async()=>({timeZone:'Asia/Karachi',items:[
+   {title:'Later fixture event',starts_at:'2026-12-17T08:00:00Z',ends_at:'2026-12-17T09:00:00Z',published:true},
+   {title:'Draft fixture event',starts_at:'2026-12-16T08:00:00Z',ends_at:'2026-12-16T09:00:00Z',published:false},
+   {title:'Past fixture event',starts_at:'2026-12-15T08:00:00Z',ends_at:'2026-12-15T09:00:00Z',published:true},
+   {title:'Next fixture event',starts_at:'2026-12-16T08:00:00Z',ends_at:'2026-12-16T09:00:00Z',published:true}]})
+ });
+ const labels=all(root).map(n=>n.textContent);
+ assert.ok(labels.indexOf('Next fixture event')<labels.indexOf('Later fixture event'));
+ assert.ok(!labels.includes('Draft fixture event'));assert.ok(!labels.includes('Past fixture event'));
+ assert.ok(labels.some(s=>s?.includes('13:00')&&s?.includes('School time')));
+ find(root,'Open Calendar').events.click();assert.deepEqual(routes,['Calendar']);
+});
