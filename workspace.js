@@ -659,7 +659,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    q.append('due_at','lt.'+new Date(Date.now()+7*86400000).toISOString());
    return api('/rest/v1/school_assignments?'+q);
   };
-  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=student-insights-1');if(!current())return;
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=overview-visual-1');if(!current())return;
   screen.innerHTML=title(name,'Your school day, deadlines, exam dates, recent marks and attendance.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
@@ -958,13 +958,18 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Attendance'&&role('student')&&!can.Attendance()){
   const school=state.school.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&role('student')&&!can.Attendance();
-  screen.innerHTML=title(name,'See your attendance by date. For your attendance rate, open My performance.');
+  screen.innerHTML=title(name,'See your lesson attendance by date. For the overall day-based rate, open My performance.');
   const pane=document.createElement('section');pane.className='stack';pane.id='my-attendance-calendar';screen.append(pane);
   try{
-   const {mountStudentAttendanceCalendar}=await import('./school-student-attendance-calendar.mjs?v=1');if(!current())return;
+   const {mountStudentAttendanceCalendar}=await import('./school-student-attendance-calendar.mjs?v=lesson-colors-1');if(!current())return;
    await mountStudentAttendanceCalendar(pane,{current,errorText:nameError,
-    rpc:(method,{p_anchor})=>{if(!current()||method!=='schools_my_attendance_summary')throw new ApiError(403);
-     return rpc(method,{p_school_id:school,p_period:'month',p_anchor});}});
+    rpc:(method,{p_anchor,p_day})=>{
+     if(!current())throw new ApiError(403);
+     if(method==='schools_my_attendance_summary')return rpc(method,{p_school_id:school,p_period:'month',p_anchor});
+     if(method==='schools_my_attendance_day'&&typeof p_day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(p_day))
+      return rpc(method,{p_school_id:school,p_day});
+     throw new ApiError(403);
+    }});
   }catch(error){if(current())pane.textContent=nameError(error);}
   return;
  }

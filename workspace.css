@@ -574,3 +574,34 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .myclass-attendance dt{font-size:.73rem;color:#314b58}.myclass-attendance dd{margin:0;font-size:1.15rem;font-weight:750}
 .myclass-attendance .myclass-present{background:#e7f5ee}.myclass-attendance .myclass-absent{background:#faece9}.myclass-attendance .myclass-late{background:#fff5df}
 @media(max-width:640px){.myclass-grid{grid-template-columns:minmax(0,1fr);gap:.75rem}}
+
+/* Student lesson attendance calendar */
+.student-attendance-calendar{display:grid;gap:1rem;padding:clamp(.65rem,2vw,1.15rem);border-radius:1rem;background:#fff;border:1px solid #e0e8ec;box-shadow:0 4px 18px #1533420a}
+.student-attendance-intro{display:flex;align-items:center;gap:.7rem;padding:1rem;background:#f0f8f7;border-radius:.8rem}
+.student-attendance-symbol{width:2.55rem;aspect-ratio:1;display:grid;place-items:center;flex:none;border-radius:.65rem;background:#dbefe9;color:#1e554f;font-size:1.5rem}
+.student-attendance-eyebrow{letter-spacing:.14em;font-size:.68rem;font-weight:750;color:#225f57;margin:0}.student-attendance-intro h2{margin:.1rem 0 0}
+.student-attendance-calendar-nav{display:flex;gap:.45rem;align-items:end;flex-wrap:wrap}.student-attendance-calendar-nav label{max-width:100%}
+.student-attendance-calendar-nav [data-arrow=left]::before{content:'‹';margin-right:.35rem}.student-attendance-calendar-nav [data-arrow=right]::after{content:'›';margin-left:.35rem}
+.student-attendance-weekdays,.student-attendance-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(.18rem,1vw,.5rem);margin:0;padding:0;list-style:none}
+.student-attendance-weekdays abbr{text-align:center;font-size:.78rem;font-weight:700;color:#405766;text-decoration:none}
+.student-attendance-day{min-width:0}.student-attendance-tile{border:1px solid #c6d5dd;border-radius:.58rem;min-width:0;width:100%;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.1rem;color:#1e3442;padding:.2rem .05rem;text-align:center;font-size:.97rem;font-weight:750}
+.student-attendance-tile-caption{font-size:clamp(.53rem,1.4vw,.73rem);font-weight:600;line-height:1.12;overflow-wrap:anywhere}
+.student-attendance-tile:not(:disabled):hover{box-shadow:0 1px 3px #142f4460;filter:saturate(1.16)}
+.student-attendance-tile[aria-pressed=true],.student-attendance-tile[aria-current=date]{outline:2px solid #306296;outline-offset:-2px}
+.student-attendance-tile:focus-visible{outline:2px solid #133f70;outline-offset:1px}
+.student-attendance-tile:disabled{border-style:dashed;color:#60717a;opacity:.65}
+.student-attendance-help{color:#3e5764}
+.student-attendance-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:.42rem}
+.student-attendance-total{display:grid;gap:.15rem;border-radius:.55rem;padding:.48rem;background:var(--attendance-colour,#eef3f5);font-size:.73rem;color:#1e3442}
+.student-attendance-total strong{font-size:1.15rem}
+.student-attendance-calendar [data-mark=present]{--attendance-colour:#dcfce7}.student-attendance-calendar [data-mark=absent]{--attendance-colour:#fee2e2}
+.student-attendance-calendar [data-mark=excused]{--attendance-colour:#ede9fe}.student-attendance-calendar [data-mark=late]{--attendance-colour:#fef3c7}
+.student-attendance-calendar [data-mark=unmarked]{--attendance-colour:#f1f5f9}.student-attendance-calendar [data-mark=future]{--attendance-colour:#f8fafc}
+.student-attendance-legend,.student-attendance-breakdown{display:flex;gap:.36rem;flex-wrap:wrap;list-style:none;margin:0;padding:0}
+.student-attendance-legend li,.student-attendance-breakdown li,.student-attendance-mark{display:inline-flex;align-items:center;padding:.22rem .52rem;border-radius:999px;border:1px solid #d5e0e6;background:var(--attendance-colour,#f1f5f9);color:#263d4b;font-size:.75rem;font-weight:600}
+.student-attendance-detail{margin-top:.2rem;padding:.8rem 1rem;background:#f7fbfb;border:1px solid #dce8e9;border-radius:.8rem}
+.student-attendance-detail h3{margin:0 0 .65rem}
+.student-attendance-lesson-list{padding:0;margin:.7rem 0 0;list-style:none;display:grid;gap:.45rem}
+.student-attendance-lesson-list li{border-radius:.55rem;border:1px solid #e0e9eb;background:white;display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.5rem .65rem}
+.student-attendance-lesson-list li p{margin:.15rem 0 0}.student-attendance-mark{flex:none}
+@media(max-width:480px){.student-attendance-calendar{padding:.55rem}.student-attendance-tile{min-height:46px;border-radius:.4rem}.student-attendance-detail{padding:.65rem}.student-attendance-calendar-nav button{padding:.3rem .45rem}}
