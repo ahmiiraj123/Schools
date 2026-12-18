@@ -103,9 +103,36 @@ function exportSchedule(type,rows,zone,pattern,label){
 }
 const buttons=()=>'<div class="ttable-actions"><button type="button" class="quiet" data-tt-export="pdf">Print / Save PDF</button> <button type="button" class="quiet" data-tt-export="csv">Download CSV</button></div>';
 function bindExports(root,rows,zone,pattern,label){for(const b of root.querySelectorAll('[data-tt-export]'))b.addEventListener('click',()=>exportSchedule(b.dataset.ttExport,rows,zone,pattern,label));}
+export function studentTimetableAgenda(rows,{zone='UTC',now=Date.now()}={}){
+ const today=parts(now,zone).day, dates=new Map();
+ for(const group of groupTimetable(rows,zone)){
+  for(const day of group.days){
+   const items=dates.get(day.id)??[];
+   items.push(...day.periods);dates.set(day.id,items);
+  }
+ }
+ if(!dates.size)return '<p class="empty">No periods to show.</p>';
+ return '<div class="student-schedule-agenda">'+[...dates.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([day,periods])=>{
+  const items=periods.sort((a,b)=>Date.parse(a.row.begins_at)-Date.parse(b.row.begins_at)||a.index-b.index);
+  return '<section class="card student-schedule-day"><header><div><p class="student-schedule-kicker">'+(day===today?'Today':'Upcoming')+'</p><h3><time datetime="'+esc(day)+'">'+esc(localDateLabel(day))+'</time></h3></div><span>'+items.length+(items.length===1?' lesson':' lessons')+'</span></header><ol>'+
+   items.map(p=>{
+    const room=p.row.room_label||p.row.room, sameDay=parts(p.row.ends_at,zone).day===day;
+    const end=p.ends+(sameDay||p.ends==='—'?'':' ('+localDateLabel(parts(p.row.ends_at,zone).day)+')');
+    return '<li><span class="student-schedule-time">'+esc(p.starts)+'–'+esc(end)+'</span><div><strong>'+esc(p.row.subject_name||'Scheduled lesson')+'</strong><span class="student-schedule-meta">'+esc(room?'Room: '+room:'Room not assigned')+(p.row.teacher_name?' · '+esc(p.row.teacher_name):'')+'</span></div></li>';
+   }).join('')+'</ol></section>';
+ }).join('')+'</div>';
+}
+function addStudentScheduleStyle(doc){
+ if(!doc?.head||doc.querySelector('[data-student-schedule-style]'))return;
+ const link=doc.createElement('link');
+ link.rel='stylesheet';link.href=new URL('./school-student-timetable-style.css?v=1',import.meta.url).href;
+ link.setAttribute('data-student-schedule-style','');doc.head.append(link);
+}
 export function mountPublishedTimetable(root,{call,active,label,errorText}){
  let seq=0;
- root.innerHTML='<section class="card"><div class="ttable-actions"><h2>Active timetable</h2></div><p class="muted" data-view-zone></p><div data-view-export></div><p role="status" data-view-status></p></section><div data-view-periods></div>';
+ const student=label==='my-timetable';
+ if(student)addStudentScheduleStyle(root.ownerDocument);
+ root.innerHTML=student?'<section class="card student-schedule-hero"><p class="student-schedule-kicker">LESSON AGENDA</p><h2>Your class schedule</h2><p data-view-zone></p><div data-view-export></div><p role="status" data-view-status></p></section><div data-view-periods></div>':'<section class="card"><div class="ttable-actions"><h2>Active timetable</h2></div><p class="muted" data-view-zone></p><div data-view-export></div><p role="status" data-view-status></p></section><div data-view-periods></div>';
  const box=root.querySelector('[data-view-periods]'), exp=root.querySelector('[data-view-export]'), footer=root.querySelector('[data-view-zone]');
  const load=async()=>{
   const seqNo=++seq;exp.replaceChildren();box.innerHTML='<p role="status">Loading the active timetable…</p>';
@@ -116,7 +143,7 @@ export function mountPublishedTimetable(root,{call,active,label,errorText}){
    }
    const zone=v.time_zone??'UTC', rows=list(v.slots);
    footer.textContent='Current and upcoming periods this month · '+zone;
-   box.innerHTML=(rows.length?timetableMarkup(rows,{zone}):'<p class="empty">No active periods this month.</p>')+(v.truncated?'<p>Too many periods for one view. Choose a branch to narrow the timetable.</p>':'');
+   box.innerHTML=(rows.length?(student?studentTimetableAgenda(rows,{zone}):timetableMarkup(rows,{zone})):'<p class="empty">No active periods this month.</p>')+(v.truncated?'<p>Too many periods for one view. '+(student?'Some later periods are not shown.':'Choose a branch to narrow the timetable.')+'</p>':'');
    if(rows.length){exp.innerHTML=buttons();bindExports(exp,rows,zone,false,label+'-'+v.from);}
   }catch(err){if(active()&&seqNo===seq)box.innerHTML='<p role="alert">'+esc(errorText(err))+'</p>';}
  };
