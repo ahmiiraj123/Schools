@@ -94,7 +94,7 @@ begin
  returning reference into card_reference;
  return jsonb_build_object('token',bearer,'reference',card_reference);
 end;
-$;
+$$;
 revoke all on function public.schools_issue_exam_result_card(uuid,uuid,boolean) from public, anon, authenticated, service_role;
 grant execute on function public.schools_issue_exam_result_card(uuid,uuid,boolean) to authenticated;
 
@@ -112,7 +112,7 @@ begin
  where i.token_hash=extensions.digest(p_token,'sha256') and i.snapshot_hash=s.snapshot_hash;
  return coalesce(matched,jsonb_build_object('verified',false));
 end;
-$;
+$$;
 revoke all on function public.schools_verify_exam_result_card(text) from public, anon, authenticated, service_role;
 grant execute on function public.schools_verify_exam_result_card(text) to anon,authenticated;
 
@@ -133,6 +133,6 @@ begin
   and i.snapshot_hash=s.snapshot_hash;
  return matched;
 end;
-$;
+$$;
 revoke all on function public.schools_resolve_my_exam_result_card(uuid,text) from public, anon, authenticated, service_role;
 grant execute on function public.schools_resolve_my_exam_result_card(uuid,text) to authenticated;
