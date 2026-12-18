@@ -730,7 +730,10 @@ $('student-performance-dialog').close();
 
 assert.doesNotMatch($('nav').innerHTML,/Student requests/);
 assert.match($('nav').innerHTML,/data-target="My Class"/);
-assert.doesNotMatch($('nav').innerHTML,/data-target="(?:Classes|Students)"/);
+assert.doesNotMatch($('nav').innerHTML,/data-target="(?:Classes|Students|Academic settings)"/);
+const deniedAcademicSettings=requests.length;
+await ctx.openPage('Academic settings');
+assert.equal(requests.length,deniedAcademicSettings);
 const beforeMyClass=requests.length;
 await ctx.openPage('Students');
 await ctx.openPage('Classes');
