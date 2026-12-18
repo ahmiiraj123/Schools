@@ -659,17 +659,27 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    q.append('due_at','lt.'+new Date(Date.now()+7*86400000).toISOString());
    return api('/rest/v1/school_assignments?'+q);
   };
-  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=overview-exam-averages-1');if(!current())return;
+  let todayData=null;
+  const loadToday=()=>todayData??=bound('schools_timetable_today',{p_branch_id:null}).catch(error=>{todayData=null;throw error;});
+  const loadEvents=async()=>{
+   if(!current())throw new ApiError(403);
+   const query=new URLSearchParams({select:'id,title,starts_at,ends_at,published',school_id:'eq.'+school,
+    published:'eq.true',starts_at:'gte.'+new Date().toISOString(),order:'starts_at.asc,id.asc',limit:'4'});
+   const [items,timetable]=await Promise.all([api('/rest/v1/school_calendar_events?'+query),loadToday().catch(()=>null)]);
+   if(!current())throw new ApiError(403);
+   return {items,timeZone:timetable?.time_zone};
+  };
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=calendar-preview-1');if(!current())return;
   screen.innerHTML=title(name,'Your school day, deadlines, exam dates, recent marks and attendance.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   await mountStudentOverview(pane,{current,loadLearning,errorText:nameError,
-   loadToday:()=>bound('schools_timetable_today',{p_branch_id:null}),
+   loadToday,loadEvents,
    loadExams:()=>bound('schools_exam_feed',{p_branch_id:null,p_view:'upcoming',p_limit:51,p_offset:0}),
    loadResults:()=>bound('schools_assessment_performance',{p_student_id:null,p_branch_id:null,p_limit:20,p_offset:0}),
    loadExamAverages:()=>bound('schools_my_exam_averages'),
    loadAttendance:()=>bound('schools_my_attendance_summary',{p_period:'month',p_anchor:null}),
-   go:target=>{if(current()&&['Attendance','Learning','Timetable','My performance','Exams'].includes(target))void openPage(target);}
+   go:target=>{if(current()&&['Attendance','Learning','Timetable','My performance','Exams','Calendar'].includes(target))void openPage(target);}
   });
   return;
  }
