@@ -3,14 +3,19 @@ import assert from 'node:assert/strict';
 import {leavePayload,mountStudentLeave} from '../school-student-leave.mjs';
 const id='31000000-0000-0000-0000-000000000001';
 class El{
- constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.ownerDocument=doc;this.value='';this.disabled=false;}
+ constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.dataset={};this.ownerDocument=doc;this.value='';this.disabled=false;}
  append(...items){this.children.push(...items);}
  replaceChildren(...items){this.children=items;}
  setAttribute(){}
  addEventListener(k,f){this.listeners[k]=f;}
  event(name){return this.listeners[name]?.({preventDefault(){}});}
 }
-const doc={createElement(tag){return new El(tag)}};
+const doc={
+ head:{append(){}},
+ createElement(tag){return new El(tag);},
+ createElementNS(_namespace,tag){return new El(tag);},
+ querySelector(){return null;}
+};
 const all=root=>[root,...root.children.flatMap(all)];
 const find=(root,label)=>all(root).find(n=>n.textContent===label);
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
@@ -29,6 +34,7 @@ test('student can submit only from active screen, cannot review requests or see 
  assert.equal(date.value,'2099-01-02');assert.equal(end.value,date.value);assert.equal(time.required,true);
  assert.ok(find(root,'Times on this page use the school time zone: Europe/London.'));
  assert.equal(find(root,'Approve leave'),undefined);assert.equal(find(root,'Internal identity'),undefined);
+ assert.ok(find(root,'Plan time away from school'));assert.ok(find(root,'3 Jan 2099'));assert.equal(find(root,'Pending approval').dataset.leaveState,'pending');
  const form=all(root).find(x=>x.tag==='form');
  form.event('submit');await settle();assert.equal(calls.length,1);
  date.value='2099-01-03';date.event('change');
