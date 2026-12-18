@@ -502,7 +502,7 @@ const read={
  'My Class':studentOnly,
  'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
- 'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
+ 'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>!studentOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
  'School settings':can['School settings'],'Recruitment':()=>role('owner','administrator'),'Online admissions enquiries':()=>role('owner','administrator'),'Academic settings':()=>true,'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
@@ -1393,9 +1393,11 @@ async function studentClassPage(run,notice){
  const noClass=()=>{screen.innerHTML=title('My Class','Your assigned class and subjects.')+empty('No assigned class could be confirmed. Please check with your school office.')+refreshButtons();};
  if(ids.length!==1){noClass();return;}
  const [id]=ids;
- const [classes,subjects]=await Promise.all([
+ const loadParticipants=offset=>rpc('schools_my_class_participants',{p_school_id:school,p_expected_class_id:id,p_offset:offset});
+ const [classes,subjects,participants]=await Promise.all([
   records('school_classes','id,name,academic_year,school_branches(name)',{school,filters:{id},allBranches:true,limit:1}),
-  records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:id},allBranches:true,limit:250}).catch(()=>null)
+  records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:id},allBranches:true,limit:250}).catch(()=>null),
+  loadParticipants(0).catch(()=>null)
  ]);
  if(!current())return;
  const assigned=Array.isArray(classes)?classes.find(row=>row.id===id):null;
@@ -1408,7 +1410,29 @@ async function studentClassPage(run,notice){
   '<div><dt>Branch</dt><dd>'+safe(assigned.school_branches?.name||'—')+'</dd></div>'+
   '<div><dt>Academic year</dt><dd>'+safe(assigned.academic_year||'—')+'</dd></div></dl></section>'+
   '<section class="card"><h2>Subjects</h2>'+(names===null?empty('Subjects could not load.'):names.length?
-   '<ul class="class-subject-list">'+names.map(name=>'<li>'+safe(name)+'</li>').join('')+'</ul>':empty('No subjects have been assigned yet.'))+'</section>'+refreshButtons();
+   '<ul class="class-subject-list">'+names.map(name=>'<li>'+safe(name)+'</li>').join('')+'</ul>':empty('No subjects have been assigned yet.'))+'</section>'+
+  (participants?.enabled===false?'':'<section class="card" id="my-class-participants"><h2>Class Participants</h2>'+
+  (Array.isArray(participants?.names)?(participants.names.length?
+   '<ul id="my-class-participant-names" class="class-subject-list">'+participants.names.filter(x=>typeof x==='string').map(name=>'<li>'+safe(name)+'</li>').join('')+'</ul>':empty('No class participants to show.')):empty('Class participants could not load.'))+
+  (participants?.has_more?'<button id="my-class-more-participants" type="button" class="quiet">Show more participants</button><p id="my-class-participant-notice" role="status"></p>':'')+'</section>')+refreshButtons();
+ const more=$('my-class-more-participants');
+ if(more){
+  let offset=50;
+  more.onclick=async()=>{
+   if(!current()||more.disabled)return;
+   more.disabled=true;
+   try{
+    const page=await loadParticipants(offset);if(!current())return;
+    if(!page?.enabled||!Array.isArray(page.names))throw new Error('Participants unavailable');
+    const list=$('my-class-participant-names');
+    for(const name of page.names.filter(x=>typeof x==='string')){
+     const item=document.createElement('li');item.textContent=name;list.append(item);
+    }
+    offset+=50;more.hidden=!page.has_more;$('my-class-participant-notice').textContent='';
+   }catch{if(current())$('my-class-participant-notice').textContent='Could not load more participants. Try again.';}
+   finally{if(current())more.disabled=false;}
+  };
+ }
 }
 async function classDirectoryPage(run,notice,classId,offset){
  const school=state.school.id, branch=state.branch?.id??null, text=escapeText;
