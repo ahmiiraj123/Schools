@@ -27,7 +27,7 @@ export async function mountLessonFeedback(root,{call,current=()=>true}){
  const add=ui(root),status=add('p'),refresh=add('button','Refresh eligible lessons'),cards=add('div');
  refresh.type='button';refresh.className='quiet';cards.className='stack';
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- add('p','Feedback is optional. Lessons appear after they finish and your Present attendance is published. Teachers and school leaders see only grouped ratings, never your individual answers.');
+ add('p','Feedback is optional. Lessons appear after they finish and your Present attendance is visible to you, including approved corrections. Teachers and school leaders see only grouped ratings, never your individual answers.');
  let pending=false,posting=false;const done=new Set();
  async function load(confirmation=''){
   if(!current()||pending||posting)return;
