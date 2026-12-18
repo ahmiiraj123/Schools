@@ -54,10 +54,64 @@ export function monthlyFeeRows(rows){
   '<td>'+(each(r.payments).length?each(r.payments).map(p=>'<div>'+esc(method(p.method))+' · '+esc(fmt(p.amount_minor,r.currency,r.minor_digits))+'<br><small>'+esc(p.date?.slice(0,10))+'</small></div>').join(''):'—')+
   '</td><td><button type="button" class="quiet" data-monthly-invoice="'+esc(r.id)+'">Receipts / payment</button></td></tr>').join('');
 }
-export async function mountMonthlyFeeReport(root,{active,staff,students,zone,currency,remember,read,add,openInvoice,errorText}){
+function studentFeeMonth(month){
+ const value=String(month??'').slice(0,7);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))return 'Monthly bill';
+ return new Intl.DateTimeFormat('en',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(value+'-01T00:00:00Z'));
+}
+const cents=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))?Number(value):null;
+const pays=r=>cents(r.paid_minor)??(cents(r.amount_minor)!==null&&cents(r.outstanding_minor)!==null?cents(r.amount_minor)-cents(r.outstanding_minor):null);
+const totalFields=r=>[cents(r.amount_minor),pays(r),cents(r.outstanding_minor)];
+const feeAmt=(n,c,d)=>n===null?'—':esc(fmt(n,c,d));
+const balanceLabels=['Total billed','Net paid','Balance due'];
+function feeAmounts(values,c,d){
+ return '<dl class="student-fees-amounts">'+values.map((n,i)=>'<div><dt>'+balanceLabels[i]+'</dt><dd>'+feeAmt(n,c,d)+'</dd></div>').join('')+'</dl>';
+}
+export function studentMonthlyFeeMarkup(rows){
+ if(!rows.length)return '<p class="student-fees-empty">No monthly bills match these filters. Check other invoices and receipts below.</p>';
+ const currencies=new Map();
+ for(const row of rows){
+  const key=JSON.stringify([row.currency,row.minor_digits]), values=totalFields(row);
+  const current=currencies.get(key)??{currency:row.currency,digits:row.minor_digits,sums:[0,0,0]};
+  current.sums=current.sums.map((v,i)=>v===null||values[i]===null||!Number.isSafeInteger(v+values[i])?null:v+values[i]);currencies.set(key,current);
+ }
+ const totals='<section class="student-fees-summary"><h3>Totals for bills shown</h3>'+[...currencies.values()].map(t=>'<div class="student-fees-currency"><span>'+esc(t.currency)+'</span>'+feeAmounts(t.sums,t.currency,t.digits)+'</div>').join('')+'</section>';
+ const cards=rows.map(r=>{
+  const kind=['paid','part-paid','unpaid'].includes(r.state)?r.state:'unknown';
+  const label=r.label||'Monthly school fee';
+  const breakdown=each(r.additions).length?'<details><summary>Fee breakdown</summary><p>Tuition: '+feeAmt(cents(r.tuition_minor),r.currency,r.minor_digits)+'</p><ul>'+each(r.additions).map(x=>'<li>'+esc(x.label)+' ('+esc(x.kind)+'): '+feeAmt(cents(x.amount_minor),r.currency,r.minor_digits)+'</li>').join('')+'</ul></details>':'';
+  const payments=each(r.payments).length?'<details><summary>Recorded payments ('+each(r.payments).length+')</summary><ul>'+each(r.payments).map(p=>'<li>'+esc(method(p.method))+' · '+feeAmt(cents(p.amount_minor),r.currency,r.minor_digits)+(p.date?' <time>'+esc(p.date.slice(0,10))+'</time>':'')+'</li>').join('')+'</ul></details>':'';
+  return '<article class="student-fees-bill"><header><div><p>'+esc(studentFeeMonth(r.billing_month))+'</p><h3>'+esc(label)+'</h3></div><span class="student-fees-status" data-fee-state="'+kind+'">'+esc(state(r.state)||'Status unavailable')+'</span></header>'+
+   feeAmounts(totalFields(r),r.currency,r.minor_digits)+breakdown+payments+
+   '<button type="button" class="quiet" data-monthly-invoice="'+esc(r.id)+'">Invoice / payment options</button></article>';
+ }).join('');
+ return totals+'<div class="student-fees-bills">'+cards+'</div>';
+}
+function prepareStudentFees(root){
+ const doc=root.ownerDocument;
+ if(!doc.querySelector('link[data-student-fees-style]')){
+  const css=doc.createElement('link');css.rel='stylesheet';css.href='./school-student-fees-style.css?v=1';css.dataset.studentFeesStyle='';doc.head.append(css);
+ }
+ root.classList.add('student-fees');
+ const wrap=root.parentElement;
+ const invoiceTable=wrap?.querySelector('button[data-receipts]')?.closest('table'), heading=invoiceTable?.parentElement?.previousElementSibling;
+ if(invoiceTable){
+  invoiceTable.classList.add('student-fees-existing');
+  if(heading?.tagName==='H2')heading.classList.add('student-fees-existing-title');
+  invoiceTable.setAttribute('role','table');
+  for(const group of invoiceTable.querySelectorAll('thead,tbody'))group.setAttribute('role','rowgroup');
+  for(const row of invoiceTable.rows)row.setAttribute('role','row');
+  const columns=[...invoiceTable.querySelectorAll('thead th')].map(th=>{th.setAttribute('role','columnheader');return th.textContent;});
+  for(const row of invoiceTable.querySelectorAll('tbody tr'))[...row.cells].forEach((cell,i)=>{cell.setAttribute('role','cell');cell.dataset.feeColumn=columns[i]??'';});
+ }
+}
+export async function mountMonthlyFeeReport(root,{active,staff,student=false,students,zone,currency,remember,read,add,openInvoice,errorText}){
  let page=0,seq=0,rows=[],busy=false,request=null;
  const currentMonth=localMonth(zone);
- root.innerHTML='<h2>Monthly fees</h2><form data-fee-filters class="row"><label>Month<input type="month" name="month"></label>'+
+ const studentView=student===true&&!staff;
+ if(studentView)prepareStudentFees(root);
+ const heading=studentView?'<header class="student-fees-hero"><div><p>Your finances</p><h2>Monthly fees</h2><p>See what has been billed, what you have paid, and what is still due. Open an invoice for payment options, or find receipts below.</p></div></header>':'<h2>Monthly fees</h2>';
+ root.innerHTML=heading+'<form data-fee-filters class="row"><label>Month<input type="month" name="month"></label>'+
   '<label>Status<select name="status"><option value="all">All statuses</option><option value="paid">Paid</option><option value="part-paid">Part-paid</option><option value="unpaid">Unpaid</option></select></label>'+
   '<button type="submit" class="quiet">Apply filters</button><button type="button" class="quiet" data-all-months>All months</button></form>'+
   '<div data-fee-results></div><p role="status" data-monthly-status></p>'+
@@ -77,7 +131,7 @@ export async function mountMonthlyFeeReport(root,{active,staff,students,zone,cur
    if(!active()||n!==seq)return;
    rows=each(result).slice(0,50);
    status.textContent='';
-   box.innerHTML=(rows.length?'<div class="scroll"><table class="table"><thead><tr><th>Month</th><th>Student</th><th>Billed</th><th>Status</th><th>Payments</th><th></th></tr></thead><tbody>'+monthlyFeeRows(rows)+'</tbody></table></div>':'<p>No monthly bills match this view. Existing manual invoices are below.</p>')+
+   box.innerHTML=(studentView?studentMonthlyFeeMarkup(rows):rows.length?'<div class="scroll"><table class="table"><thead><tr><th>Month</th><th>Student</th><th>Billed</th><th>Status</th><th>Payments</th><th></th></tr></thead><tbody>'+monthlyFeeRows(rows)+'</tbody></table></div>':'<p>No monthly bills match this view. Existing manual invoices are below.</p>')+
     '<div class="row">'+(page?'<button type="button" class="quiet" data-prev-monthly>Previous</button>':'')+(each(result).length>50?'<button type="button" class="quiet" data-next-monthly>Next</button>':'')+'</div>';
   }catch(e){if(active()&&n===seq)status.textContent=errorText(e);}
  }
