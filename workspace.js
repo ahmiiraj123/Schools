@@ -659,7 +659,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    q.append('due_at','lt.'+new Date(Date.now()+7*86400000).toISOString());
    return api('/rest/v1/school_assignments?'+q);
   };
-  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=overview-visual-1');if(!current())return;
+  const {mountStudentOverview}=await import('./school-student-overview.mjs?v=overview-exam-averages-1');if(!current())return;
   screen.innerHTML=title(name,'Your school day, deadlines, exam dates, recent marks and attendance.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
@@ -667,6 +667,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    loadToday:()=>bound('schools_timetable_today',{p_branch_id:null}),
    loadExams:()=>bound('schools_exam_feed',{p_branch_id:null,p_view:'upcoming',p_limit:51,p_offset:0}),
    loadResults:()=>bound('schools_assessment_performance',{p_student_id:null,p_branch_id:null,p_limit:20,p_offset:0}),
+   loadExamAverages:()=>bound('schools_my_exam_averages'),
    loadAttendance:()=>bound('schools_my_attendance_summary',{p_period:'month',p_anchor:null}),
    go:target=>{if(current()&&['Attendance','Learning','Timetable','My performance','Exams'].includes(target))void openPage(target);}
   });
