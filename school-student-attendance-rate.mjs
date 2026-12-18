@@ -35,7 +35,7 @@ export async function mountStudentAttendanceRate(root,{call,current,errorText=()
  next.addEventListener('click',()=>{if(!current()||next.disabled||!summary)return;const d=step(summary.end_date,1);anchor=d>=summary.today?null:d;void load();});
  currentPeriod.addEventListener('click',()=>{if(!current()||currentPeriod.disabled)return;anchor=null;void load();});
  pager.append(last,next,currentPeriod);
- card.append(el('h3','Attendance percentage'),filters,pager,body);
+ card.append(el('h3','Attendance rate by day'),filters,pager,body);
  root.replaceChildren(card);
  async function load(){
   const run=++revision,active=()=>current()&&revision===run;
