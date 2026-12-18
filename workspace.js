@@ -958,8 +958,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Leave'){
   const school=state.school?.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen==='Leave'&&state.school?.id===school&&(state.branch?.id??null)===branch&&read.Leave();
-  const mod=await import('./school-student-leave.mjs?v=range-1');if(!current())return;
-  screen.innerHTML=title(name,'Request student leave or review requests for your school.');
+  const mod=await import('./school-student-leave.mjs?v=student-leave-ui-1');if(!current())return;
+  screen.innerHTML=title(name,studentOnly()?'Request time off and track your requests.':'Request student leave or review requests for your school.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const allowed=new Set(['schools_student_leave_workspace','schools_request_student_leave','schools_request_student_leave_range','schools_review_student_leave']);
   await mod.mountStudentLeave(pane,{branchId:branch,requestAllowed:role('student'),reviewAllowed:role('owner','administrator'),current,errorText:nameError,
