@@ -499,7 +499,8 @@ const read={
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
  'Leave':()=>role('student','owner','administrator'),
  'My profile':()=>role('student','teacher'),'My performance':()=>role('student','teacher'),
- 'Classes':()=>role(...managers,'receptionist','teacher','student','parent','exam_officer'),
+ 'My Class':studentOnly,
+ 'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
@@ -507,7 +508,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Academic settings','School Performance','School membership'];
+const sections=['Overview','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Academic settings','School Performance','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -894,6 +895,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    ui.mountTimetablePlanner($('timetable-planner'),config);
   return;
  }
+ if(name==='My Class'){await studentClassPage(run,notice);return;}
  if(name==='Classes'){await classDirectoryPage(run,notice,state.classDetail,offset);return;}
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
@@ -1380,6 +1382,33 @@ const lookup=(list,id,fallback='—')=>list.find(x=>x.id===id)?.name??fallback;
 const collection=(rows,key='name')=>'<option value="">Select…</option>'+rows.map(r=>option(r.id,r[key])).join('');
 function teacherLabel(row,index=0){
  return [row.display_name,row.email].filter(Boolean).join(' · ')||'Teacher '+(index+1);
+}
+async function studentClassPage(run,notice){
+ const school=state.school?.id,user=state.account?.id;
+ const current=()=>still(run)&&state.screen==='My Class'&&state.school?.id===school&&state.account?.id===user&&studentOnly();
+ if(!school||!user||!current())return;
+ const pupils=await records('school_students','class_id',{school,filters:{user_id:user},allBranches:true,limit:2});
+ if(!current())return;
+ const ids=[...new Set((Array.isArray(pupils)?pupils:[]).map(row=>row.class_id).filter(uuid))];
+ const noClass=()=>{screen.innerHTML=title('My Class','Your assigned class and subjects.')+empty('No assigned class could be confirmed. Please check with your school office.')+refreshButtons();};
+ if(ids.length!==1){noClass();return;}
+ const [id]=ids;
+ const [classes,subjects]=await Promise.all([
+  records('school_classes','id,name,academic_year,school_branches(name)',{school,filters:{id},allBranches:true,limit:1}),
+  records('school_class_subjects','subject_id,school_subjects(name)',{school,filters:{class_id:id},allBranches:true,limit:250}).catch(()=>null)
+ ]);
+ if(!current())return;
+ const assigned=Array.isArray(classes)?classes.find(row=>row.id===id):null;
+ if(!assigned){noClass();return;}
+ const names=subjects===null?null:[...new Set((Array.isArray(subjects)?subjects:[]).map(row=>row.school_subjects?.name).filter(name=>typeof name==='string'&&name.trim()))].sort((a,b)=>a.localeCompare(b));
+ const safe=escapeText;
+ screen.innerHTML=title('My Class','Your assigned class and subjects.')+
+  (notice?'<p class="note" role="status">'+safe(notice)+'</p>':'')+
+  '<section class="card class-detail-hero"><h2>'+safe(assigned.name)+'</h2><dl class="class-metadata">'+
+  '<div><dt>Branch</dt><dd>'+safe(assigned.school_branches?.name||'—')+'</dd></div>'+
+  '<div><dt>Academic year</dt><dd>'+safe(assigned.academic_year||'—')+'</dd></div></dl></section>'+
+  '<section class="card"><h2>Subjects</h2>'+(names===null?empty('Subjects could not load.'):names.length?
+   '<ul class="class-subject-list">'+names.map(name=>'<li>'+safe(name)+'</li>').join('')+'</ul>':empty('No subjects have been assigned yet.'))+'</section>'+refreshButtons();
 }
 async function classDirectoryPage(run,notice,classId,offset){
  const school=state.school.id, branch=state.branch?.id??null, text=escapeText;
