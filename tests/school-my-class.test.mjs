@@ -16,7 +16,7 @@ function harness(rows,opts={}){
    if(args[0]==='school_class_subjects')return [{school_subjects:{name:'Maths'}},{school_subjects:{name:'English'}}];
    throw Error('Unexpected request');
   },
-  title:(a,b)=>a+' '+b,empty:x=>x,refreshButtons:()=>'',escapeText:String};
+  rpc:async()=>({enabled:true,names:['Classmate A'],has_more:false}),$:()=>null, title:(a,b)=>a+' '+b,empty:x=>x,refreshButtons:()=>'',escapeText:String};
  return {calls,screen,load:vm.runInNewContext(fn+'\nstudentClassPage',context)};
 }
 test('student My Class fetches and shows only the assigned class and its subjects',async()=>{
@@ -24,7 +24,7 @@ test('student My Class fetches and shows only the assigned class and its subject
  assert.equal(h.calls[0][0],'school_students');assert.equal(h.calls[0][2].filters.user_id,'student-a');
  assert.equal(h.calls[0][2].school,'school-a');assert.equal(h.calls[1][2].filters.id,own);assert.equal(h.calls[2][2].filters.class_id,own);
  assert.match(h.screen.innerHTML,/My Class/);assert.match(h.screen.innerHTML,/Grade 8 A/);assert.match(h.screen.innerHTML,/Maths/);
- assert.doesNotMatch(h.screen.innerHTML,/Unrelated class|Timetable/);assert.equal(h.calls.length,3);
+ assert.match(h.screen.innerHTML,/Classmate A/);assert.doesNotMatch(h.screen.innerHTML,/Unrelated class|Timetable/);assert.equal(h.calls.length,3);
 });
 test('no or ambiguous assignment never opens another class',async()=>{
  for(const rows of [[],[{class_id:own},{class_id:'elsewhere'}]]){
