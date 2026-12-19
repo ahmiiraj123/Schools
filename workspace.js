@@ -934,11 +934,11 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id,owner=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===owner&&
    state.school?.gate?.access_allowed===true&&role('owner');
-  const {mountPublicSiteSettings}=await import('./school-public-site-settings.mjs?v=1');
+  const {mountPublicSiteSettings}=await import('./school-public-site-settings.mjs?v=2');
   if(!current())return;
   screen.innerHTML=title(name,'Manage and preview the six pages on your school’s public website.');
   const pane=document.createElement('div');screen.append(pane);
-  await mountPublicSiteSettings(pane,{current,call:input=>{
+  await mountPublicSiteSettings(pane,{current,schoolName:state.school?.name,call:input=>{
    if(!current())throw new ApiError(403);
    return rpc('schools_public_site_settings',{...input,p_school_id:school});
   }});
