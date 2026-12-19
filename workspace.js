@@ -530,11 +530,11 @@ const read={
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>!studentOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Public Website Settings':()=>role('owner'),'Recruitment':()=>role('owner','administrator'),'Online admissions enquiries':()=>role('owner','administrator'),'Academic settings':()=>!studentOnly(),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Public Website Settings':()=>role('owner'),'Website Stats':()=>role('owner'),'Recruitment':()=>role('owner','administrator'),'Online admissions enquiries':()=>role('owner','administrator'),'Academic settings':()=>!studentOnly(),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Academic settings','School Performance','School membership'];
+const sections=['Overview','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Website Stats','Academic settings','School Performance','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -670,6 +670,20 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  releaseReports();state.screen=name;state.timetableView=scheduling?'schedule':'published';state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Website Stats'&&role('owner')){
+  const school=state.school.id,owner=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===owner&&
+   state.school?.gate?.access_allowed===true&&role('owner');
+  const {mountOwnerWebsiteInsights}=await import('./school-public-site-insights.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'Private 30-day summaries from your school’s public website.');
+  const pane=document.createElement('section');pane.className='card scroll';screen.append(pane);
+  await mountOwnerWebsiteInsights(pane,{current,read:()=>{
+   if(!current())throw new ApiError(403);
+   return rpc('schools_public_site_analytics',{p_school_id:school,p_days:30});
+  }});
+  return;
+ }
  if(name==='Public Website Settings'&&role('owner')){
   const school=state.school.id,owner=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===owner&&
