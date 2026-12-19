@@ -63,6 +63,9 @@ begin
  if not found then return false;end if;
  perform 1 from schools_private.teacher_action_registry a where a.action_key=p_action and a.enabled for share;
  if not found then return false;end if;
+ perform 1 from schools_private.teacher_action_grants g where g.school_id=p_school_id
+  and g.teacher_user_id=(select auth.uid()) and g.action_key=p_action for key share;
+ if not found then return false;end if;
  return schools_private.teacher_action_allowed(p_school_id,p_action);
 end;
 $$;
