@@ -62,3 +62,22 @@ test('invalid rows stay hidden without showing internal details',async()=>{
  await mountTeacherAppointments(page,{current:()=>true,call:async()=>({...base,appointments:[{...row,starts_at:'bad time',student_name:'Hidden name'},{...row,status:'draft',student_name:'Internal draft'}]})});
  assert.doesNotMatch(page.copy,/Hidden name|Internal draft/);
 });
+test('quiet Teacher refresh keeps history offset and focus, then closes on access denial',async()=>{
+ const page=root(),calls=[];let options,stopped=false,allowed=true,label='Initial';
+ const cleanup=await mountTeacherAppointments(page,{current:()=>allowed,freshnessScope:{schoolId:'school-one',accountId:'teacher-one'},
+  freshnessFactory:input=>(options=input,{start(){},seed(){},syncScope(){},stop(){stopped=true;}}),
+  call:async (tab,offset)=>{calls.push([tab,offset]);return {...base,has_more:offset===0,appointments:[{...row,student_name:label}]};}});
+ button(page,'Past appointments').click();await tick();button(page,'Older').click();await tick();
+ const pagingButton=button(page,'Previous page');
+ doc.activeElement=pagingButton;pagingButton.closest=()=>pagingButton;
+ const body=page.all.find(n=>n.nodes.some(k=>k.tag==='nav'&&k['aria-label']==='Appointment pages'));
+ body.contains=el=>el===pagingButton;doc.createElement=tag=>{const n=new Node(tag,doc);Object.defineProperty(n,'children',{get:()=>n.nodes});n.focus=()=>{doc.activeElement=n;};return n;};
+ label='Updated History';
+ const scoped=options.getScope(),snapshot=await options.read({scope:scoped,signal:new AbortController().signal});
+ assert.match(scoped.viewKey,/past:25$/);assert.deepEqual(calls.at(-1),['past',25]);
+ assert.equal(options.apply(snapshot),true);assert.match(page.copy,/Updated History/);
+ assert.equal(doc.activeElement,button(page,'Previous page'));assert.equal(button(page,'Past appointments')['aria-pressed'],'true');
+ assert.equal(options.apply({data:{denied:true}}),true);assert.doesNotMatch(page.copy,/Updated History/);
+ allowed=false;assert.equal(options.getScope(),null);assert.equal(options.apply(snapshot),false);
+ cleanup();assert.equal(stopped,true);delete doc.activeElement;doc.createElement=tag=>new Node(tag,doc);
+});

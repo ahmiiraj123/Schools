@@ -1,9 +1,10 @@
+import {isViewAccessDenied,mountedLiveView} from './school-mounted-live-view.mjs?v=1';
 const views=[['upcoming','Upcoming'],['past','Past appointments']];
 const marks={confirmed:'Confirmed',requested:'Pending approval',declined:'Declined',cancelled:'Cancelled'};
 const batch=25;
 const stamp=value=>typeof value==='string'?Date.parse(value):NaN;
 
-export async function mountTeacherAppointments(root,{current,call}){
+export async function mountTeacherAppointments(root,{current,call,freshnessScope,freshnessFactory}){
  if(!current())return;
  const doc=root.ownerDocument;
  const el=(tag,message='',cls='')=>{
@@ -24,14 +25,15 @@ export async function mountTeacherAppointments(root,{current,call}){
  const heading=el('h3'),body=el('div','','stack');
  body.setAttribute('aria-live','polite');panel.append(header,tabs,heading,body);
  shell.append(panel);root.replaceChildren(stylesheet,shell);
+ let disposed=false,busy=false,accepted=false;
  let view='upcoming',offset=0,run=0;
  const nav=new Map(views.map(([id,label])=>{
   const item=button(label,()=>{if(view!==id)void load(id,0);});tabs.append(item);return [id,item];
  }));
  async function load(next,from){
-  if(!current())return;
-  view=next;offset=from;
-  const revision=++run,active=()=>current()&&revision===run;
+  if(disposed||!current())return;
+  view=next;offset=from;busy=true;accepted=false;freshness.syncScope();
+  const revision=++run,active=()=>!disposed&&current()&&revision===run;
   for(const [key,item] of nav)item.setAttribute('aria-pressed',String(key===view));
   heading.textContent=next==='past'?'Past appointments':'Upcoming appointments';
   body.setAttribute('aria-busy','true');
@@ -39,7 +41,21 @@ export async function mountTeacherAppointments(root,{current,call}){
   try{
    const data=await call(next,from);
    if(!active())return;
-   if(!Array.isArray(data?.appointments)||typeof data.time_zone!=='string'||!Number.isFinite(stamp(data.server_now)))throw Error('Invalid appointments');
+   const model=validate(data);paint(model,next,from,active);
+   accepted=true;freshness.seed(model);
+  }catch{
+   if(active())body.replaceChildren(el('p','Could not load appointments.','note warn'),
+    button('Try again',()=>{if(active())void load(next,from);}));
+  }finally{if(active()){busy=false;body.setAttribute('aria-busy','false');freshness.syncScope();}}
+ }
+ function validate(data){
+  if(!Array.isArray(data?.appointments)||typeof data.time_zone!=='string'||!Number.isFinite(stamp(data.server_now)))throw Error('Invalid appointments');
+  new Intl.DateTimeFormat('en-GB',{timeZone:data.time_zone});
+  return {time_zone:data.time_zone,has_more:data.has_more===true,appointments:data.appointments.filter(r=>r&&Object.hasOwn(marks,r.status)&&Number.isFinite(stamp(r.starts_at))).map(r=>({
+   starts_at:r.starts_at,status:r.status,student_name:typeof r.student_name==='string'?r.student_name:null
+  }))};
+ }
+ function paint(data,next,from,active,restoreFocus=false){
    const clock=new Intl.DateTimeFormat('en-GB',{timeZone:data.time_zone,weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
    const rows=data.appointments.filter(r=>r&&Object.hasOwn(marks,r.status)&&Number.isFinite(stamp(r.starts_at)));
    const list=el('ul','','student-overview-list');
@@ -52,17 +68,30 @@ export async function mountTeacherAppointments(root,{current,call}){
     row.append(el('strong',name),el('span',state,'student-overview-chip'),date);
     list.append(row);
    }
+   const oldButton=restoreFocus&&body.contains?.(doc.activeElement)?doc.activeElement?.closest?.('button'):null;
    body.replaceChildren(rows.length?list:el('p',next==='past'?'No past appointments.':'No upcoming appointments.','muted'));
    if(from>0||data.has_more===true){
     const page=el('nav','','row');page.setAttribute('aria-label','Appointment pages');
     if(from>0)page.append(button('Previous page',()=>{if(active())void load(next,Math.max(0,offset-batch));}));
     if(data.has_more===true)page.append(button(next==='past'?'Older':'More upcoming',()=>{if(active())void load(next,offset+batch);}));
     body.append(page);
+    if(oldButton){
+     const replacement=[...page.children].find(node=>node.textContent===oldButton.textContent);
+     (replacement??nav.get(next))?.focus({preventScroll:true});
+    }
    }
-  }catch{
-   if(active())body.replaceChildren(el('p','Could not load appointments.','note warn'),
-    button('Try again',()=>{if(active())void load(next,from);}));
-  }finally{if(active())body.setAttribute('aria-busy','false');}
+   else if(oldButton)nav.get(next)?.focus({preventScroll:true});
  }
+ const freshness=mountedLiveView({scope:freshnessScope,doc,factory:freshnessFactory,
+  key:()=>!disposed&&current()?['teacher-appointments',view,offset].join(':'):null,
+  safe:()=>accepted&&!busy,
+  async read(signal){try{return validate(await call(view,offset,{signal}));}catch(error){if(isViewAccessDenied(error))return {denied:true};throw error;}},
+  apply(data){
+   if(disposed||!current()||busy||!accepted)return false;
+   if(data.denied){accepted=false;body.replaceChildren(el('p','Appointments are no longer available in this view.','note warn'));return true;}
+   const revision=run;paint(data,view,offset,()=>!disposed&&current()&&revision===run,true);return true;
+  }
+ });
  await load(view,offset);
+ return ()=>{disposed=true;run++;freshness.stop();};
 }

@@ -73,3 +73,32 @@ test('Parent uses the Student schedule hero and agenda, with no teacher identity
  assert.ok(!named(root,'Private staff name'));
  cleanup();
 });
+test('quiet Parent update preserves child, selected date, navigation focus and unsaved input',async()=>{
+ const root=new Fake('main'),calls=[],scope={schoolId:'school-one',accountId:'parent-one'};
+ let options,stopped=false,subject='Math',active=true;
+ const createElement=tag=>{const n=new Fake(tag);n.focus=()=>{root.ownerDocument.activeElement=n;};return n;};
+ root.ownerDocument.createElement=createElement;
+ const cleanup=await mountGuardianTimetable(root,{current:()=>active,clock:()=>0,freshnessScope:scope,
+  freshnessFactory:input=>(options=input,{start(){},seed(){},syncScope(){},stop(){stopped=true;}}),
+  call:async (method,args)=>{if(method.endsWith('children'))return [first,second];
+   calls.push(args);const date=args.p_day??today;return payload(date,[lesson(subject,date)]);}});
+ const header=root.children[0],selector=header.children[0].children[0];
+ selector.value=second.id;selector.listeners.change();await wait();
+ named(root,'Next day').listeners.click();await wait();
+ assert.equal(root.ownerDocument.activeElement.textContent,'Next day');
+ const get=()=>all(root).find(n=>n.type==='date');
+ const date=get();date.value=today;
+ assert.equal(options.mayRefresh(),false);
+ date.value=tomorrow;
+ assert.equal(options.mayRefresh(),true);
+ const scoped=options.getScope(),signal=new AbortController().signal;
+ assert.deepEqual([scoped.schoolId,scoped.accountId],[scope.schoolId,scope.accountId]);
+ subject='Updated private class';
+ const snapshot=await options.read({scope:scoped,signal});
+ assert.deepEqual(calls.at(-1),{p_student_id:second.id,p_day:tomorrow});
+ assert.equal(options.apply(snapshot),true);
+ assert.ok(named(root,subject));assert.equal(selector.value,second.id);
+ assert.equal(get().value,tomorrow);assert.equal(root.ownerDocument.activeElement.textContent,'Next day');
+ active=false;assert.equal(options.getScope(),null);assert.equal(options.apply(snapshot),false);
+ cleanup();assert.equal(stopped,true);
+});
