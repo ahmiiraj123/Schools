@@ -46,3 +46,22 @@
  .student-fees-existing tbody td:last-child{display:flex;flex-wrap:wrap}
  .student-fees-existing tbody td:last-child:before{display:none}
 }
+
+/* One stable view per bill, with reduced-motion friendly details. */
+.student-fees-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}
+.student-fees-actions button,.student-fees-total h3{display:inline-flex;align-items:center;gap:.45rem}
+.student-fees-total{border:1px solid var(--line,#c5d6da);border-radius:1rem;padding:1rem 1.2rem;margin:1rem 0;background:var(--surface,#e8f7f4);color:var(--ink,#163437)}
+.student-fees-total h3{font-size:.9rem;margin:0 0 .4rem}
+.student-fees-total>div{display:flex;gap:.55rem 1.1rem;flex-wrap:wrap}
+.student-fees-total strong{font-size:1.45rem}.student-fees-total strong span{font-size:.75em}
+.student-fees-total small{display:block;margin-top:.4rem}
+.student-fees-dialog{width:min(34rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);padding:0;border:1px solid var(--line,#b9cdd2);border-radius:1.2rem;background:var(--surface,#fff);color:var(--ink,#163437);box-shadow:0 18px 70px #10262a3d;overflow:auto}
+.student-fees-dialog::backdrop{background:#10252bc0}
+.student-fees-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.85rem 1.2rem;border-bottom:1px solid var(--line,#d7e2e4)}
+.student-fees-dialog>header h2{margin:0;font-size:1.2rem}
+.student-fees-dialog>header button{line-height:0;padding:.65rem}
+.student-fees-dialog #fee-payment-options{padding:.25rem 1.2rem 1.2rem}
+.student-fees-dialog-lines>div{display:grid;grid-template-columns:minmax(7rem,1fr) minmax(0,1.3fr);gap:.75rem;padding:.55rem 0;border-bottom:1px solid var(--line,#d7e2e4)}
+.student-fees-dialog-lines dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.student-fees-dialog details{margin:.75rem 0}
+@media(prefers-reduced-motion:no-preference){.student-fees-dialog[open]{animation:fee-pop-in .22s ease-out both}.student-fees-actions button{transition:transform .15s ease}.student-fees-actions button:hover{transform:translateY(-1px)}@keyframes fee-pop-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}}
