@@ -112,7 +112,7 @@ export async function mountPublicSchoolSite(root,{path,config,fetchFn,signal=glo
  const route=parsePublicSitePath(path);
  const page=await fetchPublicSitePage(route,{config,fetchFn,signal});
  renderPublicSchoolSite(root,page);
- if(page&&config?.websiteAnalyticsEnabled===true){
+ if(page&&config?.websiteAnalyticsEnabled!==false){
   const {mountPublicSiteInsights}=await import('./school-public-site-insights.mjs?v=1');
   mountPublicSiteInsights(root,{slug:page.slug,page:page.page,
    send:payload=>(fetchFn??globalThis.fetch)(host+'/rest/v1/rpc/schools_record_public_site_event',{
