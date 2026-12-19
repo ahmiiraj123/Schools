@@ -1,4 +1,4 @@
-import {mountStudentAttendanceCalendar} from './school-student-attendance-calendar.mjs?v=lesson-colors-1';
+import {mountStudentAttendanceCalendar} from './school-student-attendance-calendar.mjs?v=guardian-dialog-1';
 const uuid=id=>typeof id==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 export function guardianAttendanceChildren(rows){
  if(!Array.isArray(rows))throw Error('Linked children could not be loaded.');
@@ -35,7 +35,7 @@ export async function mountGuardianAttendanceCalendar(root,{call,current=()=>tru
   status.textContent='Attendance for '+child.display_name;
   const calendar=node('div',null,'stack');
   frame.replaceChildren(calendar);
-  try{await mountCalendar(calendar,{current:active,errorText,rpc:async(method,args={})=>{
+  try{await mountCalendar(calendar,{current:active,errorText,detailsDialog:true,rpc:async(method,args={})=>{
    if(!active())throw Error('Attendance view changed.');
    const target=method==='schools_my_attendance_summary'?summary:method==='schools_my_attendance_day'?day:null;
    if(!target)throw Error('Attendance request is not available.');
