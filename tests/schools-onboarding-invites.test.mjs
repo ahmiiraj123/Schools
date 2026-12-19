@@ -90,3 +90,39 @@ test('guardian send refuses an unverified relationship or a missing pupil before
  assert.equal((await handle(createReq(payload))).status,400);
  assert.equal((await handle(createReq({...payload,verified:true,student_id:null}))).status,400);
 });
+
+test('hiring is independently off and ignores all browser role/email proposals',async()=>{
+ const hire={kind:'hire',school_id:school,application_id:student};
+ const noNetwork=()=>{throw Error('unexpected network');};
+ assert.equal((await createOnboardingInviteHandler({...settings,fetcher:noNetwork})(createReq(hire))).status,503);
+ const enabled=createOnboardingInviteHandler({...settings,hiringEnabled:true,fetcher:noNetwork});
+ for(const payload of [{...hire,role:'owner'},{...hire,email:'other@example.invalid'}])
+  assert.equal((await enabled(createReq(payload))).status,400);
+});
+
+test('verified hire uses server-derived contact, de-duplicates approval, and holds unknown mail delivery for review',async()=>{
+ const hire={kind:'hire',school_id:school,application_id:student};
+ let sends=0,finalized;
+ let mode='fail';
+ const safe=createOnboardingInviteHandler({...settings,hiringEnabled:true,fetcher:async(url,opt)=>{
+  if(url.endsWith('_actor'))return Response.json(actor);
+  if(url.endsWith('schools_reserve_recruitment_hire')){
+   assert.deepEqual(JSON.parse(opt.body),{p_actor_id:actor,p_school_id:school,p_application_id:student});
+   if(mode==='duplicate')return Response.json({code:'hire_already_approved'});
+   if(mode==='review')return Response.json({code:'hire_membership_review'});
+   return Response.json({code:'reserved',invite_id:invite,mail_kind:'existing',email:'verified@example.invalid'});
+  }
+  if(url.includes('/auth/v1/otp?')){
+   sends++;
+   assert.deepEqual(JSON.parse(opt.body),{email:'verified@example.invalid',create_user:false});
+   if(mode==='fail')throw Error('Unknown mail result');
+   return Response.json({});
+  }
+  if(url.endsWith('_finish')){finalized=JSON.parse(opt.body).p_provider_submitted;return Response.json(finalized);}
+  throw Error('Unexpected fetch');
+ }});
+ let result=await safe(createReq(hire));assert.equal(result.status,409);assert.deepEqual(await result.json(),{code:'invite_needs_review'});assert.equal(finalized,false);
+ mode='duplicate';result=await safe(createReq(hire));assert.deepEqual(await result.json(),{status:'hire_already_approved'});assert.equal(sends,1);
+ mode='review';result=await safe(createReq(hire));assert.deepEqual(await result.json(),{code:'hire_membership_review'});assert.equal(sends,1);
+ mode='sent';result=await safe(createReq(hire));assert.deepEqual(await result.json(),{status:'invite_requested'});assert.equal(finalized,true);assert.equal(sends,2);
+});

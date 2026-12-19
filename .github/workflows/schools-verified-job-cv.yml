@@ -4,6 +4,10 @@ on:
     paths:
       - 'school-job-verified-details.mjs'
       - 'school-recruitment.mjs'
+      - 'supabase/migrations/*verified_recruitment_hire.sql'
+      - 'supabase/tests/school_verified_recruitment_hire.pglite.mjs'
+      - 'supabase/functions/schools-onboarding-invites/**'
+      - 'tests/schools-onboarding-invites.test.mjs'
       - 'supabase/migrations/*verified_job_cv.sql'
       - 'supabase/tests/school_verified_job_cv.pglite.mjs'
       - 'tests/school-job-verified-details.test.mjs'
@@ -23,4 +27,5 @@ jobs:
           export PGLITE_MODULE="$RUNNER_TEMP/schools-cv-fixture/node_modules/@electric-sql/pglite/dist/index.js"
           node supabase/tests/school_recruitment.pglite.mjs
           node supabase/tests/school_verified_job_cv.pglite.mjs
-          node --test tests/school-job-verified-details.test.mjs tests/school-recruitment.test.mjs tests/schools-careers-edge.test.mjs
+          node supabase/tests/school_verified_recruitment_hire.pglite.mjs
+          node --test tests/school-job-verified-details.test.mjs tests/school-recruitment.test.mjs tests/schools-careers-edge.test.mjs tests/schools-onboarding-invites.test.mjs
