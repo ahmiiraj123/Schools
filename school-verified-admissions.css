@@ -27,3 +27,5 @@
 .verified-admission-card p:not(:first-child){overflow-wrap:anywhere}
 .verified-admission-card button{justify-self:start}
 .verified-admission-hint{font-size:.9rem;color:#435d54}
+.verified-admission-shell [hidden]{display:none!important}
+.verified-admission-form textarea{width:100%;min-width:0;box-sizing:border-box;padding:.55rem;border:1px solid #809f90;border-radius:.45rem;resize:vertical;background:#fff;color:#182b27;font:inherit}
