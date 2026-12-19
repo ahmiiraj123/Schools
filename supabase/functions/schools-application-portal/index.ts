@@ -83,7 +83,7 @@ Deno.serve(createPortalHandler({
    const source=kind==='admission'?response?.reference:response?.application_id;
    if(typeof source!=='string')return null;
    const issued=await call('schools_portal_finalize',{p_school_id:school,p_kind:kind,p_session:p.session,p_source_id:source});
-   return issued?{...issued,email:context.email,application_id:kind==='job'?source:undefined,reference:source}:null;
+   return issued?{...issued,application_id:kind==='job'?source:undefined,reference:source}:null;
   }
   throw new Error('Unknown request');
  }
