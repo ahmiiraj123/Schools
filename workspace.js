@@ -1438,7 +1438,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   };
   screen.innerHTML=title(name,editable?'Manage exam dates and results separately.':teacher?'Enter marks for your assigned subjects and submit them for owner approval.':'See your exam dates and published results.')+
    '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
-  const {mountSchoolExams}=await import('./school-exams.mjs?v=direct-result-qr-1'),panel=$('class-exams');
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=shareable-result-1'),panel=$('class-exams');
   if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,student:studentOnly(),schoolName:state.school.name,
    errorText:e=>['22023','55000','23505','40001'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
    read:(view,limit,offset)=>call('schools_exam_feed',{p_branch_id:branch,p_view:view,p_limit:limit,p_offset:offset}),
@@ -1455,7 +1455,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
      .map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>r.name).sort((a,b)=>a.name.localeCompare(b.name)),
    loadMarks:(id,limit,offset)=>call('schools_exam_paper_marks',{p_paper_id:id,p_limit:limit,p_offset:offset}),
    issueProof:studentOnly()?(exam,share=false)=>{if(!studentOnly()||!uuid(exam?.id))throw new ApiError(403);
-    return call(share===true?'schools_issue_shared_exam_result_card':'schools_issue_exam_result_card',{p_exam_id:exam.id,p_legacy:exam.legacy===true});
+    return call(share===true?'schools_issue_linked_exam_result_card':'schools_issue_exam_result_card',{p_exam_id:exam.id,p_legacy:exam.legacy===true});
    }:null,
    resolveProof:studentOnly()?token=>{if(!studentOnly()||!/^[0-9a-f]{64}$/.test(token??''))throw new ApiError(403);
     return call('schools_resolve_my_exam_result_card',{p_token:token});
