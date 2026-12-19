@@ -17,6 +17,26 @@ const screen=$('screen');
 const triedResultProof=new Set();
 const scannedResultToken=()=>/^#result-proof=([0-9a-f]{64})$/.exec(window.location?.hash??'')?.[1]??null;
 
+// A browser tab remembers only navigation, never private records, drafts or tokens.
+const panelPreference='schools:tab-panel:v1';
+function readPanelPreference(account){
+ try{
+  const p=JSON.parse(window.sessionStorage?.getItem(panelPreference)??'null');
+  if(!p||typeof account!=='string'||p.account!==account||typeof p.school!=='string'||p.school.length>80||
+    typeof p.panel!=='string'||p.panel.length>60)return null;
+  return {school:p.school,panel:p.panel,branch:uuid(p.branch)?p.branch:null,
+   learning:p.learning==='quizzes'?'quizzes':'assignments'};
+ }catch{return null;}
+}
+function rememberPanel(){
+ const account=state.account?.id,school=state.school?.id;
+ if(!account||!school||!state.token)return;
+ const panel=state.screen==='Student details'?'Students':state.screen;
+ try{window.sessionStorage?.setItem(panelPreference,JSON.stringify({account,school,panel,
+  branch:branchManager()&&uuid(state.branch?.id)?state.branch.id:null,learning:state.learningView}));}catch{}
+}
+function forgetPanel(){try{window.sessionStorage?.removeItem(panelPreference);}catch{}}
+
 function clear(el){el.replaceChildren();el.hidden=true;}
 function authMessage(text){$('auth-message').textContent=text}
 function finishOpening(signedIn){const opening=$('session-opening');if(opening)opening.hidden=true;$('gate').hidden=signedIn;}
@@ -114,6 +134,7 @@ async function refreshWorkspaceSession(force=false){
  return run.promise;
 }
 function resetSession(reason='',clearRemembered=true){
+ forgetPanel();
  if(clearRemembered&&authSession?.family)tabSession.clearFamily?.(authSession.familyId);
  $('school-onboarding-invites')?.remove?.();
  $('student-login-notice')?.remove?.();
@@ -341,7 +362,12 @@ async function startSession(session,attempt,restored=false){
  $('tenant').innerHTML=state.schools.map(s=>option(s.id,s.name)).join('')+(state.platform?option('_platform','Platform administration'):'');
  $('tenant').disabled=state.schools.length+(state.platform?1:0)<2;
  renderSchoolPickerTrigger();
- if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id); else if(state.platform)switchTenant('_platform'); else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. If your school invited you, accept the invitation when it appears.');}
+ const stored=restored?readPanelPreference(user.id):null;
+ const previous=stored&&((stored.school==='_platform'&&state.platform)||state.schools.some(x=>x.id===stored.school&&x.gate.access_allowed===true))?stored:null;
+ if(previous)await switchTenant(previous.school,previous);
+ else if(state.schools.length) switchTenant((state.schools.find(x=>x.gate.access_allowed===true)??state.schools[0]).id);
+ else if(state.platform)switchTenant('_platform');
+ else{renderNav();screen.innerHTML=title('No school access yet','Your sign-in worked. If your school invited you, accept the invitation when it appears.');}
  void showOnboardingInvites(attempt);
  void showBlockedStudentNotice(attempt);
  }catch(error){if(attempt===requestEpoch){
@@ -620,7 +646,7 @@ async function selectBranchScope(id){
   renderBranchTrigger();void openPage(state.screen==='Student details'?'Students':state.screen,'',null,state.screen==='Attendance'?state.classDetail:null);
  }catch(error){if(seq===branchSequence)$('branch-picker-status').textContent='Unable to load the branch view. Try again.';}
 }
-function switchTenant(id){
+function switchTenant(id,resume=null){
  releaseReports();
  const target=state.schools.find(x=>x.id===id)??(id==='_platform'&&state.platform?{id:'_platform',name:'Platform administration'}:null);
  if(!target)return;if(state.school?.id!==id)clearBranchScope();state.school=target;$('tenant').value=id;
@@ -629,9 +655,30 @@ function switchTenant(id){
  closeSchoolPicker();renderSchoolPickerTrigger();renderBranchTrigger();
  state.features=null;const featureLoad=state.featureLoad=Symbol();
  state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;
- if(teacherWorkspace())void refreshTeacherPanelAccess();
- drawer(false);renderNav();void openPage(state.screen);
- if(id!=='_platform'&&target.gate?.access_allowed===true)void rpc('schools_feature_flags',{p_school_id:id}).then(value=>{if(state.featureLoad!==featureLoad||state.school?.id!==id||!state.token)return;state.features=value;renderNav();}).catch(()=>{});
+ const teacherReady=teacherWorkspace()?refreshTeacherPanelAccess():null;
+ const initial=state.screen,user=state.account?.id;
+ const current=()=>state.featureLoad===featureLoad&&state.school?.id===id&&state.account?.id===user&&!!state.token;
+ drawer(false);renderNav();
+ const flags=id!=='_platform'&&target.gate?.access_allowed===true?
+  rpc('schools_feature_flags',{p_school_id:id}).then(value=>{if(!current())return;state.features=value;renderNav();}).catch(()=>{}):null;
+ if(!resume){void openPage(initial);return;}
+ const epoch=++state.epoch;
+ const valid=()=>current()&&state.epoch===epoch;
+ screen.innerHTML=title('Schools workspace','')+'<p role="status">Restoring your last panel…</p>';
+ const branchId=resume.branch;
+ const branchReady=branchId&&branchManager()?
+  Promise.all([records('school_branches','id,name',{school:id,allBranches:true,filters:{id:branchId},limit:1}),
+   branchTools?Promise.resolve(branchTools):import('./school-branch-scope.mjs?v=5')]).then(([rows,tools])=>{
+   if(!valid()||!branchManager()||!Array.isArray(rows))return;
+   const match=rows.find(row=>row.id===branchId&&typeof row.name==='string');
+   if(match){branchTools=tools;state.branch={...match,schoolId:id};renderBranchTrigger();}
+  }).catch(()=>{}):null;
+ return Promise.all([flags,teacherReady,branchReady]).then(()=>{
+  if(!valid())return;
+  const destination=scannedResultToken()&&studentOnly()?initial:canOpenPanel(resume.panel)?resume.panel:initial;
+  state.learningView=resume.learning;
+  return openPage(destination);
+ });
 }
 const external={
  'Timetable':{table:'school_lessons',columns:'id,class_id,subject_id,teacher_user_id,begins_at,ends_at,room',order:'begins_at.asc'},
@@ -661,13 +708,17 @@ async function startClassAnnouncements(run,pane){
    return rpc('schools_class_announcements',{p_school_id:school,p_branch_id:branch,p_action:action,p_input:input});}
  });
 }
-async function openPage(name,notice='',admissionStudent=null,classId=null,plannerBranch=null,timetableView='published'){
- const scheduling=name==='Timetable'&&timetableView==='schedule';
- if(scheduling&&!can.Timetable())return;
- const planner=['Timetable settings','Create timetable','Timetable draft'].includes(name)&&state.school?.gate?.access_allowed===true&&can.Classes();
+const canOpenPlanner=name=>['Timetable settings','Create timetable','Timetable draft'].includes(name)&&state.school?.gate?.access_allowed===true&&can.Classes();
+function canOpenPanel(name){
+ const planner=canOpenPlanner(name);
  const progression=name==='Progression & alumni'&&entries().includes('Calendar')&&entries().includes('Students');
- if(!entries().includes(name)&&!planner&&!progression&&!(name==='Student details'&&state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true))return;
- releaseReports();state.screen=name;state.timetableView=scheduling?'schedule':'published';state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;renderNav();const run=++state.epoch;const offset=state.page[name]??0;
+ return entries().includes(name)||planner||progression||
+  (name==='Student details'&&!!state.studentDetail&&manageStudentProfiles()&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true);
+}
+async function openPage(name,notice='',admissionStudent=null,classId=null,plannerBranch=null,timetableView='published'){
+ const scheduling=name==='Timetable'&&timetableView==='schedule',planner=canOpenPlanner(name);
+ if((scheduling&&!can.Timetable())||!canOpenPanel(name))return;
+ releaseReports();state.screen=name;state.timetableView=scheduling?'schedule':'published';state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;rememberPanel();renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
  if(name==='Website Stats'&&role('owner')){
@@ -710,7 +761,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
     if(verified&&Array.isArray(verified.subjects)){
      const {renderOwnVerifiedResult}=await import('./school-result-verifier.mjs?v=1');
      if(!checking())return;
-     state.screen='Exams';renderNav();
+     state.screen='Exams';rememberPanel();renderNav();
      screen.innerHTML=title('Verified result','Compare these official published scores with the PDF.')+
       '<div id="verified-result" class="card"></div>'+button('Back to Exams','Exams');
      renderOwnVerifiedResult($('verified-result'),verified);
