@@ -16,7 +16,7 @@ export function validateTeacherProfile(preferred,phone,bio,qualifications,experi
   p_experience_years:years?Number(years):null,p_languages:l||null};
 }
 
-export async function mountTeacherMyProfile(root,{schoolId,url,key,token,getToken=()=>token,current=()=>true}){
+export async function mountTeacherMyProfile(root,{schoolId,url,key,token,getToken=()=>token,current=()=>true,decorateAvatar=null}){
  const doc=root.ownerDocument;
  const el=(tag,label)=>{const n=doc.createElement(tag);if(label!==undefined)n.textContent=label;return n;};
  const section=el('section'),status=el('p','Loading your profile…');
@@ -46,6 +46,7 @@ export async function mountTeacherMyProfile(root,{schoolId,url,key,token,getToke
  const updateName=profile=>{
   const name=text(profile.preferred_name)||text(profile.official_display_name)||'My teacher profile';
   heading.textContent=name;avatar.textContent=Array.from(name.split(/\s+/).filter(Boolean).slice(0,2),word=>Array.from(word)[0]).join('').toLocaleUpperCase();
+  if(typeof decorateAvatar==='function')decorateAvatar(avatar);
  };
  const headingSlot=el('div');headingSlot.append(badge,heading);header.append(avatar,headingSlot);updateName(profile);
  const panel=(title,copy)=>{

@@ -84,7 +84,8 @@
 .school-profile-icon:hover,.school-profile-icon[aria-current="page"]{background:#e0eff5;border-color:#85b4cb;color:#193b50}
 .school-profile-icon:focus-visible{outline:2px solid #1876a6;outline-offset:2px}
 /* Expanding sign-out treatment inspired by vinodjangid07 on Uiverse (thin-duck-22). */
-.school-account-actions:has(.school-profile-icon:not([hidden])) .school-signout-slot{width:100px}
+.school-account-actions:has(.school-profile-icon:not([hidden])) .school-signout-slot{width:44px}
+.school-account-actions:has(.school-profile-icon:not([hidden])) .school-signout__label{display:none}
 .school-signout-slot{position:relative;display:inline-block;flex:none;width:112px;height:44px}
 .school-signout-slot:has(>[hidden]){display:none}
 .school-signout{position:absolute;inset:0 0 0 auto;display:inline-flex;align-items:center;justify-content:flex-start;width:44px;height:44px;padding:0;overflow:hidden;border:0;border-radius:999px;background:#b42338;color:#fff;box-shadow:0 2px 5px #81192a29}
@@ -607,3 +608,8 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 @media(max-width:480px){.student-attendance-calendar{padding:.55rem}.student-attendance-tile{min-height:46px;border-radius:.4rem}.student-attendance-detail{padding:.65rem}.student-attendance-calendar-nav button{padding:.3rem .45rem}}
 .school-profile-icon [data-school-header-photo]{display:block;width:1.875rem;height:1.875rem;object-fit:cover;border-radius:50%;pointer-events:none}
 .school-profile-icon [hidden],.school-profile-icon svg[hidden]{display:none}
+
+.student-profile-avatar[data-own-photo-avatar],.teacher-profile-avatar[data-own-photo-avatar]{overflow:hidden}
+[data-own-photo-avatar] img{width:100%;height:100%;object-fit:cover}
+[data-own-photo-avatar] [hidden]{display:none}
+.school-profile-icon>svg,.school-profile-icon>[data-school-header-photo]{grid-area:1/1}

@@ -26,3 +26,5 @@ button.school-profile-avatar:disabled{opacity:.72;cursor:wait}
 .school-profile-photo-sharing[hidden],.school-profile-photo-sharing [hidden]{display:none}
 .school-profile-photo-sharing label{display:flex;gap:.45rem;align-items:center}
 .school-profile-photo-sharing p{margin:.05rem 0}
+
+.school-profile-photo-form[hidden]{display:none}
