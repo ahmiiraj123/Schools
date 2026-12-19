@@ -1,0 +1,26 @@
+name: Schools verified job CV
+on:
+  pull_request:
+    paths:
+      - 'school-job-verified-details.mjs'
+      - 'school-recruitment.mjs'
+      - 'supabase/migrations/*verified_job_cv.sql'
+      - 'supabase/tests/school_verified_job_cv.pglite.mjs'
+      - 'tests/school-job-verified-details.test.mjs'
+      - '.github/workflows/schools-verified-job-cv.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix "$RUNNER_TEMP/schools-cv-fixture" --no-save @electric-sql/pglite@0.6.3
+      - run: |
+          export PGLITE_MODULE="$RUNNER_TEMP/schools-cv-fixture/node_modules/@electric-sql/pglite/dist/index.js"
+          node supabase/tests/school_recruitment.pglite.mjs
+          node supabase/tests/school_verified_job_cv.pglite.mjs
+          node --test tests/school-job-verified-details.test.mjs tests/school-recruitment.test.mjs tests/schools-careers-edge.test.mjs
