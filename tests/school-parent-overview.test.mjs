@@ -59,6 +59,7 @@ test('no link shows a real empty state and never fetches a result',async()=>{
  const page=root(), requested=[];
  await mountParentOverview(page,context({loadRoster:async()=>({roster:[]}),loadResults:async id=>requested.push(id)}));
  assert.match(page.copy,/No verified linked children/);
+ assert.equal(page.all.some(n=>n.className==='student-overview-grid'),false);
  assert.deepEqual(requested,[]);
 });
 
