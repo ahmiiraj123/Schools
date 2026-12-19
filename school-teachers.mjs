@@ -28,7 +28,7 @@ export const teacherPanelChoices=[
  ['staff_time','Staff time'],['library','Library'],['calendar_progression','Calendar & progression'],
  ['canteen','Canteen'],['transport','Transport'],['payroll','Payroll'],['family_services','Family services'],['staff_leave','Staff & leave']
 ];
-export async function mountSchoolTeachers(root,{call,active,errorText,branchName,panelAccess,mountPayRules}){
+export async function mountSchoolTeachers(root,{call,active,errorText,branchName,panelAccess,actionAccess,mountPayRules}){
  let seq=0,busy=false,teachers=[],teacher=null,classes=[],profileActive=false,focusReturn=null;
  const directory=make(root,'section');directory.className='card';
  make(directory,'h2','Teacher directory');
@@ -70,7 +70,8 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
  }
  function drawClasses(restoreId=null){
   if(!active()||busy)return;seq++;
-  title(teacher.name,'Back to teachers',backDirectory,profileActive&&typeof panelAccess?.read==='function'&&typeof panelAccess?.save==='function'?()=>void editPanelAccess(teacher):null,
+  title(teacher.name,'Back to teachers',backDirectory,profileActive&&typeof actionAccess?.read==='function'&&typeof actionAccess?.save==='function'?()=>void editActionAccess(teacher):
+   profileActive&&typeof panelAccess?.read==='function'&&typeof panelAccess?.save==='function'?()=>void editPanelAccess(teacher):null,
    profileActive&&typeof mountPayRules==='function'?()=>void editPayRules(teacher):null);
   make(main,'p',profileActive?'Choose a class to review or update its subjects.':'This teacher is inactive. Existing links can be viewed.');
   if(!classes.length){make(main,'p','No classes are available in this view.');return;}
@@ -97,6 +98,23 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   dialog.showModal();
   try{await mountPayRules(pane,t.id,current);}catch(e){if(current())pane.textContent=errorText(e);}
+ }
+ async function editActionAccess(t){
+  if(!active()||busy||!profileActive||teacher?.id!==t.id)return;
+  const run=seq,dialog=make(main,'dialog');dialog.className='platform-dialog teacher-panel-access-dialog';
+  dialog.setAttribute('aria-labelledby','teacher-action-access-title');
+  const header=make(dialog,'div');header.className='row between';
+  const heading=make(header,'h2','Edit teacher actions · '+t.name);heading.id='teacher-action-access-title';
+  let saving=false;const close=button(header,'Close',()=>{if(!saving)dialog.close();});
+  dialog.addEventListener('cancel',e=>{if(saving)e.preventDefault();});
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  const pane=make(dialog,'div'),current=()=>dialog.open&&live(run)&&teacher?.id===t.id;
+  dialog.showModal();
+  try{
+   const {mountTeacherActionEditor}=await import('./school-teacher-action-editor.mjs?v=1');
+   if(current())await mountTeacherActionEditor(pane,{current,errorText,read:()=>actionAccess.read(t.id),
+    save:(action,allowed)=>actionAccess.save(t.id,action,allowed),onBusy:value=>{saving=value;close.disabled=value;}});
+  }catch(e){if(current())status(pane,errorText(e));}
  }
  async function editPanelAccess(t){
   if(!active()||busy||!profileActive||teacher?.id!==t.id)return;

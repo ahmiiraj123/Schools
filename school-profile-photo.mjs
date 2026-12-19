@@ -42,36 +42,70 @@ export async function normalizeSchoolProfilePhoto(file,doc=document){
   if(objectUrl)URL.revokeObjectURL(objectUrl);
  }
 }
-export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',roleLabel='',normalize=normalizeSchoolProfilePhoto}){
+export function paintProfileButton(button,value){
+ const fallback=button?.querySelector?.('svg'),image=button?.querySelector?.('[data-school-header-photo]');
+ if(!image)return false;
+ const src=profilePhotoSrc(value);
+ image.hidden=!src;
+ if(fallback)fallback.hidden=!!src;
+ if(src)image.src=src;else image.removeAttribute('src');
+ return !!src;
+}
+export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',roleLabel='',normalize=normalizeSchoolProfilePhoto,onPhotoChange=()=>{}}){
  if(!current())return;
  const doc=root.ownerDocument;
  const el=(tag,copy='',cls='')=>{const node=doc.createElement(tag);if(copy)node.textContent=copy;if(cls)node.className=cls;return node;};
- const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-profile-photo.css?v=1';
+ const button=(copy,cls='quiet')=>{const node=el('button',copy,cls);node.type='button';return node;};
+ const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-profile-photo.css?v=avatar-actions-1';
  const card=el('section','','school-profile-photo-card');
  const meta=el('div','','school-profile-photo-meta'),headline=el('h2','Profile photo');
- const avatar=el('div','','school-profile-avatar'),fallback=el('span','◉','school-profile-avatar-placeholder'),image=el('img');
- fallback.setAttribute('aria-hidden','true');image.alt='Your profile photo';image.width=image.height=112;image.hidden=true;avatar.append(fallback,image);
+ const avatar=button('','school-profile-avatar'),fallback=el('span','◉','school-profile-avatar-placeholder'),image=el('img');
+ fallback.setAttribute('aria-hidden','true');image.alt='';image.width=image.height=112;image.hidden=true;avatar.append(fallback,image);
  const scope=el('p',[schoolName,roleLabel].filter(Boolean).join(' · '),'school-profile-photo-scope');
  const privacy=el('p','Your photo is private to your school account. It isn’t shown in class lists.','school-profile-photo-privacy');
- meta.append(scope,headline,privacy);
- const form=el('form','','school-profile-photo-form'),label=el('label','Choose photo','school-profile-photo-label'),input=el('input');
- input.type='file';input.accept='image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif';input.disabled=true;label.append(input);
- const actions=el('div','','school-profile-photo-actions'),save=el('button','Save photo','action'),remove=el('button','Remove photo','quiet');
- save.type='submit';remove.type='button';save.disabled=true;remove.hidden=true;
- actions.append(save,remove);
+ const form=el('form','','school-profile-photo-form'),input=el('input'),inputHelp=el('small','A square crop is previewed before you save. Maximum 8 MB.');
+ input.type='file';input.accept='image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif';input.hidden=true;input.disabled=true;
+ input.setAttribute('aria-label','Profile image file');
+ const menu=el('div','','school-profile-photo-menu');menu.setAttribute('role','group');menu.setAttribute('aria-label','Photo options');menu.hidden=true;
+ const view=button('View photo'),change=button('Change photo'),remove=button('Remove photo');
+ menu.append(view,change,remove);
+ const actions=el('div','','school-profile-photo-actions'),save=button('Save photo','action'),cancel=button('Cancel preview');
+ save.type='submit';save.disabled=true;actions.hidden=true;
+ actions.append(save,cancel);
  const note=el('p','Loading photo…','school-profile-photo-note');note.setAttribute('role','status');
- const guid=el('small','A square crop is previewed before you save. Maximum 8 MB.');
- form.append(label,guid,actions,note);card.append(avatar,meta,form);root.replaceChildren(stylesheet,card);
- let stored=null,pending=null,busy=true;
+ const viewer=el('dialog','','school-profile-photo-viewer'),viewerLabel=el('h3','Your profile photo'),large=el('img'),close=button('Close');
+ viewer.setAttribute('aria-label','Your profile photo');large.alt='Your profile photo';large.width=large.height=256;viewer.append(viewerLabel,large,close);
+ meta.append(scope,headline,privacy,menu);
+ form.append(input,inputHelp,actions,note);card.append(avatar,meta,form,viewer);root.replaceChildren(stylesheet,card);
+ let stored=null,pending=null,busy=true,ready=false;
+ function closeMenu(){menu.hidden=true;avatar.setAttribute('aria-expanded','false');}
  function paint(){
   const src=profilePhotoSrc(pending||stored);image.hidden=!src;fallback.hidden=!!src;
   if(src)image.src=src;else image.removeAttribute('src');
-  input.disabled=busy;save.disabled=busy||!pending;remove.disabled=busy;remove.hidden=!stored;
+  avatar.disabled=busy||!ready;avatar.setAttribute('aria-label',stored?'Profile photo options':'Add profile photo');
+  if(stored)avatar.setAttribute('aria-expanded',String(!menu.hidden));else avatar.removeAttribute('aria-expanded');
+  input.disabled=busy||!ready;save.disabled=busy||!pending;actions.hidden=!pending;inputHelp.hidden=!pending;cancel.disabled=busy;
+  for(const b of [view,change,remove])b.disabled=busy||!stored;
  }
  const accept=data=>{
   if(!data||!Object.hasOwn(data,'jpeg_base64')||(data.jpeg_base64!==null&&!validBase64(data.jpeg_base64)))throw new Error('Unexpected photo response.');
-  stored=data.jpeg_base64;
+  stored=data.jpeg_base64;onPhotoChange(stored);
  };
+ avatar.addEventListener('click',()=>{
+  if(!current()||busy||!ready)return;
+  if(!stored){input.click();return;}
+  if(menu.hidden){menu.hidden=false;avatar.setAttribute('aria-expanded','true');view.focus();}
+  else closeMenu();
+ });
+ menu.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();avatar.focus();}});
+ view.addEventListener('click',()=>{
+  const src=profilePhotoSrc(stored);if(!current()||!src||busy)return;
+  closeMenu();large.src=src;viewer.showModal();close.focus();
+ });
+ close.addEventListener('click',()=>viewer.close());
+ viewer.addEventListener('close',()=>{large.removeAttribute('src');if(current())avatar.focus();});
+ change.addEventListener('click',()=>{if(current()&&!busy&&ready){closeMenu();input.click();}});
+ cancel.addEventListener('click',()=>{if(current()&&!busy){pending=null;paint();avatar.focus();note.textContent='Preview discarded.';}});
  input.addEventListener('change',async()=>{
   if(!current()||busy||!input.files?.[0])return;
   pending=null;busy=true;note.textContent='Preparing your photo…';paint();
@@ -81,23 +115,23 @@ export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',r
    if(!validBase64(next))throw new Error('This photo could not be prepared.');
    pending=next;note.textContent='Preview ready. Choose Save photo to keep it.';
   }catch(e){if(current())note.textContent=e?.message||'Could not prepare this photo.';}
-  finally{if(current()){input.value='';busy=false;paint();}}
+  finally{if(current()){input.value='';busy=false;paint();if(pending)save.focus();else avatar.focus();}}
  });
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!current()||busy||!pending)return;
   busy=true;paint();note.textContent='Saving photo…';
   try{const data=await call('save',pending);if(current()){accept(data);pending=null;note.textContent='Profile photo saved.';}}
   catch{if(current())note.textContent='Photo could not be saved. Try again.';}
-  finally{if(current()){busy=false;paint();}}
+  finally{if(current()){busy=false;paint();if(!pending)avatar.focus();}}
  });
  remove.addEventListener('click',async()=>{
   if(!current()||busy||!stored)return;
-  busy=true;paint();note.textContent='Removing photo…';
+  closeMenu();busy=true;paint();note.textContent='Removing photo…';
   try{const data=await call('remove');if(current()){accept(data);pending=null;note.textContent='Profile photo removed.';}}
   catch{if(current())note.textContent='Photo could not be removed. Try again.';}
-  finally{if(current()){busy=false;paint();}}
+  finally{if(current()){busy=false;paint();avatar.focus();}}
  });
- try{const data=await call('read');if(current()){accept(data);note.textContent='';}}
+ try{const data=await call('read');if(current()){accept(data);ready=true;note.textContent='';}}
  catch{if(current())note.textContent='Could not load the current photo. Refresh to try again.';}
  finally{if(current()){busy=false;paint();}}
 }

@@ -605,3 +605,5 @@ button.class-student-row:hover{background:#eff8f4}.class-student-row strong,.cla
 .student-attendance-lesson-list li{border-radius:.55rem;border:1px solid #e0e9eb;background:white;display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.5rem .65rem}
 .student-attendance-lesson-list li p{margin:.15rem 0 0}.student-attendance-mark{flex:none}
 @media(max-width:480px){.student-attendance-calendar{padding:.55rem}.student-attendance-tile{min-height:46px;border-radius:.4rem}.student-attendance-detail{padding:.65rem}.student-attendance-calendar-nav button{padding:.3rem .45rem}}
+.school-profile-icon [data-school-header-photo]{display:block;width:1.875rem;height:1.875rem;object-fit:cover;border-radius:50%;pointer-events:none}
+.school-profile-icon [hidden],.school-profile-icon svg[hidden]{display:none}
