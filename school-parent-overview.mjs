@@ -39,7 +39,7 @@ export async function mountParentOverview(root,{current,loadRoster,loadResults,g
  const attendance=card('Attendance today','Daily register','Attendance','attendance');
  const results=card('Recent assessments','Published scores','Results','progress');
  grid.append(attendance.panel,results.panel);
- page.append(hero,feedback,grid);
+ page.append(hero,feedback);
  root.replaceChildren(stylesheet,page);
  let roster=new Map(), rosterRun=0, marksRun=0;
 
@@ -49,7 +49,7 @@ export async function mountParentOverview(root,{current,loadRoster,loadResults,g
   selection.replaceChildren();
   attendance.body.replaceChildren();
   results.body.replaceChildren();
-  grid.hidden=true;
+  page.replaceChildren(hero,feedback);
   const status=el('p',message,warning?'note warn':'muted');
   feedback.replaceChildren(status);
   if(retry)feedback.append(button('Retry overview',()=>void load()));
@@ -98,7 +98,7 @@ export async function mountParentOverview(root,{current,loadRoster,loadResults,g
    if(!roster.size){clearChildren('No verified linked children are available in this view.');return;}
    feedback.replaceChildren();
    if(data.has_more)feedback.append(el('p','Showing the first 10 linked children.','muted'));
-   grid.hidden=false;
+   page.append(grid);
    const [first]=roster.keys();
    if(roster.size===1)selection.append(el('p',roster.get(first).display_name||'Linked child','student-overview-agenda-title'));
    else{
