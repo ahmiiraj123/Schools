@@ -59,3 +59,17 @@ test('child switch clears old rows while fetching and a revoked link clears the 
  assert.doesNotMatch(revoked.children[1].textContent,/private context/);
  stop();
 });
+test('Parent uses the Student schedule hero and agenda, with no teacher identity',async()=>{
+ const root=new Fake('main');
+ const cleanup=await mountGuardianTimetable(root,{clock:()=>0,call:async method=>method.endsWith('children')?[first]:
+  payload(today,[{...lesson(),teacher_name:'Private staff name',staff_email:'private@example.test'}])});
+ const byClass=cls=>all(root).find(n=>n.className?.split(' ').includes(cls));
+ assert.ok(byClass('student-schedule-hero'));
+ assert.ok(byClass('student-schedule-agenda'));
+ assert.ok(byClass('student-schedule-day'));
+ assert.ok(byClass('student-schedule-time'));
+ assert.ok(byClass('student-schedule-meta'));
+ assert.ok(named(root,'In progress'));
+ assert.ok(!named(root,'Private staff name'));
+ cleanup();
+});

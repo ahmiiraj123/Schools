@@ -32,9 +32,14 @@ export async function mountGuardianTimetable(root,{call,current=()=>true,errorTe
  const cleanup=()=>{disposed=true;generation++;stop();};
  if(!active())return cleanup;
  const doc=root.ownerDocument;
+ if(doc.head&&!doc.querySelector('[data-student-schedule-style]')){
+  const css=doc.createElement('link');
+  css.rel='stylesheet';css.href=new URL('./school-student-timetable-style.css?v=1',import.meta.url).href;
+  css.setAttribute('data-student-schedule-style','');doc.head.append(css);
+ }
  const el=(tag,label,cls)=>{const e=doc.createElement(tag);if(label!=null)e.textContent=label;if(cls)e.className=cls;return e;};
  const button=(label,press)=>{const b=el('button',label,'quiet');b.type='button';b.addEventListener('click',press);return b;};
- const heading=el('header',null,'card row'),childLabel=el('label','Child'),select=el('select'),status=el('p',null,'muted'),pane=el('section',null,'card stack');
+ const heading=el('header',null,'card row'),childLabel=el('label','Child'),select=el('select'),status=el('p',null,'muted'),pane=el('section',null,'stack');
  heading.hidden=true;childLabel.append(select);heading.append(childLabel);status.setAttribute('role','status');
  pane.setAttribute('aria-label','Linked child timetable');root.replaceChildren(heading,status,pane);
  const retryLinks=()=>button('Refresh linked children',()=>void loadChildren());
@@ -48,8 +53,12 @@ export async function mountGuardianTimetable(root,{call,current=()=>true,errorTe
    const data=guardianTimetableModel(await call('schools_guardian_timetable_day',{p_student_id:id,p_day:day}));
    if(!live())return;
    if(day&&day!==data.date)throw Error('Unexpected timetable date.');
-   const fmt=new Intl.DateTimeFormat(undefined,{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',year:'numeric'});
-   const time=(value)=>new Intl.DateTimeFormat(undefined,{timeZone:data.zone,hour:'numeric',minute:'2-digit',...(localDay(value,data.zone)===data.date?{}:{weekday:'short'})}).format(value);
+   const fmt=new Intl.DateTimeFormat(undefined,{timeZone:'UTC',weekday:'long',day:'numeric',month:'short'});
+   const timeFmt=new Intl.DateTimeFormat('en-GB',{timeZone:data.zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+   const time=value=>{
+    const date=localDay(value,data.zone);
+    return timeFmt.format(value)+(date===data.date?'':' ('+fmt.format(new Date(date+'T00:00:00Z'))+')');
+   };
    const nav=el('form',null,'row timetable-day-nav'),label=el('label','Choose date'),field=el('input');field.type='date';
    field.value=data.date;field.min=data.min;field.max=data.max;field.required=true;label.append(field);
    const prev=button('Previous day',()=>void draw(guardianTimetableDayShift(data.date,-1),'prev')),
@@ -61,23 +70,30 @@ export async function mountGuardianTimetable(root,{call,current=()=>true,errorTe
     if(validDay(field.value)&&field.value>=data.min&&field.value<=data.max)void draw(field.value,'date');
     else{status.textContent='Choose a date within 30 days of today.';field.focus();}
    });
-   const title=el('header',null,'timetable-today-heading');title.append(el('h2',data.date===data.today?'Today':fmt.format(new Date(data.date+'T00:00:00Z'))),
-    el('p',(data.date===data.today?fmt.format(new Date(data.date+'T00:00:00Z'))+' · ':'')+data.zone,'muted'));
-   const widgets=[];
-   if(!data.running)widgets.push(el('p','No active timetable for this child.','muted'));
-   else if(!data.periods.length)widgets.push(el('p',data.date<data.today?'No verified schedule history for this date.':'No published periods for this date.','muted'));
+   const hero=el('section',null,'card student-schedule-hero');
+   hero.append(el('p','LESSON AGENDA','student-schedule-kicker'),el('h2','Class schedule'),
+    el('p','Published periods for '+child.display_name+' · '+data.zone),nav);
+   const agenda=el('div',null,'student-schedule-agenda');
+   const card=el('section',null,'card student-schedule-day'),dayHead=el('header'),dayCopy=el('div'),dayHeading=el('h3');
+   const dateTime=el('time',fmt.format(new Date(data.date+'T00:00:00Z')));dateTime.setAttribute('datetime',data.date);
+   dayHeading.append(dateTime);
+   dayCopy.append(el('p',data.date===data.today?'Today':data.date<data.today?'Past':'Upcoming','student-schedule-kicker'),dayHeading);
+   const count=data.running?data.periods.length:0;
+   dayHead.append(dayCopy,el('span',count+(count===1?' lesson':' lessons')));card.append(dayHead);
+   if(!data.running)card.append(el('p','No active timetable for this child.','muted'));
+   else if(!count)card.append(el('p',data.date<data.today?'No verified schedule history for this date.':'No published periods for this date.','muted'));
    const marks=[];
-   if(data.running&&data.periods.length){
-    const periods=el('ul',null,'timetable-today-periods');
+   if(count){
+    const periods=el('ol');
     for(const p of data.periods){
-     const item=el('li',null,'timetable-today-period'),info=el('div'),timing=el('div'),badge=el('span');
-     info.append(el('strong',p.subject||'Subject'),el('small',[p.className,p.room?'Room '+p.room:'Room not assigned'].filter(Boolean).join(' · '),'muted'));
-     timing.append(el('span',time(p.start)+' – '+time(p.end)),badge);
-     item.append(info,timing);periods.append(item);marks.push({badge,p});
+     const item=el('li'),info=el('div'),badge=el('span');
+     info.append(el('strong',p.subject||'Scheduled lesson'),el('span',[p.className,p.room?'Room '+p.room:'Room not assigned'].filter(Boolean).join(' · '),'student-schedule-meta'),badge);
+     item.append(el('span',time(p.start)+'–'+time(p.end),'student-schedule-time'),info);
+     periods.append(item);marks.push({badge,p});
     }
-    widgets.push(periods);
+    card.append(periods);
    }
-   pane.replaceChildren(title,nav,...widgets);
+   agenda.append(card);pane.replaceChildren(hero,agenda);
    const observed=clock(),repaint=()=>{
     if(!live())return;
     const now=data.server+Math.max(0,clock()-observed);
