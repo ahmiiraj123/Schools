@@ -598,7 +598,7 @@ const read={
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
  'Leave':()=>role('student')||guardianOnly()||mayReviewStudentLeave(),
  'My profile':schoolOwnProfileAllowed,'Security':()=>!!state.token&&!!state.account,'My performance':()=>role('student','teacher'),
- 'My Class':studentOnly,
+ 'My Class':studentOnly,'Child Performance':guardianOnly,
  'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Create Paper':mayCreatePaper,'Admissions':can.Admissions,'Students':()=>!studentOnly()&&!guardianOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -607,7 +607,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','Security','My performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Website Stats','Academic settings','School Performance','School membership'];
+const sections=['Overview','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','Security','My performance','Child Performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Website Stats','Academic settings','School Performance','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -830,7 +830,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Security'){
   const account=state.account,school=state.school?.id;
   const current=()=>still(run)&&state.screen==='Security'&&state.account?.id===account?.id&&state.school?.id===school;
-  const {mountSchoolSecurity}=await import('./school-security.mjs?v=1');
+  const {mountSchoolSecurity}=await import('./school-security.mjs?v=2');
   if(!current())return;
   screen.innerHTML=title(name,'Manage the security of your own account.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
@@ -838,7 +838,11 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const authenticator=Array.isArray(factors)?(factors.some(f=>f?.factor_type==='totp'&&f?.status==='verified')?'enabled':'not_enabled'):'unknown';
   await mountSchoolSecurity(pane,{current,email:account?.email,authenticator,canEnroll:current()&&$('set-authenticator')?.hidden===false,
    enroll:()=>{const control=$('set-authenticator');if(current()&&control?.hidden===false)control.click();},
-   signOut:()=>{if(current())$('signout').click();}});
+   signOut:()=>{if(current())$('signout').click();},loadSessions:()=>{
+    if(!current())throw new ApiError(403);
+    return rpc('schools_my_signin_sessions',{});
+   }});
+
   return;
  }
  if(name==='Website Stats'&&role('owner')){
@@ -1288,6 +1292,20 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   });
   return;
  }
+ if(name==='Child Performance'&&guardianOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
+  const {mountGuardianPerformance}=await import('./school-guardian-performance.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'Published assessment results and attendance trends for your linked children.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const allow=new Set(['schools_guardian_attendance_children','schools_guardian_assessment_performance','schools_guardian_performance_attendance']);
+  await mountGuardianPerformance(pane,{current,errorText:nameError,call:(method,params={})=>{
+   if(!current()||!allow.has(method))throw new ApiError(403);
+   return rpc(method,{...params,p_school_id:school});
+  }});
+  return;
+ }
  if(name==='My performance'&&!role('teacher')){
   const school=state.school.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&role('student');
@@ -1434,14 +1452,18 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Fees & finance'&&guardianOnly()){
   const school=state.school.id,user=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
-  const {mountParentFees}=await import('./school-parent-fees.mjs?v=1');
+  const {mountParentFees}=await import('./school-parent-fees.mjs?v=guardian-documents-1');
   if(!current())return;
-  screen.innerHTML=title(name,'View monthly bills and any remaining balance for your linked children.');
+  screen.innerHTML=title(name,'View monthly bills, download invoices, and see school payment options for your linked children.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   await mountParentFees(pane,{active:current,read:(studentId=null,offset=0)=>{
    if(!current()||(studentId!==null&&!uuid(studentId))||!Number.isSafeInteger(offset)||offset<0)throw new ApiError(403);
    return rpc('schools_parent_fee_overview',{p_school_id:school,p_student_id:studentId,p_offset:offset});
+  },readDocument:(studentId,invoiceId)=>{
+   if(!current()||!uuid(studentId)||!uuid(invoiceId))throw new ApiError(403);
+   return rpc('schools_parent_fee_document',{p_school_id:school,p_student_id:studentId,p_invoice_id:invoiceId});
   }});
+
   return;
  }
  if(name==='Timetable'&&guardianOnly()){
@@ -1662,6 +1684,22 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   screen.innerHTML=title(name,intros[name])+learningModes()+'<section id="in-class-tests" class="card"><p role="status">Loading in-class tests…</p></section>';
   const module=await import('./school-physical-assessments.mjs?v=1'),panel=$('in-class-tests');
   if(active()&&panel)await module.mountPhysicalAssessments(panel,{school,branch,active,rpc,errorText:nameError});
+  return;
+ }
+ if(name==='Exams'&&guardianOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
+  const {mountGuardianExams}=await import('./school-guardian-exams.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'See scheduled exams and published results for your linked children.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await mountGuardianExams(pane,{current,listChildren:()=>{
+   if(!current())throw new ApiError(403);
+   return rpc('schools_guardian_attendance_children',{p_school_id:school});
+  },read:(child,view,limit=51,offset=0)=>{
+   if(!current()||!uuid(child)||!['ongoing','upcoming','past','results'].includes(view)||!Number.isInteger(limit)||limit<1||limit>51||!Number.isInteger(offset)||offset<0||offset>10000)throw new ApiError(403);
+   return rpc('schools_guardian_exam_feed',{p_school_id:school,p_student_id:child,p_view:view,p_limit:limit,p_offset:offset});
+  }});
   return;
  }
  if(name==='Exams'){
@@ -3451,7 +3489,9 @@ function drawAcademicSettings({settings,branches,years,terms}){
 
 async function mountFamily(pane,{api,rpc,schoolId,roles,userId}){
  const staff=roles.some(r=>['owner','administrator','principal'].includes(r)), teacher=roles.includes('teacher'), parent=roles.includes('parent');
- const enc=encodeURIComponent, tenant='school_id=eq.'+enc(schoolId), text=escapeText;
+ const enc=encodeURIComponent, tenant='school_id=eq.'+enc(schoolId);
+ const {renderFamilyServices,attachFamilyServicesStyles}=await import('./school-family-services.mjs?v=1');
+ if(pane.ownerDocument)attachFamilyServicesStyles(pane.ownerDocument);
  const scoped=(table,columns,extra)=>api('/rest/v1/'+table+'?'+tenant+'&select='+enc(columns)+(extra?'&'+extra:'')+'&limit=100');
  const wrap=(kind,label,body,action)=>'<form data-family="'+kind+'" class="form-grid"><h3 class="span">'+label+'</h3>'+body+'<button class="action" type="submit">'+action+'</button><div class="span muted" role="status"></div></form>';
  const mark=(kind,label,data)=>'<form data-family="'+kind+'" class="row">'+Object.entries(data).map(([k,v])=>hiddenField(k,v)).join('')+'<button class="quiet" type="submit">'+label+'</button><span class="muted" role="status"></span></form>';
@@ -3461,23 +3501,26 @@ async function mountFamily(pane,{api,rpc,schoolId,roles,userId}){
  const content=document.createElement('div');content.className='stack';pane.replaceChildren(priorStatus,content);
  async function load(message=''){
   priorStatus.textContent='Loading family services…';
-  const [appointments,tickets,children]=await Promise.all([
+  const [appointments,tickets,children,settings]=await Promise.all([
    viewMeeting?scoped('school_family_appointments','id,student_id,teacher_user_id,guardian_user_id,starts_at,status','order=starts_at.asc'):[],
    scoped('school_support_tickets','id,requester_user_id,subject,category,status,created_at,resolved_at','order=created_at.desc'),
-   viewMeeting?scoped('school_students','id,display_name','order=display_name.asc'):[]
+   viewMeeting?scoped('school_students','id,display_name','order=display_name.asc'):[],
+   viewMeeting?scoped('school_settings','timezone','').catch(()=>[]):[]
   ]);
   const kids=new Map(children.map(r=>[r.id,r.display_name]));
-  const renderMeeting=r=>{
+  const meetingActions=r=>{
    const canRespond=r.status==='requested'&&(staff||teacher&&r.teacher_user_id===userId);
    const canCancel=['confirmed','requested'].includes(r.status)&&(staff||parent&&r.guardian_user_id===userId||teacher&&r.teacher_user_id===userId);
-   return [text(kids.get(r.student_id)??'Linked student'),text(displayDate(r.starts_at)),status(r.status),(canRespond?mark('meetingDecision','Confirm',{id:r.id,accept:'true'})+mark('meetingDecision','Decline',{id:r.id,accept:'false'}):'')+(canCancel?mark('meetingCancel','Cancel appointment',{id:r.id}):'')||'—'];
+   return (canRespond?mark('meetingDecision','Confirm',{id:r.id,accept:'true'})+mark('meetingDecision','Decline',{id:r.id,accept:'false'}):'')+(canCancel?mark('meetingCancel','Cancel appointment',{id:r.id}):'');
   };
-  content.innerHTML=(viewMeeting?'<section class="card"><h2>Parent–teacher meetings</h2><p class="muted">Requests are not confirmed until school staff approve them. Choose a 30-minute slot.</p>'+
-  (parent?(children.length?wrap('meetingRequest','Request a meeting',select('Linked student','student',collection(children,'display_name'))+select('Teacher','teacher',option('','Select a linked student first'))+'<span class="span muted" data-teacher-status role="status"></span><button class="quiet" type="button" data-teacher-retry hidden>Retry teacher lookup</button>'+field('Start time (your local time)','datetime-local','start','required step="1800"'),'Request meeting'):empty('No verified linked student is available for a new request.')):'')+
-  (appointments.length?table(['Student','Start','Status','Actions'],appointments.map(renderMeeting)):empty('No accessible meeting requests.'))+'</section>':'')+
-  '<section class="card"><h2>Support &amp; feedback</h2><p class="muted">Use a brief subject. Do not put medical, safeguarding or payment details here.</p>'+
-  wrap('ticketOpen','Open a ticket',field('Subject','text','subject','required maxlength="150"')+select('Category','category',option('support','Support')+option('feedback','Feedback')),'Open ticket')+
-  (tickets.length?table(['Subject','Category','Opened','Status','Action'],tickets.map(t=>[text(t.subject),status(t.category),text(displayDate(t.created_at)),status(t.status),staff&&t.status==='open'?mark('ticketResolve','Resolve ticket',{id:t.id}):'—'])):empty('No accessible support tickets.'))+'</section>';
+  const meetingForm=parent?(children.length?wrap('meetingRequest','Request a meeting',
+   select('Linked student','student',collection(children,'display_name'))+select('Teacher','teacher',option('','Select a linked student first'))+
+   '<span class="span muted" data-teacher-status role="status"></span><button class="quiet" type="button" data-teacher-retry hidden>Retry teacher lookup</button>'+
+   field('Start time (your local time)','datetime-local','start','required step="1800"'),'Request meeting'):empty('No verified linked student is available for a new request.')):'';
+  const ticketForm=wrap('ticketOpen','Open a ticket',field('Subject','text','subject','required maxlength="150"')+
+   select('Category','category',option('support','Support')+option('feedback','Feedback')),'Open ticket');
+  const ticketActions=t=>staff&&t.status==='open'?mark('ticketResolve','Resolve ticket',{id:t.id}):'';
+  content.innerHTML=renderFamilyServices({appointments,tickets,students:kids,viewMeeting,meetingForm,ticketForm,meetingActions,ticketActions,timeZone:settings?.[0]?.timezone});
   priorStatus.textContent=message;
   teacherChoices=null;
   const request=content.querySelector('form[data-family=meetingRequest]');
