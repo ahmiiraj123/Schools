@@ -36,12 +36,9 @@ export function createPortalHandler({origin,enabled=false,rpc,verifyChallenge,se
     if(data.action==='intake'||data.action==='admission-draft')return reply(200,result);
     const kind=data.action==='job-submit'?'job':'admission';
     if(!numberPattern.test(result.applicationNumber??'')||!correctKind(kind,result.applicationNumber))return reply(503,{error:'unavailable'});
-    let emailSent=false;
-    if(credential.test(result.token??'')&&emailPattern.test(result.email??'')){
-     try{await sendMail({to:result.email,kind,applicationNumber:result.applicationNumber,
-      receipt:true,url:origin+'/application-status.html#access='+result.token});emailSent=true;}catch{}
-    }
-    return reply(200,{kind,applicationNumber:result.applicationNumber,stage:result.stage,emailSent,
+    // Finalization atomically queued one receipt. Never send inline or echo a token.
+    return reply(200,{kind,applicationNumber:result.applicationNumber,stage:result.stage,
+     receiptQueued:result.receiptQueued===true,emailSent:result.emailSent===true,
      application_id:result.application_id,status:'submitted',reference:result.reference});
    }
    if(data.action==='request-link'||data.action==='begin'){
