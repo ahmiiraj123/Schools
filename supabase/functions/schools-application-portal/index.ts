@@ -1,5 +1,7 @@
 import {createPortalHandler} from './handler.mjs';
-const origin='https://schools-workspace-live.pages.dev';
+import {applicationOrigin,isApplicationChallenge} from './origin.mjs';
+const portalHost=applicationOrigin(Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_ORIGIN'));
+const origin=portalHost?.origin??'';
 const url=Deno.env.get('SUPABASE_URL')??'';
 const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'';
 const school=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_SCHOOL_ID')??'';
@@ -8,7 +10,7 @@ const mailKey=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_MAIL_KEY')??'';
 const sender=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_FROM')??'';
 const validId=(id:string)=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const validSchool=validId(school);
-const enabled=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_ENABLED')==='true'&&!!(service&&url&&turnstile&&mailKey&&sender)&&validSchool;
+const enabled=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_ENABLED')==='true'&&!!(service&&url&&turnstile&&mailKey&&sender)&&validSchool&&!!portalHost;
 async function call(name:string,body:object){
  const result=await fetch(url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
  if(!result.ok)throw new Error('Request unavailable');
@@ -48,7 +50,7 @@ Deno.serve(createPortalHandler({
    body:new URLSearchParams({secret:turnstile,response:token}),signal:AbortSignal.timeout(5000)});
   if(!r.ok)return false;
   const out=await r.json();
-  return out.success===true&&out.hostname==='schools-workspace-live.pages.dev'&&out.action==='application_portal';
+  return isApplicationChallenge(out,portalHost);
  },
  async rpc(action:string,p:{kind?:string,email?:string,applicationNumber?:string,contactType?:string,target?:string,token?:string,session?:string,step?:number,input?:Record<string,unknown>}){
   if(action==='begin'&&!await publishedTarget(p.kind??'',p.target??''))return null;
