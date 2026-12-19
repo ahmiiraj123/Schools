@@ -1,5 +1,6 @@
 import {ensureStudentExamStyle,loadStudentExamSchedules,studentResultMarkup} from './school-student-exams.mjs?v=1';
-import {downloadExamResultCard} from './school-exam-result-card.mjs?v=2';
+import {downloadExamResultCard} from './school-exam-result-card.mjs?v=report-design-3';
+import {samePublishedMarks} from './school-result-verifier.mjs?v=1';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const array=x=>Array.isArray(x)?x:[];
 const option=(id,label)=>'<option value="'+esc(id)+'">'+esc(label)+'</option>';
@@ -105,7 +106,7 @@ function paperChoices(subjects){
  if(!subjects.length)return '<p class="empty">No more subjects are assigned to this class.</p>';
  return '<fieldset class="exam-paper-choices"><legend>Subjects and dates (your local time)</legend>'+subjects.map(s=>'<div class="exam-paper-choice"><label class="exam-check-label"><input type="checkbox" name="subject" value="'+esc(s.id)+'"> '+esc(s.name)+'</label><label data-paper-time hidden>'+esc(s.name)+' date and time<input type="datetime-local" name="when-'+esc(s.id)+'" disabled></label></div>').join('')+'</fieldset>';
 }
-export async function mountSchoolExams(root,{active,editable,teacher,owner,read,write,publishDates,review,loadClasses,loadSubjects,loadMarks,loadStudents,correction,reschedule,errorText,schoolName,student=false}){
+export async function mountSchoolExams(root,{active,editable,teacher,owner,read,write,publishDates,review,loadClasses,loadSubjects,loadMarks,loadStudents,correction,reschedule,errorText,schoolName,student=false,issueProof=null,resolveProof=null}){
  let exams=[],selected=null,selectedPaper=null,offset=0,markOffset=0,sequence=0,busy=false,more=false;
  student=student&&!editable&&!teacher&&!owner;
  if(student)ensureStudentExamStyle(root.ownerDocument);
@@ -316,7 +317,24 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
    const cards=await examReportCards(exam,loadMarks);
    if(!active())return;
    if(!cards.length){say('No released marks are available to download.');return;}
-   if(cards.length===1){await downloadExamResultCard({...cards[0],exam,schoolName});say('Result card ready.');return;}
+   if(cards.length===1){
+    let verification;
+    if(student&&issueProof&&resolveProof){
+     try{
+      const proof=await issueProof(exam);
+      if(!/^[0-9a-f]{64}$/.test(proof?.token??'')||typeof proof?.reference!=='string')throw Error('Proof unavailable');
+      const snapshot=await resolveProof(proof.token);
+      if(!active())return;
+      if(!snapshot||snapshot.exam_id!==exam.id||snapshot.reference!==proof.reference||!samePublishedMarks(cards[0].rows,snapshot.subjects)){
+       say('These marks changed while preparing the PDF. Refresh Results and download again.');return;
+      }
+      const url=new URL('/verify-result.html',location.origin);url.hash='result-proof='+proof.token;
+      verification={reference:proof.reference,url:url.href};
+     }catch{if(active())say('Could not issue a verification QR. Please try downloading again.');return;}
+    }
+    if(active())await downloadExamResultCard({...cards[0],exam,schoolName,verification});
+    say('Result card ready.');return;
+   }
    say('');
    dialog.innerHTML='<dialog class="exam-editor" aria-labelledby="exam-report-title"><form><h2 id="exam-report-title">Download result card</h2><p>'+esc(exam.name)+' · '+esc(exam.class_name)+'</p><label>Student<select name="student" required>'+option('','Choose student')+cards.map((c,i)=>option(i,c.studentName)).join('')+'</select></label><div class="row"><button class="action" type="submit">Download PDF</button>'+button('cancel','Cancel')+'</div><p data-report-status role="status"></p></form></dialog>';
    const d=dialog.querySelector('dialog'),f=d.querySelector('form');d.showModal();
