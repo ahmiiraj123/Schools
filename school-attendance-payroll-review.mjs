@@ -1,4 +1,4 @@
-import {payrollMonthBounds,payrollTotals} from './school-payroll-month.mjs?v=1';
+import {payrollMonthBounds,payrollTotals,payrollMonthLabel} from './school-payroll-month.mjs?v=1';
 const UUID=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const bases={monthly:'Monthly',per_day:'Per day',per_hour:'Per hour',per_period:'Per period'};
 const num=v=>(typeof v==='number'||typeof v==='string'&&/^\d+$/.test(v))&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
@@ -93,7 +93,7 @@ export async function mountAttendancePayrollReview(root,{
  }
  function display(data,scope){
   const lines=Array.isArray(data?.lines)?data.lines:[],known=new Map(roster.map(r=>[r.id,r.name])),section=e('section','','card stack'),heading=e('div','','attendance-payroll-preview-heading');
-  heading.append(e('h3','Month review'),e('p',String(data?.starts_on||scope.month)+' to '+String(data?.ends_on||scope.month)+' · '+currency,'muted'));section.append(heading);
+  heading.append(e('h3','Month review'),e('p',(payrollMonthLabel(scope.month)??scope.month)+' · '+currency,'muted'));section.append(heading);
   const cash=value=>num(value)===null?'Not available':new Intl.NumberFormat(undefined,{style:'currency',currency,minimumFractionDigits:minorDigits,maximumFractionDigits:minorDigits}).format(Number(value)/10**minorDigits);
   const totals=attendancePayrollReady(data,scope,today())?payrollTotals(lines):null;
   if(totals){
@@ -165,3 +165,4 @@ export async function mountAttendancePayrollReview(root,{
  }
  locks();await rosterFetch();
 }
+
