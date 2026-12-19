@@ -33,8 +33,8 @@ function field(form,label,name,type,options={}){
  if(type!=='textarea'&&type!=='select')input.type=type;
  Object.assign(input,{name,required:true},options);return input;
 }
-async function formGuard(form,{sitekey,action,submit,success,verifyResult,onClosed}){
- const spot=add(form,'div'),button=add(form,'button','Submit application'),message=add(form,'p');
+async function formGuard(form,{sitekey,action,submit,success,verifyResult,onClosed,buttonLabel='Submit application'}){
+ const spot=add(form,'div'),button=add(form,'button',buttonLabel),message=add(form,'p');
  message.setAttribute('role','status');button.type='submit';button.disabled=true;
  let token='',provider,id,busy=false,complete=false;
  const sync=()=>button.disabled=busy||complete||!validChallenge(token);
@@ -67,11 +67,36 @@ async function init(){
  function request(edge,body){
   return fetch(host+'/functions/v1/'+edge,{method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify(body),signal:AbortSignal.timeout(15000)}).then(async r=>{if(!r.ok){const info=await r.json().catch(()=>null);throw Object.assign(Error('unavailable'),{status:r.status,nextOpeningDate:info?.nextOpeningDate??null});}return r.json();});
  }
+ function trackedEntry(container,kind,choices){
+  const trackingKey=config.applicationPortalSiteKey;
+  if(!siteKeyOK(trackingKey))return false;
+  const form=add(container,'form'),email=field(form,'Email for your application','email','email',{maxLength:254,autocomplete:'email'});
+  let contact=null;
+  if(kind==='admission'){
+   contact=field(form,'Who is applying?','contact','select');add(contact,'option','Choose one').value='';
+   add(contact,'option','Guardian applying for a student under 18').value='guardian';
+   add(contact,'option','Applicant aged 18 or above').value='self';
+   add(form,'p','For a student under 18, use the guardian’s own email. We verify it before opening the application.');
+  }
+  let target=null;
+  if(kind==='admission'){
+   target=field(form,'Preferred branch','target','select');add(target,'option','Choose a branch').value='';
+   for(const b of choices)if(uuid(b.id))add(target,'option',b.name).value=b.id;
+  }
+  const lookup=add(container,'a','Track an existing application');lookup.href='./application-status.html';
+  void formGuard(form,{sitekey:trackingKey,action:'application_portal',buttonLabel:'Send a verification link',success:'If the address can receive mail, we’ll send a link to verify it and start your private application.',
+   submit:(_data,challenge)=>request('schools-application-portal',{action:'begin',kind,email:email.value,
+    contactType:contact?.value??'self',target:target?.value??choices[0]?.id,challenge}),
+   verifyResult:r=>r?.accepted===true});
+  return true;
+ }
  async function loadAdmissions(){
   const read=await request('schools-public-admissions',{action:'options'});
   if(read?.enabled===true&&read.open===false){admissions.textContent=closedNotice(read.nextOpeningDate);return;}
   if(!admissionReady(read)){admissions.textContent='Applications are temporarily unavailable. Please check with your branch office.';return;}
-  const mount=document.getElementById('admissions-form'),form=add(mount,'form');
+  const mount=document.getElementById('admissions-form');
+  if(trackedEntry(mount,'admission',goodBranches(read.branches))){admissions.textContent='Apply privately in a few steps and track your application online.';return;}
+  const form=add(mount,'form');
   admissions.textContent='Send an admissions enquiry. This is not an offer of a school place. An adult should provide their own contact details.';
   const branch=field(form,'Preferred branch','branch','select');add(branch,'option','Choose a branch').value='';
   for(const b of goodBranches(read.branches))add(branch,'option',b.name).value=b.id;
@@ -103,7 +128,7 @@ async function init(){
    const disclosure=add(card,'details');add(disclosure,'summary','Apply online');
    disclosure.addEventListener('toggle',()=>{
     if(!disclosure.open||disclosure.dataset.started)return;
-    disclosure.dataset.started='true';const form=add(disclosure,'form');
+    disclosure.dataset.started='true';if(trackedEntry(disclosure,'job',[v]))return;const form=add(disclosure,'form');
     field(form,'Your name','name','text',{maxLength:100,autocomplete:'name'});
     field(form,'Email address','email','email',{maxLength:254,autocomplete:'email'});
     field(form,'Short introduction','message','textarea',{maxLength:2000,required:false,rows:4});
