@@ -64,7 +64,7 @@ function compare(el,changes,bases){
  }
  return group;
 }
-export async function mountStudentProfile(root,{call,current,studentId=null,own=false,sendGuardian=null,onDeleted=null,errorText=()=>'Unable to load the student profile.'}){
+export async function mountStudentProfile(root,{call,current,studentId=null,own=false,decorateAvatar=null,sendGuardian=null,onDeleted=null,errorText=()=>'Unable to load the student profile.'}){
  const {el,button,nodeStatus}=ui(root);
  const args=own?{}:{p_student_id:studentId};
  let generation=0;
@@ -82,7 +82,7 @@ export async function mountStudentProfile(root,{call,current,studentId=null,own=
   const header=el('section','','card student-profile-hero');
   const display=String(profile.display_name??'Student profile');
   const initials=display.trim().split(/\s+/u).filter(Boolean).slice(0,2).map(word=>[...word][0].toLocaleUpperCase()).join('')||'?';
-  const avatar=el('span',initials,'student-profile-avatar');avatar.setAttribute('aria-hidden','true');
+  const avatar=el('span',initials,'student-profile-avatar');avatar.setAttribute('aria-hidden','true');if(own&&typeof decorateAvatar==='function')decorateAvatar(avatar);
   const identity=el('div');identity.append(el('p','Student profile','eyebrow'),el('h2',display));
   header.append(avatar,identity);info.append(header);
   const facts=el('section','','card student-profile-facts');
