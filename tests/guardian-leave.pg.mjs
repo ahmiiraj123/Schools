@@ -66,6 +66,7 @@ await db.exec(original.slice(original.indexOf('create function public.schools_re
 await db.exec(`revoke all on function public.schools_review_student_leave(uuid,uuid,text) from public,anon;
  grant execute on function public.schools_review_student_leave(uuid,uuid,text),schools_private.review_student_leave(uuid,uuid,text) to authenticated;`);
 await db.exec(file('20261219011400_schools_guardian_leave_requests.sql'));
+await db.exec(file('20261219012400_schools_guardian_batch_leave.sql'));
 const dates=(await db.query("select current_date::text today,(current_date+1)::text day1,(current_date+2)::text day2,(current_date+3)::text day3,(current_date-1)::text yesterday")).rows[0];
 const actor=(user,role='authenticated')=>db.exec(`reset role;set test.uid='${user}';set role ${role}`);
 const req=(child=A,from=dates.day1,to=dates.day2,clock=null,school=S,reason='Family reason')=>
@@ -100,6 +101,29 @@ await actor(id(30));assert.equal((await approve(enrollment.id)).status,'approved
 await actor(P);assert.equal((await list()).requests[0].status,'approved');
 const row=(await (async()=>{await db.exec('reset role');return db.query('select requested_by::text, status from schools_private.student_leave where id=$1',[enrollment.id]);})()).rows[0];
 assert.deepEqual(row,{requested_by:P,status:'approved'});
+const batch=(ids,from=dates.day3,to=dates.day3,clock=null,school=S)=>db.query(
+ 'select public.schools_request_guardian_leave_batch($1,$2,$3,$4,$5,$6) d',[school,ids,from,to,clock,'Shared family reason']).then(x=>x.rows[0].d);
+await actor(P);
+for(const ids of [[],[A,A],[A,null],Array(21).fill(A)])await assert.rejects(batch(ids),invalid);
+await assert.rejects(batch([F,A]),denied);
+assert.equal((await list(A)).requests.length,1,'a valid first child must roll back on unverified second child');
+await assert.rejects(batch([E,A]),denied);
+await assert.rejects(batch([A],dates.day3,dates.day3,null,T),denied);
+await assert.rejects(batch([A,B],dates.today,dates.today),invalid);
+await req(B,dates.day3,dates.day3);
+await assert.rejects(batch([B,A]),{code:'23505'});
+assert.equal((await list(A)).requests.length,1,'first insert must roll back when a later UUID overlaps');
+const day4=(await db.query("select (current_date+4)::text d")).rows[0].d;
+const multi=await batch([B,A],day4,day4);
+assert.deepEqual(multi.requests.map(r=>[r.student_id,r.status]),[[A,'pending'],[B,'pending']]);
+await assert.rejects(approve(multi.requests[0].id),denied);
+await actor(id(30));
+assert.equal((await approve(multi.requests[0].id)).status,'approved');
+await actor(P);
+assert.equal((await list(A)).requests.find(r=>r.id===multi.requests[0].id).status,'approved');
+assert.equal((await list(B)).requests.find(r=>r.id===multi.requests[1].id).status,'pending');
+await actor(P,'anon');await assert.rejects(batch([B]),denied);
+await db.exec('reset role');
 await db.exec(`delete from schools_private.guardians where student_id='${A}' and guardian_user_id='${P}'`);
 await actor(P);await assert.rejects(list(),denied);await assert.rejects(req(),denied);
 await actor(Q);await assert.rejects(req(),denied);

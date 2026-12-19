@@ -12,35 +12,40 @@ class Fake{
  addEventListener(name,fn){this.listeners[name]=fn;}
 }
 const wait=()=>new Promise(r=>setImmediate(r));
-test('multiple children require deliberate selection and leave adapter never exposes approving',async()=>{
+const descendants=n=>[n,...n.children.flatMap(descendants)];
+test('multi-child selection is explicit and history selection remains independent',async()=>{
  const root=new Fake('main'),calls=[],mounted=[];
  await mountGuardianLeave(root,{call:async(method,arg)=>{
   calls.push([method,arg]);
   if(method.endsWith('children'))return [first,second];
   if(method==='schools_guardian_leave_workspace')return {today:'2026-12-19',time_zone:'UTC',requests:[],can_review:true};
-  return {id:requestId,status:'pending'};
+  return {requests:arg.p_student_ids.map((student_id,i)=>({student_id,id:i?requestId:first.id,status:'pending'}))};
  },mountForm:async(_,opt)=>mounted.push(opt)});
- const select=root.children[0].children[0].children[0];
- assert.equal(mounted.length,0);assert.equal(select.value,'');
- select.value=second.id;select.listeners.change();await wait();
+ const nodes=descendants(root),boxes=nodes.filter(n=>n.type==='checkbox'),select=nodes.find(n=>n.tag==='select');
  assert.equal(mounted[0].reviewAllowed,false);
- assert.equal((await mounted[0].rpc('schools_student_leave_workspace')).can_review,false);
+ await assert.rejects(mounted[0].rpc('schools_request_student_leave_range'),/Select between/);
  await assert.rejects(mounted[0].rpc('schools_review_student_leave',{p_request_id:requestId}));
- await mounted[0].rpc('schools_request_student_leave_range',{p_student_id:first.id,p_day:'2026-12-20',p_ends_on:'2026-12-22'});
+ boxes[1].checked=true;boxes[0].checked=true;boxes[0].listeners.change();
+ select.value=second.id;select.listeners.change();await wait();
+ assert.equal((await mounted[1].rpc('schools_student_leave_workspace')).can_review,false);
+ await mounted[1].rpc('schools_request_student_leave_range',{p_student_id:requestId,p_day:'2026-12-20',p_ends_on:'2026-12-22'});
  assert.deepEqual(calls,[
   ['schools_guardian_attendance_children',{}],
   ['schools_guardian_leave_workspace',{p_student_id:second.id}],
-  ['schools_request_guardian_leave_range',{p_student_id:second.id,p_day:'2026-12-20',p_ends_on:'2026-12-22',p_from_time:null,p_reason:null}]
+  ['schools_request_guardian_leave_batch',{p_student_ids:[first.id,second.id],p_day:'2026-12-20',p_ends_on:'2026-12-22',p_from_time:null,p_reason:null}]
  ]);
+ assert.ok(nodes.some(n=>n.textContent==='2 separate pending requests were sent.'));
 });
-test('single child auto opens, unconfirmed submissions fail, and a revoked link hides names and clears forms',async()=>{
+test('single child name shows and is selected by default; revoked access clears it',async()=>{
  const root=new Fake('main'),views=[];let fail=false;
- await mountGuardianLeave(root,{call:async method=>{
+ await mountGuardianLeave(root,{call:async(method,args)=>{
   if(method.endsWith('children'))return [first];
   if(fail)throw Object.assign(Error('private failure text'),{code:'42501'});
-  return {id:requestId,status:'approved'};
+  assert.deepEqual(args.p_student_ids,[first.id]);
+  return {requests:[{student_id:first.id,id:requestId,status:'approved'}]};
  },mountForm:async(_,opt)=>views.push(opt)});
- assert.equal(views.length,1);assert.equal(root.children[0].hidden,true);
+ assert.equal(views.length,1);assert.equal(root.children[0].hidden,false);
+ assert.ok(descendants(root).some(n=>n.tag==='strong'&&n.textContent===first.display_name));
  await assert.rejects(views[0].rpc('schools_request_student_leave_range'),/could not be confirmed/);
  fail=true;await assert.rejects(views[0].rpc('schools_student_leave_workspace'),{code:'42501'});
  assert.equal(views[0].current(),false);
