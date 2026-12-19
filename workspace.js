@@ -141,7 +141,7 @@ function resetSession(reason='',clearRemembered=true){
  tabSession.clear();authSession=null;refreshRun=null;tokenHistory.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
  releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;state.teacherActions=null;state.teacherActionsLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;state.learningView='assignments';
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
- $('login').reset();if(host)$('login').querySelector('button[type=submit]').disabled=false;$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;$('my-profile').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
+ $('login').reset();if(host)$('login').querySelector('button[type=submit]').disabled=false;$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;$('my-profile').hidden=true;if($('mobile-account'))$('mobile-account').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
 }
 class ApiError extends Error{constructor(status,code,serverMessage){super('Request failed');this.status=status;this.code=code;this.serverMessage=serverMessage}}
 async function apiRaw(route,{method='GET',body,token=state.token,timeoutMs=10000,signal}={}){
@@ -750,6 +750,12 @@ function renderNav(){
  profile.hidden=!state.token||!list.includes('My profile');
  if(!profile.hidden&&state.screen==='My profile')profile.setAttribute('aria-current','page');
  else profile.removeAttribute('aria-current');
+ const mobileAccount=$('mobile-account');
+ if(mobileAccount){
+  mobileAccount.hidden=!state.token||!profile.hidden||!list.includes('Security');
+  if(!mobileAccount.hidden&&state.screen==='Security')mobileAccount.setAttribute('aria-current','page');
+  else mobileAccount.removeAttribute('aria-current');
+ }
  const nav=$('nav'),priorGroup=nav.querySelector?.('[data-school-nav-group][open]')?.getAttribute?.('data-school-nav-group');
  const grouped=schoolNavigationGroups(list,inPlatform());
  const activeGroup=grouped.find(x=>x.group&&x.items.some(isCurrentNavPanel))?.group;
@@ -2748,11 +2754,15 @@ $('my-profile').addEventListener('click',()=>{
  if(!state.token||!entries().includes('My profile'))return;
  drawer(false);return openPage('My profile');
 });
+$('mobile-account')?.addEventListener('click',()=>{
+ if(!state.token||!entries().includes('Security'))return;
+ drawer(false);return openPage('Security');
+});
 $('signout').addEventListener('click',()=>{const token=state.token;resetSession('You signed out.');void revoke(token);$('email').focus()});
 $('tenant').addEventListener('change',e=>switchTenant(e.target.value));
 $('open-nav').addEventListener('click',()=>drawer(!$('sidebar').classList.contains('open')));
 $('close-nav').addEventListener('click',()=>{drawer(false);$('open-nav').focus()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('sidebar').classList.contains('open')){drawer(false);$('open-nav').focus()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&$('sidebar').classList.contains('open')){drawer(false);$('open-nav').focus()}});
 $('workspace').addEventListener('change',e=>{
  if(e.target.id==='day'&&e.target.value){state.date=e.target.value;state.page.Attendance=0;void openPage('Attendance');return;}
  if(e.target.id!=='subject-class-filter'||state.screen!=='Subjects'||!can.Timetable())return;

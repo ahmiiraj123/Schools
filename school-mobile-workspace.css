@@ -17,7 +17,7 @@
 }
 
 /* Phone refinements for the secure workspace. Leave desktop sizing and print layout unchanged. */
-@media screen and (max-width: 640px) {
+@media screen and (max-width: 720px) {
   .shell, .content, .main, #screen, #screen :is(.card, .grid, .stack, .row, fieldset) {
     min-inline-size: 0;
   }
@@ -99,4 +99,75 @@
   :is(#screen, dialog[open]) .scroll > table {
     overflow-wrap: normal;
   }
+}
+
+/* The phone toolbar is intentionally just navigation and the current account. */
+.school-mobile-controls, .top .school-mobile-account { display: none; }
+@media screen and (max-width: 720px) {
+  .content > .top:has(#open-nav:not([hidden])) {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    min-block-size: 60px;
+    padding-block: .5rem;
+    padding-inline: max(.75rem, env(safe-area-inset-left)) max(.75rem, env(safe-area-inset-right));
+    box-shadow: 0 2px 10px #1724380b;
+  }
+  .top:has(#open-nav:not([hidden])) :is(.school-top-brand, .school-top-context),
+  .top:has(#open-nav:not([hidden])) :is(#choose-school, #choose-branch, #schools-install, #set-authenticator, .school-signout-slot) {
+    display: none;
+  }
+  .top .school-account-actions { display: inline-flex; }
+  .top #open-nav {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    padding: 0;
+    border-color: #dbe5eb;
+    border-radius: 12px;
+    background: #f5f8fa;
+    color: #263b52;
+  }
+  .top :is(#my-profile, #mobile-account) { inline-size: 44px; block-size: 44px; }
+  .top .school-mobile-account:not([hidden]) { display: grid; }
+  .side .school-mobile-controls:has(#mobile-workspace-actions :is(button:not([hidden]))){ display: block; }
+  .school-mobile-controls {
+    border: 1px solid #3c4c69;
+    border-radius: 12px;
+    margin: .6rem 6px .8rem;
+  }
+  .school-mobile-controls summary {
+    padding: .65rem .75rem;
+    min-height: 44px;
+    color: #f1f5ff;
+  }
+  .school-mobile-controls[open] summary { border-bottom: 1px solid #3c4c69; }
+  #mobile-workspace-actions { display: grid; gap: 6px; padding: 8px; }
+  #mobile-workspace-actions > button,
+  #mobile-workspace-actions #signout {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-block-size: 44px;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #mobile-workspace-actions .school-signout-slot {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+  }
+  #mobile-workspace-actions .school-signout-slot:has(#signout[hidden]) { display: none; }
+  #mobile-workspace-actions #signout {
+    position: static;
+    justify-content: flex-start;
+    border-radius: 8px;
+    box-shadow: none;
+  }
+  #mobile-workspace-actions .school-signout__label { opacity: 1; transform: none; }
+  #screen :is(.card, .tile, .note, .head) { min-inline-size: 0; overflow-wrap: anywhere; }
+  #screen .scroll { max-inline-size: 100%; overscroll-behavior-inline: contain; }
 }
