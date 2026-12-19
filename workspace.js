@@ -596,6 +596,7 @@ async function setupOwnProfilePhoto(wrapper,run){
 }
 const read={
  'Lesson Feedback':studentOnly,'School Performance':()=>role('owner','administrator'),
+ 'Grade trend review':()=>role(...managers,'teacher'),
  'Student follow-ups':()=>role(...managers,'teacher'),
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
  'Leave':()=>role('student')||guardianOnly()||mayReviewStudentLeave(),
@@ -609,7 +610,7 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Action inbox','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','Security','My performance','Child Performance','Student follow-ups','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Website Stats','Academic settings','School Performance','School membership'];
+const sections=['Overview','Action inbox','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','Security','My performance','Child Performance','Student follow-ups','Grade trend review','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Website Stats','Academic settings','School Performance','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
  Classes:'classes',Students:'students','Student follow-ups':'attendance',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
@@ -618,7 +619,9 @@ const teacherPanelCode={
  'Family services':'family_services','Staff & leave':'staff_leave'
 };
 const teacherWorkspace=()=>role('teacher')&&!role(...managers);
-const teacherPanelAllowed=name=>!teacherWorkspace()||!teacherPanelCode[name]||state.teacherAccess?.panels.has(teacherPanelCode[name])===true;
+const teacherPanelAllowed=name=>!teacherWorkspace()||(name==='Grade trend review'?
+ state.teacherAccess?.panels.has('attendance')===true&&state.teacherAccess?.panels.has('exams')===true:
+ !teacherPanelCode[name]||state.teacherAccess?.panels.has(teacherPanelCode[name])===true);
 function refreshTeacherPanelAccess(reconcile=false){
  if(!state.token||!teacherWorkspace()||state.school?.gate?.access_allowed!==true)return Promise.resolve();
  const school=state.school.id, source=state.teacherAccessLoad=Symbol();
@@ -707,7 +710,7 @@ const schoolNavFolders=Object.freeze({
  Applications:['Admissions','Online admissions enquiries','Recruitment'],
  Academics:['Classes','My Class','Subjects','Timetable','Learning','Exams','Create Paper'],
  People:['Students','Teachers','Staff access'],
- Performance:['My performance','Child Performance','School Performance','Student follow-ups','Lesson Feedback'],
+ Performance:['My performance','Child Performance','School Performance','Student follow-ups','Grade trend review','Lesson Feedback'],
  'Attendance & Leave':['Attendance','Leave','Staff & leave','Staff time','Employee Attendance'],
  Finance:['Fees & finance','Payroll','School membership'],
  Services:['Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors'],
@@ -887,6 +890,25 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  releaseReports();state.screen=name;state.timetableView=scheduling?'schedule':'published';state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;rememberPanel();renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Grade trend review'){
+  const school=state.school.id,actor=state.account?.id,branch=state.branch?.id??null;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===actor&&
+   (state.branch?.id??null)===branch&&canOpenPanel(name);
+  const {mountCertifiedGradeTrends}=await import('./school-certified-grade-trends.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'Privately review scores from explicitly comparable published exams.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const guarded=(method,input)=>{if(!current())throw new ApiError(403);
+   return rpc('schools_grade_trend_'+method,{...input,p_school_id:school});};
+  await mountCertifiedGradeTrends(pane,{current,
+   workspace:(cls,subject)=>guarded('workspace',{p_class_id:cls,p_subject_id:subject,p_branch_id:branch}),
+   preview:(id,offset)=>guarded('preview',{p_series_id:id,p_branch_id:branch,p_offset:offset}),
+   certify:(cls,subject,title,rubric,papers,certified)=>guarded('certify',{p_class_id:cls,p_subject_id:subject,p_title:title,p_rubric_version:rubric,p_paper_ids:papers,p_certified:certified}),
+   disable:id=>guarded('disable',{p_series_id:id}),
+   errorText:error=>error.code==='22023'?'Select 3–8 released papers on different school dates within 120 days that use a shared rubric.':nameError(error)
+  });
+  return;
+ }
  if(name==='Student follow-ups'){
   const school=state.school.id, actor=state.account?.id, branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===actor&&
