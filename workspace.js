@@ -520,6 +520,7 @@ const role=(...names)=>state.members.some(m=>m.school_id===state.school?.id&&nam
 const teacherAction=key=>role('teacher')&&state.teacherActions?.has(key)===true;
 const mayCreatePaper=()=>role('owner')||teacherAction('create_paper');
 const mayReviewStudentLeave=()=>role('owner','administrator')||teacherAction('student_leave_decide');
+const guardianOnly=()=>role('parent')&&!state.members.some(m=>m.school_id===state.school?.id&&m.active!==false&&m.role!=='parent');
 const studentOnly=()=>role('student')&&!state.members.some(m=>m.school_id===state.school?.id&&m.active!==false&&m.role!=='student');
 const can={
  Classes:()=>role(...managers), Admissions:()=>role(...managers,'receptionist'),Students:()=>role(...managers),Attendance:()=>role(...managers,'teacher'),
@@ -593,9 +594,9 @@ const read={
  'My Class':studentOnly,
  'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
- 'Create Paper':mayCreatePaper,'Admissions':can.Admissions,'Students':()=>!studentOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
+ 'Create Paper':mayCreatePaper,'Admissions':can.Admissions,'Students':()=>!studentOnly()&&!guardianOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
- 'School settings':can['School settings'],'Public Website Settings':()=>role('owner'),'Website Stats':()=>role('owner'),'Recruitment':()=>role('owner','administrator'),'Online admissions enquiries':()=>role('owner','administrator'),'Academic settings':()=>!studentOnly(),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
+ 'School settings':can['School settings'],'Public Website Settings':()=>role('owner'),'Website Stats':()=>role('owner'),'Recruitment':()=>role('owner','administrator'),'Online admissions enquiries':()=>role('owner','administrator'),'Academic settings':()=>!studentOnly()&&!guardianOnly(),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
@@ -877,21 +878,35 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   });
   return;
  }
- if(name==='Overview'&&role('parent')&&!role(...employees,...managers,'student','owner','administrator')){
+ if(name==='Overview'&&guardianOnly()){
   const school=state.school.id,user=state.account?.id,branch=state.branch?.id??null;
-  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&(state.branch?.id??null)===branch&&role('parent');
-  const {mountParentOverview}=await import('./school-parent-overview.mjs?v=charts-1');if(!current())return;
-  screen.innerHTML=title(name,'Attendance and published marks for your linked students.');
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&(state.branch?.id??null)===branch&&guardianOnly();
+  const {mountParentOverview}=await import('./school-parent-overview.mjs?v=family-1');if(!current())return;
+  screen.innerHTML=title(name,'Your children’s school day, attendance, results and fees.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const allowed=new Set();
-  await mountParentOverview(pane,{current,go:target=>{if(current()&&target==='Attendance')void openPage(target);},
-   loadRoster:async()=>{if(!current())throw new ApiError(403);
-    const value=await rpc('schools_attendance_family_rollup',{p_school_id:school,p_branch_id:branch,p_day:new Date().toISOString().slice(0,10),p_limit:10,p_offset:0});
+  await mountParentOverview(pane,{current,go:target=>{if(current()&&['Classes','Attendance','Timetable','Fees & finance'].includes(target))void openPage(target);},
+   loadRoster:async()=>{
     if(!current())throw new ApiError(403);
-    for(const child of value?.roster??[])if(uuid(child.student_id))allowed.add(child.student_id);
-    return value;},
+    allowed.clear();
+    const children=await rpc('schools_guardian_attendance_children',{p_school_id:school});
+    if(!current())throw new ApiError(403);
+    if(!Array.isArray(children))throw new ApiError(502);
+    const roster=await Promise.all(children.filter(child=>uuid(child?.id)).map(async child=>{
+     try{
+      const data=await rpc('schools_guardian_attendance_summary',{p_school_id:school,p_student_id:child.id,p_anchor:null});
+      return {student_id:child.id,display_name:child.display_name,status:data?.days?.find(d=>d.date===data.today)?.status};
+     }catch(error){
+      if(error?.code==='42501'||[401,403].includes(error?.status))return null;
+      return {student_id:child.id,display_name:child.display_name};
+     }
+    }));
+    if(!current())throw new ApiError(403);
+    for(const child of roster)if(child)allowed.add(child.student_id);
+    return {roster:roster.filter(Boolean)};
+   },
    loadResults:id=>{if(!current()||!allowed.has(id))throw new ApiError(403);
-    return rpc('schools_assessment_performance',{p_school_id:school,p_branch_id:branch,p_student_id:id,p_limit:8,p_offset:0});}
+    return rpc('schools_assessment_performance',{p_school_id:school,p_branch_id:null,p_student_id:id,p_limit:8,p_offset:0});}
   });
   return;
  }
@@ -1093,6 +1108,19 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   return;
  }
  if(name==='My Class'){await studentClassPage(run,notice);return;}
+ if(name==='Classes'&&guardianOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen==='Classes'&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
+  const {mountGuardianClasses}=await import('./school-guardian-classes.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title('Classes','See the classes your linked children are enrolled in.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await mountGuardianClasses(pane,{current,initial:state.classDetail,read:()=>{
+   if(!current())throw new ApiError(403);
+   return rpc('schools_guardian_classes',{p_school_id:school});
+  }});
+  return;
+ }
  if(name==='Classes'){await classDirectoryPage(run,notice,state.classDetail,offset);return;}
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
@@ -1165,6 +1193,20 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
       return rpc(method,{p_school_id:school,p_student_id:null,p_branch_id:null,p_limit,p_offset});}})
    ]);
   }catch(error){if(current())attendance.textContent=nameError(error);}
+  return;
+ }
+ if(name==='Attendance'&&guardianOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen==='Attendance'&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
+  const {mountGuardianAttendanceCalendar}=await import('./school-guardian-attendance.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title('Attendance','See monthly attendance and individual lesson marks for your linked children.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const allowed=new Set(['schools_guardian_attendance_children','schools_guardian_attendance_summary','schools_guardian_attendance_day']);
+  await mountGuardianAttendanceCalendar(pane,{current,errorText:nameError,call:(method,params={})=>{
+   if(!current()||!allowed.has(method))throw new ApiError(403);
+   return rpc(method,{...params,p_school_id:school});
+  }});
   return;
  }
  if(name==='Attendance'&&role('student')&&!can.Attendance()){
@@ -1274,6 +1316,34 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   }catch{if(active()&&$('staff-time-import'))$('staff-time-import').textContent='Staff time import could not load.';}
  }
  return;
+ }
+ if(name==='Fees & finance'&&guardianOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
+  const {mountParentFees}=await import('./school-parent-fees.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'View monthly bills and any remaining balance for your linked children.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  await mountParentFees(pane,{active:current,read:(studentId=null,offset=0)=>{
+   if(!current()||(studentId!==null&&!uuid(studentId))||!Number.isSafeInteger(offset)||offset<0)throw new ApiError(403);
+   return rpc('schools_parent_fee_overview',{p_school_id:school,p_student_id:studentId,p_offset:offset});
+  }});
+  return;
+ }
+ if(name==='Timetable'&&guardianOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
+  const {mountGuardianTimetable}=await import('./school-guardian-timetable.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'See the published daily schedule for your linked children.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const allowed=new Set(['schools_guardian_attendance_children','schools_guardian_timetable_day']);
+  const cleanup=await mountGuardianTimetable(pane,{current,errorText:nameError,call:(method,params={})=>{
+   if(!current()||!allowed.has(method))throw new ApiError(403);
+   return rpc(method,{...params,p_school_id:school});
+  }});
+  if(current())reportCleanup=cleanup;else if(typeof cleanup==='function')cleanup();
+  return;
  }
  if(name==='Timetable'&&studentOnly()){
   const school=state.school.id;
