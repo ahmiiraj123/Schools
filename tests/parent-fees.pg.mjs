@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {parentFeeStatus} from '../school-parent-fees.mjs';
 const migration=readFileSync(new URL('../supabase/migrations/20261219011100_schools_parent_fee_overview.sql',import.meta.url),'utf8');
+const paymentMigration=readFileSync(new URL('../supabase/migrations/20261219012600_schools_parent_fee_documents.sql',import.meta.url),'utf8');
 const db=new PGlite();
 const id=n=>'12345678-1234-1234-1234-'+String(n).padStart(12,'0');
 const a=id(1),b=id(2),guardian=id(3),child=id(4),unlinked=id(5),draft=id(6),outsider=id(7);
@@ -11,6 +12,7 @@ create role anon; create role authenticated; create role service_role;
 create schema auth; create schema schools_private;
 create type school_role as enum ('parent','owner');
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create table public.school_memberships(school_id uuid,user_id uuid,role school_role,active boolean);
 create table public.parent_role(school uuid,actor uuid);
 create function schools_private.has_role(s uuid,roles school_role[]) returns boolean language sql stable as $$select exists(select from public.parent_role p where p.school=s and p.actor=auth.uid() and 'parent'=any(roles))$$;
 create function schools_private.can_read_fee(s uuid,p uuid) returns boolean language sql stable as $$select true$$;
@@ -23,7 +25,15 @@ await db.query("insert into school_students values($1,$3,'Linked'),($1,$4,'Unlin
 await db.query('insert into schools_private.guardians values($1,$2,$3,now()),($1,$4,$3,null)',[a,child,guardian,draft]);
 await db.query("insert into school_fee_balances(school_id,student_id,billing_month,label,due_date,currency,minor_digits,amount_minor,paid_minor,outstanding_minor) select $1,$2,d::date,'Monthly fee',d::date,'GBP',2,1000,500,500 from generate_series(date '2025-01-01',date '2026-01-01',interval '1 month') d",[a,child]);
 await db.query("insert into school_fee_balances(school_id,student_id,billing_month,label,due_date,currency,minor_digits,amount_minor,paid_minor,outstanding_minor) values($1,$2,null,'One-off',now(),'PKR',2,10000,2000,8000),($1,$3,now(),'Unlinked',now(),'GBP',2,8000,0,8000)",[a,child,unlinked]);
+await db.exec(`
+create table school_fee_invoices as select school_id,student_id,id,billing_month from school_fee_balances;
+create function schools_private.fee_invoice_document(s uuid,i uuid) returns jsonb language sql as $$
+ select jsonb_build_object('invoice_id',b.id,'outstanding_minor',b.outstanding_minor,'bank',case when b.outstanding_minor>0 then jsonb_build_object('account','synthetic') end)
+ from public.school_fee_balances b where b.school_id=s and b.id=i $$;
+`);
+await db.query("insert into school_memberships values($1,$3,'parent',true),($2,$3,'parent',true)",[a,b,guardian]);
 await db.exec(migration);
+await db.exec(paymentMigration);
 const login=async(user,role='authenticated')=>{
  await db.exec('reset role');
  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user??'']);
@@ -35,14 +45,29 @@ assert.deepEqual((await read()).children,[{student_id:child,display_name:'Linked
 assert.deepEqual((await read()).totals,[]);
 const first=await read(a,child);
 assert.equal(first.bills.length,12);assert.equal(first.has_more,true);
-assert.equal(first.bills[0].billing_month,'2026-01-01');assert.equal(first.bills[0].id,undefined);
+assert.equal(first.bills[0].billing_month,'2026-01-01');assert.ok(first.bills[0].id);
 assert.deepEqual(first.totals.map(x=>[x.currency,x.outstanding_minor]),[['GBP','6500'],['PKR','8000']]);
 assert.deepEqual(parentFeeStatus(first.bills[0]),['part-paid','Part-paid']);
 const second=await read(a,child,12);
 assert.equal(second.bills.length,1);assert.equal(second.has_more,false);assert.deepEqual(second.totals,first.totals);
 for(const [s,p] of [[a,unlinked],[a,draft],[b,child]])await assert.rejects(()=>read(s,p),{code:'42501'});
 await assert.rejects(()=>read(a,child,13),{code:'22023'});
+const invoice=first.bills[0].id;
+const doc=async(s=a,p=child,i=invoice)=>(await db.query('select schools_parent_fee_document($1,$2,$3) x',[s,p,i])).rows[0].x;
+assert.deepEqual(await doc(),{invoice_id:invoice,student_id:child,outstanding_minor:500,bank:{account:'synthetic'}});
+for(const args of [[a,unlinked,invoice],[a,draft,invoice],[b,child,invoice],[a,child,id(99)]])await assert.rejects(()=>doc(...args),{code:'42501'});
+await db.exec('reset role');const sibling=id(8);
+await db.query("insert into school_students values($1,$2,'Linked sibling')",[a,sibling]);
+await db.query("insert into schools_private.guardians values($1,$2,$3,now())",[a,sibling,guardian]);
+await db.query("update school_fee_balances set outstanding_minor=0 where id=$1",[invoice]);
+await login(guardian);
+await assert.rejects(()=>doc(a,sibling,invoice),{code:'42501'});
+assert.deepEqual(await doc(),{invoice_id:invoice,student_id:child,outstanding_minor:0,bank:null});
+await db.exec('reset role');
+await db.query('update schools_private.guardians set verified_at=now()+interval \'1 day\' where student_id=$1',[child]);
+await login(guardian);
+await assert.rejects(()=>doc(),{code:'42501'});
 await login(outsider);await assert.rejects(()=>read(a,child),{code:'42501'});
-await login(null,'anon');await assert.rejects(()=>read(a,child),{code:'42501'});
+await login(null,'anon');await assert.rejects(()=>read(a,child),{code:'42501'});await assert.rejects(()=>doc(),{code:'42501'});
 await db.close();
 console.log('Parent fees: scoped verified selector, monetary privacy, totals, pagination and access denied cases passed.');
