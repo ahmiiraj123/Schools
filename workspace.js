@@ -596,10 +596,11 @@ async function setupOwnProfilePhoto(wrapper,run){
 }
 const read={
  'Lesson Feedback':studentOnly,'School Performance':()=>role('owner','administrator'),
+ 'Student follow-ups':()=>role(...managers,'teacher'),
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
  'Leave':()=>role('student')||guardianOnly()||mayReviewStudentLeave(),
  'My profile':schoolOwnProfileAllowed,'Security':()=>!!state.token&&!!state.account,'My performance':()=>role('student','teacher'),
- 'My Class':studentOnly,'Child Performance':guardianOnly,
+ 'My Class':studentOnly,'Child Performance':guardianOnly,'Action inbox':guardianOnly,
  'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
  'Create Paper':mayCreatePaper,'Admissions':can.Admissions,'Students':()=>!studentOnly()&&!guardianOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
@@ -608,10 +609,10 @@ const read={
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
  'Exams':()=>role(...academics,'teacher','student','parent'),Library:()=>true,Transport:()=>role(...transporters,'driver','student','parent')
 };
-const sections=['Overview','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','Security','My performance','Child Performance','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Website Stats','Academic settings','School Performance','School membership'];
+const sections=['Overview','Action inbox','Classes','My Class','Subjects','Teachers','Admissions','Online admissions enquiries','Students','My profile','Security','My performance','Child Performance','Student follow-ups','Lesson Feedback','Leave','Attendance','Timetable','Learning','Exams','Create Paper','Fees & finance','Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors','Staff & leave','Recruitment','Staff time','Employee Attendance','Payroll','Staff access','School settings','Public Website Settings','Website Stats','Academic settings','School Performance','School membership'];
 const schoolModuleFlags={'Library':'library','Transport':'transport','Inventory':'inventory','Visitors':'visitors','Canteen':'canteen','Hostel':'hostel'};
 const teacherPanelCode={
- Classes:'classes',Students:'students',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
+ Classes:'classes',Students:'students','Student follow-ups':'attendance',Attendance:'attendance',Timetable:'timetable',Learning:'learning',Exams:'exams',
  'Academic settings':'academic_settings','Student records':'academic_reports','Staff time':'staff_time',Library:'library',
  'Calendar':'calendar_progression',Canteen:'canteen',Transport:'transport',Payroll:'payroll',
  'Family services':'family_services','Staff & leave':'staff_leave'
@@ -706,7 +707,7 @@ const schoolNavFolders=Object.freeze({
  Applications:['Admissions','Online admissions enquiries','Recruitment'],
  Academics:['Classes','My Class','Subjects','Timetable','Learning','Exams','Create Paper'],
  People:['Students','Teachers','Staff access'],
- Performance:['My performance','Child Performance','School Performance','Lesson Feedback'],
+ Performance:['My performance','Child Performance','School Performance','Student follow-ups','Lesson Feedback'],
  'Attendance & Leave':['Attendance','Leave','Staff & leave','Staff time','Employee Attendance'],
  Finance:['Fees & finance','Payroll','School membership'],
  Services:['Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors'],
@@ -886,6 +887,25 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  releaseReports();state.screen=name;state.timetableView=scheduling?'schedule':'published';state.classDetail=['Classes','Attendance'].includes(name)&&uuid(classId)?classId:null;rememberPanel();renderNav();const run=++state.epoch;const offset=state.page[name]??0;
  screen.innerHTML=title(name,'')+'<p class="muted" role="status">Loading school records…</p>';
  try{
+ if(name==='Student follow-ups'){
+  const school=state.school.id, actor=state.account?.id, branch=state.branch?.id??null;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===actor&&
+   (state.branch?.id??null)===branch&&canOpenPanel(name);
+  const {mountStudentFollowups}=await import('./school-student-followups.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'Assign and record attendance follow-ups within your school.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const guarded=(method,input)=>{if(!current())throw new ApiError(403);
+   return rpc('schools_student_followup_'+method,{...input,p_school_id:school});};
+  await mountStudentFollowups(pane,{current,
+   listClasses:()=>guarded('workspace',{p_branch_id:branch}),
+   load:(id,offset)=>guarded('workspace',{p_class_id:id,p_branch_id:branch,p_offset:offset}),
+   assign:(cls,pupil,assignee)=>guarded('assign',{p_class_id:cls,p_student_id:pupil,p_assignee_id:assignee}),
+   resolve:(id,outcome)=>guarded('resolve',{p_followup_id:id,p_outcome:outcome}),
+   errorText:error=>error.code==='22023'?'That follow-up is no longer open or its attendance evidence changed. Reopen the class and check.':nameError(error)
+  });
+  return;
+ }
  if(name==='Security'){
   const account=state.account,school=state.school?.id;
   const current=()=>still(run)&&state.screen==='Security'&&state.account?.id===account?.id&&state.school?.id===school;
@@ -1033,6 +1053,33 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    const prior=reportCleanup;reportCleanup=()=>{try{prior?.();}finally{dispose();}};
   }).catch(()=>{if(current())appointments.textContent='My Appointments could not load. Refresh to try again.';});
   await Promise.all([overviewReady,appointmentsReady]);
+  return;
+ }
+ if(name==='Action inbox'&&guardianOnly()){
+  const school=state.school.id,guardian=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===guardian&&
+   state.school?.gate?.access_allowed===true&&!!state.token&&guardianOnly();
+  const {mountParentActionInbox}=await import('./school-parent-action-inbox.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'Check outstanding fees and upcoming appointments for your linked children.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const available=panel=>current()&&canOpenPanel(panel);
+  await mountParentActionInbox(pane,{school,guardian,current,
+   loadChildren:()=>{if(!current())throw new ApiError(403);
+    return rpc('schools_guardian_attendance_children',{p_school_id:school});},
+   loadFees:available('Fees & finance')?studentId=>{
+    if(!available('Fees & finance')||!uuid(studentId))throw new ApiError(403);
+    return rpc('schools_parent_fee_overview',{p_school_id:school,p_student_id:studentId,p_offset:0});
+   }:null,
+   loadMeetings:available('Family services')?after=>{
+    if(!available('Family services')||!Number.isFinite(after))throw new ApiError(403);
+    const query=new URLSearchParams({select:'id,school_id,student_id,guardian_user_id,starts_at,status',
+     school_id:'eq.'+school,guardian_user_id:'eq.'+guardian,starts_at:'gt.'+new Date(after).toISOString(),
+     status:'eq.confirmed',order:'starts_at.asc,id.asc',limit:'51'});
+    return api('/rest/v1/school_family_appointments?'+query);
+   }:null,
+   go:target=>{if(['Fees & finance','Family services'].includes(target)&&available(target))void openPage(target);}
+  });
   return;
  }
  if(name==='Overview'&&guardianOnly()){
@@ -2939,14 +2986,14 @@ async function setupPublishedSchedule(run,label){
  const myCover=screen.querySelector('#my-period-cover');
  if(myCover&&teacherWorkspace()){
   const current=()=>active()&&myCover.isConnected&&teacherWorkspace();
-  void import('./school-period-cover.mjs?v=1').then(ui=>{if(current())return ui.mountMyPeriodCover(myCover,{current,
+  void import('./school-period-cover.mjs?v=2').then(ui=>{if(current())return ui.mountMyPeriodCover(myCover,{current,
    call:()=>rpc('schools_my_period_cover',{p_school_id:school,p_branch_id:branch})});}).catch(()=>{});
  }
  const cover=screen.querySelector('#period-cover');
  if(cover&&role(...managers)){
   const current=()=>active()&&cover.isConnected&&role(...managers);
   const call=(route,params)=>{if(!current())throw new ApiError(403);return rpc(route,{...params,p_school_id:school,...(route==='schools_period_cover_options'?{p_branch_id:branch}:{})});};
-  void import('./school-period-cover.mjs?v=1').then(ui=>{if(current())return ui.mountPeriodCover(cover,{current,call,errorText:e=>e?.serverMessage&&['22023','40001','P0020'].includes(e.code)?e.serverMessage:nameError(e)});}).catch(()=>{if(current())cover.textContent='Substitute options are unavailable.';});
+  void import('./school-period-cover.mjs?v=2').then(ui=>{if(current())return ui.mountPeriodCover(cover,{current,call,errorText:e=>e?.serverMessage&&['22023','40001','P0020'].includes(e.code)?e.serverMessage:nameError(e)});}).catch(()=>{if(current())cover.textContent='Substitute options are unavailable.';});
  }
  const earlier=reportCleanup;reportCleanup=()=>{if(typeof earlier==='function')earlier();clean();cleanToday?.();};
 }
