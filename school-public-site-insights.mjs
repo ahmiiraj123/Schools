@@ -133,12 +133,20 @@ export async function mountOwnerWebsiteInsights(root,{read,current=()=>true}){
   }
   return row;
  };
- async function load(){
-  if(!current())return;
-  const status=el('p','Loading website stats…','site-stats-muted');status.setAttribute('role','status');root.replaceChildren(status);
+ let sequence=0,rendered=false;
+ async function refresh(snapshot){
+  if(!current())return false;
+  const run=++sequence,status=el('p','Loading website stats…','site-stats-muted');
+  status.setAttribute('role','status');
+  if(!rendered)root.replaceChildren(status);
   try{
-   const report=await read();if(!current())return;
+   const report=snapshot===undefined?await read():snapshot;
+   if(!current()||run!==sequence)return false;
    const data=summarizeWebsiteEvents(report);
+   const details=[...(root.querySelectorAll?.('details[data-stats-page]')??[])];
+   const openPages=new Set(details.filter(item=>item.open).map(item=>item.getAttribute('data-stats-page')));
+   const focused=details.find(item=>item.firstElementChild===doc.activeElement)?.getAttribute('data-stats-page');
+   let focusAfter;
    const ranked=[...pages].sort((a,b)=>data.pages[b].page_visit-data.pages[a].page_visit||pages.indexOf(a)-pages.indexOf(b));
    const totalBy=group=>pages.reduce((n,page)=>n+Object.values(data.pages[page][group]).reduce((sum,v)=>sum+v,0),0);
    const panel=el('div',null,'site-stats');const hero=el('header',null,'site-stats-hero');
@@ -169,7 +177,9 @@ export async function mountOwnerWebsiteInsights(root,{read,current=()=>true}){
    const engagement=section('Engagement by page','Open a page to see reported scroll depth, active time and section views.');
    const detailsList=el('div',null,'site-stats-details');
    for(const page of pages){
-    const detail=el('details');detail.append(el('summary',pretty(page)));
+    const detail=el('details'),disclosure=el('summary',pretty(page));
+    detail.setAttribute('data-stats-page',page);detail.open=openPages.has(page);detail.append(disclosure);
+    if(focused===page)focusAfter=disclosure;
     const breakdown=el('div',null,'site-stats-breakdown');
     for(const [group,title] of [['scroll','Scroll depth'],['active_time','Active time'],['section_view','Sections viewed']]){
      const bucketPanel=el('section');bucketPanel.append(el('h4',title));
@@ -184,12 +194,16 @@ export async function mountOwnerWebsiteInsights(root,{read,current=()=>true}){
     detail.append(breakdown);detailsList.append(detail);
    }
    engagement.append(detailsList);panel.append(engagement,el('p','Positive counts under five are grouped in this view. Zero means no event was recorded, not necessarily no activity.','site-stats-footnote'));
-   root.replaceChildren(panel);
+   root.replaceChildren(panel);rendered=true;focusAfter?.focus({preventScroll:true});return true;
   }catch{
-   if(!current())return;
-   status.textContent='Website stats could not be loaded.';
-   const retry=el('button','Retry','quiet');retry.type='button';retry.addEventListener('click',()=>void load());root.append(retry);
+   if(!current()||run!==sequence)return false;
+   if(!rendered){
+    status.textContent='Website stats could not be loaded.';
+    const retry=el('button','Retry','quiet');retry.type='button';retry.addEventListener('click',()=>void refresh());root.append(retry);
+   }
+   return false;
   }
  }
- await load();
+ await refresh();
+ return {refresh};
 }
