@@ -57,3 +57,15 @@ test('an explicit staging origin binds both magic links and Turnstile; invalid e
  const off=await endpoint(new Request('https://edge.example.test/',{method:'POST',headers:{origin:staging.origin}}));
  assert.equal(denied.status,403);assert.equal(off.status,503);
 });
+
+test('unverified start options expose only eligible target names and IDs',async()=>{
+ const branch='10000000-0001-4000-8000-000000000001';
+ const h=createPortalHandler({...cfg,rpc:async (action,p)=>{
+  assert.equal(action,'options');assert.deepEqual(p,{kind:'admission'});
+  return [{id:branch,label:'Synthetic branch',private_note:'hidden'}, {id:'invalid',label:'invalid'}];
+ }});
+ const result=await h(request({action:'options',kind:'admission'}));
+ assert.equal(result.status,200);
+ assert.deepEqual(await result.json(),{targets:[{id:branch,label:'Synthetic branch'}]});
+ assert.equal((await h(request({action:'options',kind:'unknown'}))).status,400);
+});

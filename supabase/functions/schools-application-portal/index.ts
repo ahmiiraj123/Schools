@@ -20,17 +20,27 @@ async function acceptingAdmissions(){
  const state=await call('schools_public_admissions_state',{p_school_id:school});
  return state?.open===true;
 }
+async function publishedTargets(kind:string){
+ const schoolResponse=await fetch(url+'/rest/v1/schools?'+new URLSearchParams({id:'eq.'+school,status:'eq.active',select:'slug',limit:'1'}),{
+  headers:{apikey:service,Authorization:'Bearer '+service},signal:AbortSignal.timeout(7000),redirect:'error'});
+ if(!schoolResponse.ok)throw new Error('School unavailable');
+ const rows=await schoolResponse.json();
+ const slug=Array.isArray(rows)?rows[0]?.slug:null;
+ if(typeof slug!=='string'||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return [];
+ if(kind==='admission'){
+  if(!await acceptingAdmissions())return [];
+  const response=await fetch(url+'/rest/v1/school_branches?'+new URLSearchParams({school_id:'eq.'+school,select:'id,name',order:'name.asc,id.asc',limit:'50'}),{
+   headers:{apikey:service,Authorization:'Bearer '+service},signal:AbortSignal.timeout(7000),redirect:'error'});
+  if(!response.ok)throw new Error('Branches unavailable');
+  const branches=await response.json();
+  if(!Array.isArray(branches))throw new Error('Branches unavailable');
+  return branches.map((b:{id:string,name:string})=>({id:b.id,label:b.name}));
+ }
+ const result=await call('schools_public_careers',{p_school_slug:slug,p_action:'list',p_input:{}});
+ return Array.isArray(result?.vacancies)?result.vacancies.map((v:{id:string,title:string})=>({id:v.id,label:v.title})):[];
+}
 async function publishedTarget(kind:string,target:string){
- if(!validId(target))return false;
- const edge=kind==='admission'?'schools-public-admissions':'schools-careers';
- const payload=kind==='admission'?{action:'options'}:{action:'list',school_slug:'dsc'};
- const anon=Deno.env.get('SUPABASE_ANON_KEY')??'';
- const http=await fetch(url+'/functions/v1/'+edge,{method:'POST',headers:{apikey:anon,authorization:'Bearer '+anon,origin,'content-type':'application/json'},
-  body:JSON.stringify(payload),signal:AbortSignal.timeout(7000)});
- if(!http.ok)return false;
- const data=await http.json();
- return kind==='admission'?data.enabled===true&&data.open===true&&Array.isArray(data.branches)&&data.branches.some(b=>b?.id===target):
-  data.applications_enabled===true&&Array.isArray(data.vacancies)&&data.vacancies.some(v=>v?.id===target);
+ return validId(target)&&(await publishedTargets(kind)).some(t=>t.id===target);
 }
 async function deliver({to,kind,applicationNumber,url:link,receipt}:{to:string,kind:string,applicationNumber:string,url:string,receipt?:boolean}){
  const category=kind==='job'?'job':'admission';
@@ -53,6 +63,7 @@ Deno.serve(createPortalHandler({
   return isApplicationChallenge(out,portalHost);
  },
  async rpc(action:string,p:{kind?:string,email?:string,applicationNumber?:string,contactType?:string,target?:string,token?:string,session?:string,step?:number,input?:Record<string,unknown>}){
+  if(action==='options')return publishedTargets(p.kind??'');
   if(action==='begin'&&!await publishedTarget(p.kind??'',p.target??''))return null;
   if(action==='request-link'||action==='begin')return call('schools_portal_request_link',{p_school_id:school,p_kind:p.kind,p_email:p.email,
    p_reference:action==='begin'?null:p.applicationNumber,p_contact_type:action==='begin'?p.contactType:null,p_target:action==='begin'?p.target:null});
@@ -72,9 +83,11 @@ Deno.serve(createPortalHandler({
    if(action==='admission-draft'){
     if(![0,1,2,3].includes(p.step??-1))return null;
     if(p.step===1&&input.applicant_type!==context.contact_type)return null;
+    if(p.step===2&&input.branch_id!==context.target_id)return null;
     return call('schools_verified_admission_draft',{p_school_id:school,p_verified_email:context.email,
      p_intake_id:context.intake_id,p_step:p.step,p_input:input});
    }
+   if(kind==='job'&&input.vacancy_id!==context.target_id)return null;
    if(kind==='admission'&&!context.application_number&&!await acceptingAdmissions())return null;
    const response=kind==='admission'?await call('schools_submit_verified_admission',
     {p_school_id:school,p_verified_email:context.email,p_intake_id:context.intake_id,p_input:input}):
