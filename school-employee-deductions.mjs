@@ -45,7 +45,7 @@ export function openAttendanceDeductionDialog(root,{row,call,current=()=>true,on
    if(busy||!active())return;
    busy=true;close.disabled=true;for(const c of buttons)c.disabled=true;
    feedback.textContent='Saving…';
-   try{const result=await call(action,args);if(active()){dialog.close();await onSaved(result);}}
+   try{const result=await call(action,args);if(active()){dialog.close();await onSaved(result,action);}}
    catch(e){if(active())failure(e);}
    finally{busy=false;if(active()){close.disabled=false;for(const c of buttons)c.disabled=false;}}
   }
@@ -58,7 +58,7 @@ export function openAttendanceDeductionDialog(root,{row,call,current=()=>true,on
    clear.type='button';
    clear.addEventListener('click',()=>void submit('clear',{...detail,revision:data.revision},[clear,...formArea.querySelectorAll('button[type=submit]')]));
   }
-  if(data?.can_edit!==true||!decimalDigits(digits)||!data?.currency){
+  if(row.status!=='present'||data?.can_edit!==true||!decimalDigits(digits)||!data?.currency){
    feedback.textContent=!data?.currency?'Set a supported salary rule for this employee before adding a deduction.':'This deduction isn’t editable here.';
    if(clear)formArea.append(clear);
    return;
