@@ -28,6 +28,7 @@ $$;
 create function schools_private.planning_zone(uuid) returns text language sql stable as $$select 'Asia/Karachi'::text$$;
 \ir ../supabase/migrations/20261219004500_schools_result_card_direct_sharing.sql
 \ir ../supabase/migrations/20261219005500_schools_result_verification_release_date.sql
+\ir ../supabase/migrations/20261219005600_schools_result_card_shareable_qr.sql
 
 insert into public.schools values
  ('10000000-0000-0000-0000-000000000001','Alpha Synthetic School','active'),
@@ -115,14 +116,24 @@ do $$declare shared jsonb;begin
  shared:=public.schools_issue_shared_exam_result_card('10000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001');
  if shared->>'marks_shared_until' is null then raise exception 'No expiry';end if;
  perform set_config('test.shared_card',shared->>'token',false);
+ perform set_config('test.linked_card',public.schools_issue_linked_exam_result_card('10000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001')->>'token',false);
  perform set_config('test.expiring_card',public.schools_issue_shared_exam_result_card('10000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001')->>'token',false);
 end$$;
 reset role;
 update schools_private.exam_result_card_issues set issued_at=statement_timestamp()-interval '32 days',marks_shared_until=statement_timestamp()-interval '2 days'
  where token_hash=extensions.digest(current_setting('test.expiring_card'),'sha256');
+update schools_private.exam_result_card_issues set issued_at=statement_timestamp()-interval '10 years'
+ where token_hash=extensions.digest(current_setting('test.linked_card'),'sha256');
 set role anon;
 reset request.jwt.claim.sub;
 do $$declare v jsonb;begin
+ v:=public.schools_verify_exam_result_card(current_setting('test.linked_card'));
+ if v->>'marks_access' is distinct from 'link' or v ? 'marks_shared_until'
+  or v->'subjects' is distinct from '[{"subject":"Mathematics","score_percent":83}]'::jsonb
+  or v ?| array['student_name','student_id','student_number','passing_percentage']
+  then raise exception 'Non-expiring QR scope mismatch';end if;
+ if has_function_privilege(current_user,'public.schools_issue_linked_exam_result_card(uuid,uuid,boolean)','EXECUTE')
+ then raise exception 'Anonymous can issue a permanent share';end if;
  v:=public.schools_verify_exam_result_card(current_setting('test.shared_card'));
  if v->'subjects' is distinct from '[{"subject":"Mathematics","score_percent":83}]'::jsonb
   or (select count(*) from jsonb_object_keys(v))<>8 or v->>'result_released_on' is distinct from '2026-12-17' or v ?| array['student_name','student_id','student_number','passing_percentage']
@@ -138,7 +149,8 @@ update public.school_exam_results set score_percent=84
  where exam_id='70000000-0000-0000-0000-000000000001' and student_id='20000000-0000-0000-0000-000000000001';
 do $$begin
  if public.schools_verify_exam_result_card(current_setting('test.result_card_token'))<>'{"verified":false}'::jsonb or
- public.schools_verify_exam_result_card(current_setting('test.shared_card'))<>'{"verified":false}'::jsonb then raise exception 'Corrected score did not invalidate the copied card';end if;
+ public.schools_verify_exam_result_card(current_setting('test.shared_card'))<>'{"verified":false}'::jsonb or
+ public.schools_verify_exam_result_card(current_setting('test.linked_card'))<>'{"verified":false}'::jsonb then raise exception 'Corrected score did not invalidate the copied card';end if;
 end$$;
 set role authenticated;
 set request.jwt.claim.sub='30000000-0000-0000-0000-000000000001';
