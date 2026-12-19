@@ -8,7 +8,7 @@ const dateText=value=>{const d=new Date(value+'T00:00:00Z');return Number.isFini
 const stamp=value=>{const d=new Date(value);return value&&Number.isFinite(+d)?time.format(d):'—';};
 const PAGE=25;
 
-export async function mountSchoolRecruitment(root,{call,current=()=>true,errorText}={}){
+export async function mountSchoolRecruitment(root,{call,current=()=>true,errorText,hire=null}={}){
  if(!current())return;
  const doc=root.ownerDocument,el=(tag,copy,cls)=>{const n=doc.createElement(tag);if(copy!=null)n.textContent=copy;if(cls)n.className=cls;return n;};
  const button=(title,act,cls='quiet')=>{const n=el('button',title,cls);n.type='button';n.addEventListener('click',act);return n;};
@@ -134,6 +134,30 @@ export async function mountSchoolRecruitment(root,{call,current=()=>true,errorTe
      finally{if(active(run))download.disabled=false;}
     });
     card.append(download,cvStatus);
+   }
+   if(a.hire_state){
+    const stages={reserved:'Hire approval reserved. No school access has been granted.',sent:'Onboarding invitation requested. Waiting for acceptance.',accepted:'Onboarding accepted. Staff access is active.',review:'Onboarding needs owner review.',revoked:'Onboarding invitation revoked.'};
+    card.append(el('p',stages[a.hire_state]||'Onboarding status unavailable.','muted'));
+   }
+   if(typeof hire==='function'&&a.contact_verified===true&&!a.hire_state&&a.status!=='closed'){
+    const hireStatus=status();
+    const activate=button('Approve hire and invite for '+label(v.role),async()=>{
+     if(!active(run)||activate.disabled)return;
+     activate.disabled=true;hireStatus.textContent='Requesting onboarding…';
+     let approved=false;
+     try{
+      const result=await hire({application_id:a.id});
+      if(!active(run))return;
+      if(!['invite_requested','hire_already_approved'].includes(result?.status))throw Object.assign(Error(),{code:result?.code});
+      approved=true;hireStatus.textContent='Hire approval recorded. The application remains open until the applicant accepts onboarding.';
+     }catch(err){if(active(run))hireStatus.textContent=err?.code==='hire_membership_review'
+       ?'This account already has a role or previous access at the school. Review it under Staff access.'
+       :err?.code==='invite_needs_review'?'Delivery could not be confirmed. Review the invitation before trying again.'
+       :err?.code==='mail_not_configured'?'Hiring invitations are not enabled.'
+       :'The hiring invitation could not be confirmed.';}
+     finally{if(active(run)&&!approved)activate.disabled=false;}
+    },'action');
+    card.append(el('p','This sends an onboarding invitation for the vacancy’s role. It does not grant access until the applicant accepts.','muted'),activate,hireStatus);
    }
    const form=el('form',null,'stack'), state=select(Object.entries(reviewStatus),a.status), reviewer=textarea(a.review_notes,1500),
     save=el('button','Save review','quiet'),msg=status();
