@@ -4,7 +4,7 @@ import base64, hashlib, json, os, re, shutil, subprocess, sys
 out=Path('cloudflare-dist')
 out.mkdir(exist_ok=False)
 tracked=subprocess.check_output(['git','ls-files','-z']).decode().rstrip('\0').split('\0')
-allow={'_redirects','school-public-site.html','school-public-site.css','dawn-science-school-about.html','dawn-science-school-branches.html','dawn-science-school-admissions.html','dawn-science-school-jobs.html','dawn-science-school-contact.html','dawn-science-school.html','dawn-science-school.css','dawn-science-school.mjs','index.html','app.html','account.html','verify-result.html','school-result-verifier.css','account.js','account-redirect.js','school-config.js','pwa.js','sw.js','workspace.js','tab-session.js','workspace.css','manifest.webmanifest','platform-admin.mjs'}
+allow={'_redirects','school-public-site.html','school-public-site.css','dawn-science-school-about.html','dawn-science-school-branches.html','dawn-science-school-admissions.html','dawn-science-school-jobs.html','dawn-science-school-contact.html','dawn-science-school.html','dawn-science-school.css','dawn-science-school.mjs','index.html','app.html','account.html','verify-result.html','school-result-verifier.css','account.js','account-redirect.js','school-config.js','pwa.js','sw.js','workspace.js','tab-session.js','workspace.css','school-mobile-workspace.css','manifest.webmanifest','platform-admin.mjs'}
 publish=[p for p in tracked if p in allow or re.fullmatch(r'school-[a-z0-9-]+\.mjs',p) or re.fullmatch(r'icons/schools-[0-9]+\.png',p)]
 pending=list(publish)
 while pending:
