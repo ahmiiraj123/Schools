@@ -8,14 +8,14 @@ const people=[{employee_id:id(1),display_name:'Qasim Noor',staff_role:'teacher'}
 const version='2026-12-15T15:00:00Z';
 const record={employee_id:id(1),display_name:'Qasim Noor',work_date:day,status:'present',scheduled_work_minutes:420,worked_minutes:400,updated_at:version};
 
-test('valid payload uses versions and does not invent worked time or zero-work holidays',()=>{
- assert.deepEqual(employeeAttendancePayload(people[0],{status:'present',scheduled:'420',worked:''},day),{
-  employee_id:id(1),work_date:day,status:'present',scheduled_work_minutes:420,worked_minutes:null,updated_at:null});
- assert.throws(()=>employeeAttendancePayload(record,{status:'absent',scheduled:'420',worked:'15'},day),/worked minutes/i);
- assert.throws(()=>employeeAttendancePayload(record,{status:'holiday',scheduled:'60',worked:''},day),/holiday/i);
- assert.throws(()=>employeeAttendancePayload(record,{status:'present',scheduled:'1.5',worked:''},day),/whole/i);
- assert.deepEqual(employeeAttendancePayload(record,{status:'paid_leave',scheduled:'420',worked:''},day),{
-  employee_id:id(1),work_date:day,status:'paid_leave',scheduled_work_minutes:420,worked_minutes:null,updated_at:version});
+test('status-only payload uses revisions and sends no unmanaged minute fields',()=>{
+ for(const status of ['present','absent','paid_leave','unpaid_leave','holiday']){
+  assert.deepEqual(employeeAttendancePayload(people[0],{status},day),{
+   employee_id:id(1),work_date:day,status,updated_at:null});
+  assert.deepEqual(employeeAttendancePayload(record,{status,scheduled:'0',worked:'0'},day),{
+   employee_id:id(1),work_date:day,status,updated_at:version});
+ }
+ assert.throws(()=>employeeAttendancePayload(record,{status:'unmarked'},day),/attendance status/i);
 });
 
 class N{
@@ -40,19 +40,21 @@ async function fixture({canWrite=true,live=()=>true,save=async args=>({...args,u
  }});
  return {root,writes,reads};
 }
-test('changes stay staged until save and paid leave preserves scheduled minutes',async()=>{
+test('changes stay staged until save and the editor has status controls only',async()=>{
  const {root,writes}=await fixture();
  const selector=pick(root,'Attendance status for Qasim Noor');selector.value='paid_leave';selector.events.change();
  assert.equal(writes.length,0);
+ assert.equal(input(root,'Scheduled minutes for Qasim Noor'),undefined);
+ assert.equal(input(root,'Worked minutes for Qasim Noor'),undefined);
  await button(root,'Save attendance').events.click();await tick();
- assert.equal(writes.length,1);assert.equal(writes[0].scheduled_work_minutes,420);
- assert.equal(writes[0].worked_minutes,null);assert.equal(writes[0].updated_at,version);
+ assert.deepEqual(writes,[{employee_id:id(1),work_date:day,status:'paid_leave',updated_at:version}]);
 });
 test('read-only viewer gets records but no edit, bulk or save controls',async()=>{
  const {root,reads}=await fixture({canWrite:false});
  assert.ok(all(root).some(n=>n.textContent==='Qasim Noor'));
  assert.equal(pick(root,'Attendance status for Qasim Noor'),undefined);assert.equal(button(root,'Save attendance'),undefined);
  assert.deepEqual(reads.map(([read])=>read),['roster','list']);
+ assert.ok(!all(root).some(n=>/Scheduled:|Worked:/.test(n.textContent)));
 });
 test('date change asks before discarding edits',async()=>{
  const {root,reads}=await fixture();
@@ -72,7 +74,7 @@ test('bulk stages only filtered marked entries and keeps failures pending',async
  assert.equal(writes.length,0);
  await button(root,'Save attendance').events.click();
  assert.equal(writes.length,1);assert.equal(writes[0].employee_id,id(1));
- assert.equal(writes[0].scheduled_work_minutes,0);
+ assert.deepEqual(writes[0],{employee_id:id(1),work_date:day,status:'holiday',updated_at:version});
  assert.equal(button(root,'Save attendance').disabled,false);
  assert.ok(all(root).some(n=>n.textContent.includes('1 not saved')));
 });

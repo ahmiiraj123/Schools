@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
+const db=new PGlite();
+const id=n=>'10000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const [S,T,O,A,B,H,C]=[1,2,3,4,5,6,7].map(id);
+await db.exec(`
+ create role anon;create role authenticated;create role service_role;
+ create schema auth;create schema schools_private;grant usage on schema auth,schools_private to authenticated;
+ create table auth.users(id uuid primary key);
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+ create type public.school_role as enum ('owner','teacher','administrator','hr_manager','accountant');
+ create table public.school_staff_directory(school_id uuid,user_id uuid,staff_role public.school_role,display_name text,primary key(school_id,user_id));
+ create table public.school_memberships(school_id uuid,user_id uuid,role public.school_role,active bool);
+ create table public.school_staff_time_entries(school_id uuid,employee_id uuid,clocked_in_at timestamptz,clocked_out_at timestamptz);
+ create function schools_private.has_role(t uuid,roles public.school_role[]) returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select from public.school_memberships m where m.school_id=t and m.user_id=auth.uid() and m.active and m.role=any(roles))$$;
+ create function schools_private.payroll_manager(t uuid) returns boolean language sql stable security definer set search_path='' as $$
+ select schools_private.has_role(t,array['owner','administrator','hr_manager','accountant']::public.school_role[])$$;
+ create function schools_private.log_write(t uuid,k text,id uuid) returns void language plpgsql as $$begin return;end$$;
+ create function schools_private.employee_salary_action(s uuid,p uuid,a text,i jsonb) returns jsonb language sql stable as $$
+ select '{"configured":true,"basis":"per_hour","rate_minor":6000,"currency":"GBP"}'::jsonb $$;
+ insert into auth.users values ('${O}'),('${A}'),('${B}'),('${H}'),('${C}');
+ insert into public.school_staff_directory values ('${S}','${A}','teacher','A'),('${S}','${B}','teacher','B'),('${T}','${H}','teacher','H');
+ insert into public.school_memberships values
+ ('${S}','${O}','owner',true),('${S}','${A}','teacher',true),('${S}','${B}','teacher',true),
+ ('${S}','${C}','accountant',true),('${T}','${H}','teacher',true);
+ insert into public.school_staff_time_entries values ('${S}','${A}','2026-12-10T09:00:00Z','2026-12-10T15:40:00Z');
+`);
+const file=name=>readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
+const old=file('20261217032000_schools_employee_attendance_salary.sql');
+await db.exec(old.slice(old.indexOf('create table schools_private.employee_attendance'),old.indexOf('-- Active teachers')));
+await db.exec(old.slice(old.indexOf('create function schools_private.employee_register_date'),old.indexOf('create function schools_private.employee_salary_action')));
+const oldPreview=file('20261217033000_schools_attendance_payroll_draft.sql');
+await db.exec(oldPreview.slice(oldPreview.indexOf('create function schools_private.attendance_payroll_preview_line'),oldPreview.indexOf('create function schools_private.generate_attendance_payroll_action')));
+await db.exec(old.slice(old.indexOf('create function public.schools_employee_attendance'),old.indexOf('create function public.schools_employee_salary')));
+await db.exec(`revoke all on function public.schools_employee_attendance(uuid,text,jsonb) from public,anon;
+ grant execute on function public.schools_employee_attendance(uuid,text,jsonb),schools_private.employee_attendance_action(uuid,text,jsonb) to authenticated;`);
+await db.exec(file('20261219011500_schools_employee_attendance_status_only.sql'));
+const actor=(user,role='authenticated')=>db.exec(`reset role;set test.uid='${user}';set role ${role}`);
+const call=(action,input,school=S)=>db.query('select public.schools_employee_attendance($1,$2,$3) as d',[school,action,input]).then(x=>x.rows[0].d);
+const save=(id,status,day='2026-12-10',rev=null,extra={})=>call('save',{employee_id:id,work_date:day,status,updated_at:rev,...extra});
+const invalid={code:'22023'},denied={code:'42501'},stale={code:'40001'};
+await actor(O);
+const original=await save(A,'present','2026-12-10',null,{scheduled_work_minutes:420,worked_minutes:400});
+const holiday=await save(A,'holiday','2026-12-10',original.updated_at);
+assert.deepEqual([holiday.status,holiday.scheduled_work_minutes,holiday.worked_minutes],['holiday',420,400]);
+await assert.rejects(save(A,'absent','2026-12-10',original.updated_at),stale);
+const absent=await save(A,'absent','2026-12-10',holiday.updated_at);
+assert.deepEqual([absent.status,absent.scheduled_work_minutes,absent.worked_minutes],['absent',420,400]);
+const holidayAgain=await save(A,'holiday','2026-12-10',absent.updated_at);
+assert.equal(holidayAgain.worked_minutes,400);
+const fresh=await save(A,'present','2026-12-11');
+assert.deepEqual([fresh.status,fresh.scheduled_work_minutes,fresh.worked_minutes],['present',0,null]);
+const newAbsent=await save(B,'absent','2026-12-12');
+assert.deepEqual([newAbsent.status,newAbsent.scheduled_work_minutes,newAbsent.worked_minutes],['absent',0,null]);
+await assert.rejects(save(A,'holiday','2026-12-13',null,{scheduled_work_minutes:60}),invalid);
+await assert.rejects(save(A,'absent','2026-12-13',null,{scheduled_work_minutes:0}),invalid);
+await assert.rejects(save(A,'present','2026-12-13',null,{worked_minutes:10}),invalid);
+await assert.rejects(save(A,'present','2026-12-13',null,{daily_deduction:12}),invalid);
+await assert.rejects(save(H,'present'),invalid);
+await actor(C);assert.equal((await call('roster',{})).length,2);await assert.rejects(save(A,'present'),denied);
+await actor(H);await assert.rejects(save(A,'present'),denied);
+await actor(O,'anon');await assert.rejects(save(A,'present'),denied);
+await db.exec('reset role');
+const punches=(await db.query("select extract(epoch from (clocked_out_at-clocked_in_at))/60 as minutes from public.school_staff_time_entries")).rows;
+assert.equal(punches.length,1);assert.equal(Number(punches[0].minutes),400);
+const holidayPreview=(await db.query("select schools_private.attendance_payroll_preview_line($1,$2,'2026-12-10','2026-12-10','GBP') as d",[S,A])).rows[0].d;
+assert.equal(holidayPreview.line.gross_minor,0);
+assert.equal(holidayPreview.line.scheduled_minutes,0);
+assert.equal(holidayPreview.evidence.roster[0].scheduled,420);
+const missing=(await db.query("select schools_private.attendance_payroll_preview_line($1,$2,'2026-12-12','2026-12-12','GBP') as d",[S,B])).rows[0].d;
+assert.deepEqual(missing.line.issues,['reconcile_work_minutes']);
+// Use the real monthly snapshot to check that status-only Present still uses closed Staff time.
+await db.exec(`
+ create table public.school_settings(school_id uuid,timezone text);
+ create table schools_private.teacher_pay_template_assignments(school_id uuid,teacher_id uuid,template_id uuid,override_rate_minor bigint);
+ create table schools_private.pay_rule_templates(school_id uuid,id uuid,basis text,currency text,rate_minor bigint,name text,deduction_day_minor bigint,deduction_hour_minor bigint);
+ create table schools_private.teacher_pay_rules(school_id uuid,teacher_id uuid,basis text,currency text,rate_minor bigint);
+ create table schools_private.employee_salary_rules(school_id uuid,employee_id uuid,basis text,currency text,rate_minor bigint);
+ create table schools_private.fee_currencies(code text,digits int);
+ create function schools_private.scaled_pay_deduction(d bigint,calc bigint,base bigint) returns numeric language sql as $$select d::numeric$$;
+ insert into public.school_settings values ('${S}','UTC');
+ insert into schools_private.employee_salary_rules values ('${S}','${A}','per_hour','GBP',6000);
+ insert into schools_private.fee_currencies values ('GBP',2);
+ insert into public.school_staff_time_entries values ('${S}','${A}','2026-12-11T09:00:00Z','2026-12-11T13:00:00Z');
+`);
+const monthly=file('20261219005534_monthly_salary_automation.sql');
+await db.exec(monthly.slice(monthly.indexOf('create function schools_private.monthly_salary_snapshot'),monthly.indexOf('create function schools_private.monthly_payroll_people')));
+const snapshot=(await db.query("select schools_private.monthly_salary_snapshot($1,$2,'2026-12-01','2026-12-11') as d",[S,A])).rows[0].d;
+const dayActual=snapshot.daily.find(d=>d.date==='2026-12-11');
+assert.deepEqual([dayActual.status,dayActual.scheduled_minutes,dayActual.worked_minutes,dayActual.clock_minutes,dayActual.gross_minor],['present',0,240,240,24000]);
+assert.equal(snapshot.daily.find(d=>d.date==='2026-12-10').worked_minutes,0);
+await db.close();
+console.log('PASS: status-only transitions preserve stored minutes and Staff time, neutral new marks, revision/tenant/role checks, and payroll preview safeguard.');
