@@ -46,3 +46,34 @@ test('Owner dashboard renders the exact window, real funnel events and suppresse
  assert.equal(out.filter(n=>n.tag==='meter'&&['1','3'].includes(n.attributes.value)).length,0);
  assert.ok(out.some(n=>n.textContent==='75% of the page'));
 });
+test('Website Stats refresh preserves disclosure and ignores old loads and revoked scope',async()=>{
+ const {mountOwnerWebsiteInsights}=await import('../school-public-site-insights.mjs');
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const doc={createElement:tag=>new El(tag)};
+ class El{
+  constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.ownerDocument=doc;}
+  get firstElementChild(){return this.children[0];}
+  append(...n){this.children.push(...n);}
+  replaceChildren(...n){this.children=n;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  getAttribute(k){return this.attributes[k];}
+  querySelectorAll(){return walk(this).filter(n=>n.tag==='details');}
+  addEventListener(){}
+  focus(){doc.activeElement=this;}
+ }
+ const root=new El('main'), day='2026-12-18';
+ const report=count=>({metric_kind:'opted_in_browser_events',from:day,to:day,days:[{date:day,events:[{page:'home',event:'page_visit',count}]}]});
+ let live=true,requests=0,complete;
+ const view=await mountOwnerWebsiteInsights(root,{current:()=>live,read:async()=>++requests===1?report(11):new Promise(r=>{complete=r;})});
+ const pending=view.refresh();
+ const initial=root.querySelectorAll()[0];initial.open=true;initial.firstElementChild.focus();
+ assert.equal(await view.refresh(report(42)),true);
+ assert.equal(root.querySelectorAll()[0].open,true);
+ assert.equal(doc.activeElement,root.querySelectorAll()[0].firstElementChild);
+ complete(report(17));assert.equal(await pending,false);
+ assert.ok(walk(root).some(x=>x.textContent==='42'));assert.ok(!walk(root).some(x=>x.textContent==='17'));
+ assert.equal(await view.refresh(null),false);
+ assert.ok(walk(root).some(x=>x.textContent==='42'));
+ live=false;assert.equal(await view.refresh(report(77)),false);
+ assert.ok(!walk(root).some(x=>x.textContent==='77'));
+});
