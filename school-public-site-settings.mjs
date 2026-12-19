@@ -23,6 +23,14 @@ export function publicSitePageInput(page,{title='',content='',preset='',sections
  }
  return {title,content,preset,sections:parts};
 }
+export function ownerPublicWebsiteDestination(state){
+ const slug=state?.slug;
+ if(typeof slug!=='string'||slug.length>80||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return null;
+ if(state.enabled===true&&state.published?.home&&typeof state.published.home==='object')
+  return {href:'/school/'+slug,legacy:false};
+ // Dawn already has its separately published public homepage. Do not activate the editable template.
+ return slug==='dsc'?{href:'/dawn-science-school',legacy:true}:null;
+}
 export async function mountPublicSiteSettings(root,{current=()=>true,call}){
  if(!current())return;
  const doc=root.ownerDocument;
@@ -59,7 +67,18 @@ export async function mountPublicSiteSettings(root,{current=()=>true,call}){
   make(summary,'p','School website slug: '+state.slug);
   const published=publicSitePages.filter(p=>state.published?.[p]);
   make(summary,'p',published.length+' of 6 pages published. All six must be published before enabling the website.');
-  const toggle=blocks(summary,state.enabled?'Disable public website':'Enable public website',()=>void request(state.enabled?'disable':'enable'));
+  const site=ownerPublicWebsiteDestination(state);
+  const controls=make(summary,'div',undefined,'row');
+  if(site){
+   const open=make(controls,'a','Go to website','action');
+   open.href=site.href;open.target='_blank';open.rel='noopener noreferrer';
+   open.setAttribute('aria-label','Go to website (opens in a new tab)');
+  }else{
+   const unavailable=make(controls,'button','Go to website','quiet');unavailable.type='button';unavailable.disabled=true;
+  }
+  const toggle=blocks(controls,state.enabled?'Disable public website':'Enable public website',()=>void request(state.enabled?'disable':'enable'));
+  if(site?.legacy)make(summary,'p','Opens Dawn’s current public website. The editable website above is not active yet.','muted');
+  else if(!site)make(summary,'p','Publish and enable the website before opening its public link.','muted');
   toggle.disabled=!state.enabled&&published.length<6;
   const tabs=make(body,'nav',undefined,'public-site-settings-tabs');tabs.setAttribute('aria-label','Website pages');
   for(const p of publicSitePages){
