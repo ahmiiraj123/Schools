@@ -139,7 +139,7 @@ function resetSession(reason='',clearRemembered=true){
  $('school-onboarding-invites')?.remove?.();
  $('student-login-notice')?.remove?.();
  tabSession.clear();authSession=null;refreshRun=null;tokenHistory.clear();stopPlatformRequests();closeSchoolPicker();clearBranchScope();
- releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;state.learningView='assignments';
+ releaseReports();$('platform-plan-picker')?.close();state.features=null;state.featureLoad=null;state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;state.teacherActions=null;state.teacherActionsLoad=null;requestEpoch++;state.epoch++;clearTimeout(state.timer);state.token='';state.mfaToken='';state.account=null;state.school=null;state.schools=[];state.members=[];state.screen='Overview';state.cache={};state.page={};state.platform=false;state.pending=false;state.requests.clear();state.directoryQueries={};state.platformScope=null;state.studentDetail=null;state.documentArchived=false;state.learningView='assignments';
  if($('mfa').open)$('mfa').close();$('code').value='';$('mfa-message').textContent='';if($('mfa-setup').open)$('mfa-setup').close();$('set-authenticator').hidden=true;
  $('login').reset();if(host)$('login').querySelector('button[type=submit]').disabled=false;$('password').value='';finishOpening(false);clear(screen);$('sidebar').hidden=true;$('open-nav').hidden=true;$('signout').hidden=true;$('my-profile').hidden=true;renderSchoolPickerTrigger();drawer(false);authMessage(reason);
 }
@@ -517,6 +517,9 @@ const manageStudentProfiles=()=>role('owner','administrator');
 const seeStudentPerformance=()=>role(...managers,'teacher','student','parent')&&teacherPanelAllowed('Students')&&teacherPanelAllowed('Learning');
 const transporters=['owner','administrator','principal','transport_manager'];
 const role=(...names)=>state.members.some(m=>m.school_id===state.school?.id&&names.includes(m.role));
+const teacherAction=key=>role('teacher')&&state.teacherActions?.has(key)===true;
+const mayCreatePaper=()=>role('owner')||teacherAction('create_paper');
+const mayReviewStudentLeave=()=>role('owner','administrator')||teacherAction('student_leave_decide');
 const studentOnly=()=>role('student')&&!state.members.some(m=>m.school_id===state.school?.id&&m.active!==false&&m.role!=='student');
 const can={
  Classes:()=>role(...managers), Admissions:()=>role(...managers,'receptionist'),Students:()=>role(...managers),Attendance:()=>role(...managers,'teacher'),
@@ -549,12 +552,12 @@ async function setupOwnProfilePhoto(wrapper,run){
 const read={
  'Lesson Feedback':studentOnly,'School Performance':()=>role('owner','administrator'),
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
- 'Leave':()=>role('student','owner','administrator'),
+ 'Leave':()=>role('student')||mayReviewStudentLeave(),
  'My profile':schoolOwnProfileAllowed,'My performance':()=>role('student','teacher'),
  'My Class':studentOnly,
  'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
  'Subjects':can.Timetable,'Teachers':can.Classes,
- 'Create Paper':()=>role('owner'),'Admissions':can.Admissions,'Students':()=>!studentOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
+ 'Create Paper':mayCreatePaper,'Admissions':can.Admissions,'Students':()=>!studentOnly()&&role(...managers,'receptionist','teacher','parent','student','exam_officer'),
  'Attendance':()=>role(...managers,'teacher','parent','student'),'Fees & finance':()=>role(...finance,'parent','student'),
  'School settings':can['School settings'],'Public Website Settings':()=>role('owner'),'Website Stats':()=>role('owner'),'Recruitment':()=>role('owner','administrator'),'Online admissions enquiries':()=>role('owner','administrator'),'Academic settings':()=>!studentOnly(),'Staff time':()=>role(...employees),'Timetable draft':()=>role(...managers),'Nurse follow-ups':()=>role('nurse'),'Documents':()=>role('owner','administrator'),'Canteen':()=>true,'Hostel':()=>role('owner','administrator'),'Calendar':()=>true,'Inventory':()=>role('owner','administrator','support_staff'),'Visitors':()=>role('owner','administrator','receptionist'),'Payroll':()=>role(...employees),'Family services':()=>true,'Staff access':can['Staff access'],'School membership':()=>role('owner'),'Staff & leave':()=>role('owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'),
  'Timetable':()=>role(...academics,'teacher','student','parent'),'Learning':()=>role(...academics,'teacher','student','parent'),
@@ -594,6 +597,22 @@ function refreshTeacherPanelAccess(reconcile=false){
   if(!state.teacherAccess)finish();
  });
  state.teacherAccessReady=ready;return ready;
+}
+function refreshTeacherActions(reconcile=false){
+ if(!state.token||!role('teacher')||state.school?.gate?.access_allowed!==true)return Promise.resolve();
+ const school=state.school.id,account=state.account?.id,source=state.teacherActionsLoad=Symbol();
+ const current=()=>state.teacherActionsLoad===source&&state.school?.id===school&&state.account?.id===account&&!!state.token&&role('teacher');
+ return rpc('schools_my_teacher_actions',{p_school_id:school}).then(items=>{
+  if(!current())return;
+  if(!Array.isArray(items))throw new ApiError(502);
+  state.teacherActions=new Set(items.filter(k=>typeof k==='string'&&/^[a-z][a-z0-9_]{1,62}$/.test(k)));
+  renderNav();
+  if(reconcile&&((state.screen==='Create Paper'&&!mayCreatePaper())||(state.screen==='Leave'&&!read.Leave())))void openPage('Overview','Your teacher actions have changed.');
+ }).catch(()=>{
+  if(!current())return;
+  state.teacherActions=null;renderNav();
+  if(reconcile&&((state.screen==='Create Paper'&&!mayCreatePaper())||(state.screen==='Leave'&&!read.Leave())))void openPage('Overview','Your teacher access could not be verified.');
+ });
 }
 function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return ['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]())&&teacherPanelAllowed(x));}
 function renderNav(){
@@ -654,7 +673,8 @@ function switchTenant(id,resume=null){
  state.cache={};state.page={};state.requests.clear();state.directoryQueries={};state.studentDetail=null;state.documentArchived=false;
  closeSchoolPicker();renderSchoolPickerTrigger();renderBranchTrigger();
  state.features=null;const featureLoad=state.featureLoad=Symbol();
- state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;
+ state.teacherAccess=null;state.teacherAccessLoad=null;state.teacherAccessReady=null;state.teacherActions=null;state.teacherActionsLoad=null;
+ const teacherActionsReady=role('teacher')?refreshTeacherActions():null;
  const teacherReady=teacherWorkspace()?refreshTeacherPanelAccess():null;
  const initial=state.screen,user=state.account?.id;
  const current=()=>state.featureLoad===featureLoad&&state.school?.id===id&&state.account?.id===user&&!!state.token;
@@ -673,7 +693,7 @@ function switchTenant(id,resume=null){
    const match=rows.find(row=>row.id===branchId&&typeof row.name==='string');
    if(match){branchTools=tools;state.branch={...match,schoolId:id};renderBranchTrigger();}
   }).catch(()=>{}):null;
- return Promise.all([flags,teacherReady,branchReady]).then(()=>{
+ return Promise.all([flags,teacherActionsReady,teacherReady,branchReady]).then(()=>{
   if(!valid())return;
   const destination=scannedResultToken()&&studentOnly()?initial:canOpenPanel(resume.panel)?resume.panel:initial;
   state.learningView=resume.learning;
@@ -849,17 +869,19 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   screen.innerHTML=title(name,'')+ui.renderSchoolAdminOverview(stats)+refreshButtons();
   return;
  }
- if(name==='Create Paper'&&role('owner')){
-  const school=state.school.id, account=state.account?.id, schoolName=state.school.name;
-  const active=()=>still(run)&&state.screen==='Create Paper'&&state.school?.id===school&&state.account?.id===account&&role('owner');
-  const [paper,subjects,settings,classes,letterhead]=await Promise.all([
-   import('./school-paper-builder.mjs?v=reference-1'),
+ if(name==='Create Paper'&&mayCreatePaper()){
+  const school=state.school.id, account=state.account?.id, schoolName=state.school.name,owner=role('owner');
+  const active=()=>still(run)&&state.screen==='Create Paper'&&state.school?.id===school&&state.account?.id===account&&mayCreatePaper();
+  const module=import('./school-paper-builder.mjs?v=teacher-paper-1');
+  const context=owner?null:await rpc('schools_teacher_paper_context',{p_school_id:school});
+  const [paper,subjects,settings,classes,letterhead]=owner?await Promise.all([
+   module,
    records('school_subjects','id,name',{school,limit:1000,order:'name.asc,id.asc',allBranches:true}),
    records('school_settings','timezone',{school,limit:1,allBranches:true}),
    records('school_classes','name',{school,limit:1000,order:'name.asc,id.asc',allBranches:true}),
    rpc('schools_paper_letterhead',{p_school_id:school,p_action:'read'}).catch(()=>null)
-  ]);
-  if(!active())return;
+  ]):[await module,context?.subjects,[{timezone:context?.time_zone}],(context?.class_names??[]).map(name=>({name})),context?.letterhead];
+  if(!active()||(!owner&&!context))return;
   screen.innerHTML=title(name,'Create a private exam paper manually or format it from sections and questions.');
   const pane=document.createElement('section');screen.append(pane);
   const call=(action,args={})=>{
@@ -868,11 +890,13 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   };
   await paper.mountPaperBuilder(pane,{active,schoolName,timeZone:settings?.[0]?.timezone??'UTC',subjects:Array.isArray(subjects)?subjects:[],
    classNames:Array.isArray(classes)?classes.map(c=>c.name):[],letterhead,
-   saveLetterhead:letterhead&&typeof letterhead.logo==='string'?input=>{
+   teacherRestricted:!owner,classSubjects:owner?null:context.class_subjects,
+   saveLetterhead:owner&&letterhead&&typeof letterhead.logo==='string'?input=>{
     if(!active())throw new ApiError(403);
     return rpc('schools_paper_letterhead',{p_school_id:school,p_action:'save',p_input:input});
    }:null,
    list:()=>call('list'),
+   remove:owner?null:({id,updated_at})=>{if(!uuid(id))throw new ApiError(400);return call('delete',{p_id:id,p_updated_at:updated_at});},
    load:id=>{if(!uuid(id))throw new ApiError(400);return call('read',{p_id:id});},
    save:({id,title,document,updated_at})=>{
     if(id!==null&&!uuid(id))throw new ApiError(400);
@@ -1036,7 +1060,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
   const active=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&can.Classes();
-  const mod=await import('./school-teachers.mjs?v=individual-salary-1');if(!active())return;
+  const mod=await import('./school-teachers.mjs?v=registered-actions-1');if(!active())return;
   screen.innerHTML=title(name,intros[name])+'<div id="teachers-panel" class="stack"></div>'+refreshButtons();
   const accessCall=(method,teacherId,patch={})=>{
    if(!active()||!role('owner')||!uuid(teacherId))throw new ApiError(403);
@@ -1048,9 +1072,24 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    const {mountTeacherPayRules}=await import('./school-teacher-pay-rules.mjs?v=individual-salary-1');if(!current())return;
    return mountTeacherPayRules(pane,{schoolId:school,teacherId,url:host,key,getToken:tokenForSchoolPage(current),showExistingTemplate:true});
   }:null;
-  await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:nameError,mountPayRules,panelAccess:role('owner')?{
-   read:id=>accessCall('schools_teacher_panel_access',id),
-   save:(id,panels,canMarkAttendance)=>accessCall('schools_set_teacher_panel_access',id,{p_panels:panels,p_can_mark_attendance:canMarkAttendance})
+  const legacyMarkKey='mark_publish_attendance';
+  const legacyRead=id=>accessCall('schools_teacher_panel_access',id);
+  const readActions=async id=>{
+   const [registered,legacy]=await Promise.all([accessCall('schools_teacher_action_grants',id),legacyRead(id)]);
+   if(!active()||!Array.isArray(registered?.actions)||typeof legacy?.can_mark_attendance!=='boolean')throw new ApiError(502);
+   const existingMark={key:legacyMarkKey,label:'Mark and publish attendance',description:'Mark and publish attendance for assigned lessons within their usual editing window.',allowed:legacy.can_mark_attendance};
+   return {actions:[existingMark,...registered.actions]};
+  };
+  await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:e=>e?.code==='42501'?'Owner verification is required. Verify with your authenticator, then try again.':nameError(e),mountPayRules,actionAccess:role('owner')?{
+   read:readActions,
+   save:async (id,action,allowed)=>{
+    if(!active()||!role('owner')||typeof allowed!=='boolean'||!/^[a-z][a-z0-9_]{1,62}$/.test(action??''))throw new ApiError(403);
+    if(action===legacyMarkKey){
+     const before=await legacyRead(id);if(!Array.isArray(before?.panels))throw new ApiError(502);
+     await accessCall('schools_set_teacher_panel_access',id,{p_panels:before.panels,p_can_mark_attendance:allowed});
+    }else await accessCall('schools_teacher_action_grants',id,{p_action:action,p_allowed:allowed});
+    return readActions(id);
+   }
   }:null,call:values=>{
    if(!active())throw new ApiError(403);
    return api('/rest/v1/rpc/schools_teachers_workspace',{method:'POST',body:{...values,p_school_id:school,p_branch_id:branch},token});
@@ -1064,8 +1103,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   screen.innerHTML=title(name,studentOnly()?'Request time off and track your requests.':'Request student leave or review requests for your school.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const allowed=new Set(['schools_student_leave_workspace','schools_request_student_leave','schools_request_student_leave_range','schools_review_student_leave']);
-  await mod.mountStudentLeave(pane,{branchId:branch,requestAllowed:role('student'),reviewAllowed:role('owner','administrator'),current,errorText:nameError,
-   rpc:(method,body)=>{if(!current()||!allowed.has(method)||['schools_request_student_leave','schools_request_student_leave_range'].includes(method)&&!role('student')||method==='schools_review_student_leave'&&!role('owner','administrator'))throw new ApiError(403);
+  await mod.mountStudentLeave(pane,{branchId:branch,requestAllowed:role('student'),reviewAllowed:mayReviewStudentLeave(),current,errorText:nameError,
+   rpc:(method,body)=>{if(!current()||!allowed.has(method)||['schools_request_student_leave','schools_request_student_leave_range'].includes(method)&&!role('student')||method==='schools_review_student_leave'&&!mayReviewStudentLeave())throw new ApiError(403);
     return rpc(method,{...body,p_school_id:school});}
   });
   return;
@@ -2529,6 +2568,7 @@ async function resumeWorkspaceConnection(){
   if(session.familyEligible)await verifyFamilyEligibility(session,requestEpoch);
   await api('/auth/v1/user');
   if(teacherWorkspace())void refreshTeacherPanelAccess(true);
+ if(role('teacher'))void refreshTeacherActions(true);
  }}catch(error){if(authSession===session&&error.code==='family_role_changed')resetSession('Your Schools access changed. Sign in again.');}
 }
 window.addEventListener?.('storage',event=>{
