@@ -8,8 +8,9 @@ const date=value=>{
 };
 
 export async function mountStudentFollowups(root,{current,listClasses,load,assign,resolve,errorText}){
- root.innerHTML='<article class="card stack"><h2>Attendance follow-ups</h2>'+
+ root.innerHTML='<article class="card stack"><h2>Attendance and homework follow-ups</h2>'+
   '<p>Two or more absent dates in the last 30 days trigger a follow-up. Only completed lessons with published attendance count. Unmarked and excused lessons don’t count.</p>'+
+  '<p>For newly published online homework, a missing submission is shown only after the deadline for pupils recorded on its original roster. Paper work and quizzes aren’t counted.</p>'+
   '<label for="student-followup-class">Class</label><select id="student-followup-class" disabled><option value="">Loading classes…</option></select>'+
   '<p role="status" class="muted" data-followup-status></p></article><div class="stack" data-followup-results></div>';
  const picker=root.querySelector('select'), message=root.querySelector('[data-followup-status]');
@@ -20,14 +21,17 @@ export async function mountStudentFollowups(root,{current,listClasses,load,assig
 
  const render=(data,banner)=>{
   const prefix='<div class="row">';
-  const options=(Array.isArray(data?.assignees)?data.assignees:[]).filter(a=>validId(a?.user_id))
-   .map(a=>option(a.user_id,a.name)).join('');
+  const assignees=(Array.isArray(data?.assignees)?data.assignees:[]).filter(a=>validId(a?.user_id));
   const rows=(Array.isArray(data?.rows)?data.rows:[]).filter(row=>validId(row?.student_id));
   results.innerHTML=rows.map(row=>{
    const title='<h3>'+escapeText(row.student_name)+'</h3>';
    const count=Number.isInteger(row.absent_days)&&row.absent_days>=0&&row.absent_days<=30?row.absent_days:0;
-   const evidence='<p class="muted">'+count+' absent '+(count===1?'date':'dates')+' in the last 30 days'+
-    (date(row.latest_absence)?' · Most recent '+escapeText(date(row.latest_absence)):'')+'</p>';
+   const missing=Number.isInteger(row.missing_online_homework)&&row.missing_online_homework>0?row.missing_online_homework:0;
+   const evidence=(count||!missing?'<p class="muted">'+count+' absent '+(count===1?'date':'dates')+' in the last 30 days'+
+    (date(row.latest_absence)?' · Most recent '+escapeText(date(row.latest_absence)):'')+'</p>':'')+
+    (missing?'<p class="muted">No online submission recorded for '+missing+' overdue '+(missing===1?'assignment':'assignments')+' in the last 30 days.</p>':'');
+   const allowed=Array.isArray(row.assignable_user_ids)?new Set(row.assignable_user_ids):null;
+   const options=assignees.filter(a=>!allowed||allowed.has(a.user_id)).map(a=>option(a.user_id,a.name)).join('');
    const task=row.followup;
    const id=escapeText(row.student_id);
    const assignForm=row.can_assign&&options?'<form data-assign-student="'+id+'"><label for="staff-'+id+'">Assign to</label>'+
@@ -35,14 +39,14 @@ export async function mountStudentFollowups(root,{current,listClasses,load,assig
     '<button type="submit" class="action">Assign follow-up</button></div></form>':'';
    const taskId=escapeText(task?.id);
    const details=validId(task?.id)?'<div class="card"><strong>'+ (task.status==='resolved'?'Completed':'Assigned')+'</strong>'+
-    ' · '+escapeText(task.assignee)+(task.status==='resolved'
+    ' · '+escapeText(task.assignee)+(task.kind==='homework'?' · Online homework':task.kind==='mixed'?' · Attendance and online homework':'')+(task.status==='resolved'
      ?'<p>'+escapeText(task.outcome)+'</p>'
      :'<form data-resolve-task="'+taskId+'"><label for="note-'+taskId+'">Private staff outcome</label>'+
       '<textarea id="note-'+taskId+'" name="outcome" rows="3" maxlength="500" required placeholder="Briefly record what was agreed. Avoid unnecessary personal details."></textarea>'+
       '<div class="row"><button type="submit" class="action">Save and close follow-up</button></div></form>')+'</div>'
-    :row.assigned_elsewhere?'<p class="muted">Already assigned to another staff member.</p>':'';
+    :row.assigned_elsewhere?'<p class="muted">Already assigned.</p>':'';
    return '<article class="card stack">'+title+evidence+details+assignForm+'</article>';
-  }).join('')+(rows.length?'':'<p class="empty">No attendance follow-ups for this class.</p>')+
+  }).join('')+(rows.length?'':'<p class="empty">No attendance or online homework follow-ups for this class.</p>')+
    (offset>0||data?.has_more?prefix+(offset>0?'<button type="button" data-followup-page="back" class="quiet">Previous</button>':'')+
     (data?.has_more?'<button type="button" data-followup-page="next" class="quiet">Next</button>':'')+'</div>':'');
   announce(banner||((rows.length?rows.length+' shown on this page. ': '')+'Outcomes are only visible to authorized staff.'));
@@ -50,7 +54,7 @@ export async function mountStudentFollowups(root,{current,listClasses,load,assig
  const show=async (banner='')=>{
   const version=++sequence, cls=chosen, start=offset;
   clear();
-  if(!cls){announce('Choose a class to see attendance follow-ups.');return;}
+  if(!cls){announce('Choose a class to see follow-ups.');return;}
   announce('Loading follow-ups…');
   try{
    const data=await load(cls,start);
@@ -93,6 +97,6 @@ export async function mountStudentFollowups(root,{current,listClasses,load,assig
   picker.innerHTML='<option value="">Choose a class</option>'+classes.map(c=>option(c.id,c.academic_year?c.name+' · '+c.academic_year:c.name)).join('');
   picker.disabled=false;
   if(classes.length===1){picker.value=chosen=classes[0].id;await show();}
-  else announce('Choose a class to see attendance follow-ups.');
+  else announce('Choose a class to see follow-ups.');
  }catch(error){if(current()){picker.innerHTML='<option>Classes unavailable</option>';announce(errorText(error));}}
 }
