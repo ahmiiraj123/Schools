@@ -55,6 +55,8 @@ for(const id of ['sidebar','screen','choose-school','choose-branch','my-profile'
 document.querySelector('#session-opening').hidden=true;
 document.querySelector('#nav').innerHTML='<button class="nav" type="button">Overview</button>';
 document.querySelector('#open-nav').onclick=()=>document.querySelector('#sidebar').classList.add('open');
+document.querySelector('#choose-branch').addEventListener('click',()=>document.querySelector('#branch-picker').showModal());
+await import('/school-mobile-header.mjs');
 await roles[role](screen);
 document.documentElement.dataset.fixtureReady='yes';
 `;
@@ -65,7 +67,7 @@ const view=(breakpoint)=> breakpoint===1280?'desktop':'phone';
 test('workspace roles stay within device width; table scroll and mobile targets remain usable',async()=>{
  const chromium=await instantiate();
  try{
-  for(const width of [360,390,1280]) for(const role of ['student','parent','teacher','owner','parent-attendance','parent-leave','parent-fees']){
+  for(const width of [320,390,720,1280]) for(const role of ['student','parent','teacher','owner','parent-attendance','parent-leave','parent-fees']){
    const page=await chromium.newPage({viewport:{width,height:800},isMobile:width!==1280,hasTouch:width!==1280});
    await page.route('https://school.test/**',async(route)=>{
     const path=new URL(route.request().url()).pathname;
@@ -84,11 +86,39 @@ test('workspace roles stay within device width; table scroll and mobile targets 
    assert.equal(limits.viewport,width,`${role} ${view(width)} viewport`);
    assert.equal(limits.page,width,`${role} ${width} must not page-scroll`);
    if(width!==1280){
-    assert.ok(limits.schoolTarget>=44,`${role} ${width} header tap target`);
+    const toolbar=await page.locator('.content > .top').evaluate(node=>[...node.querySelectorAll('button')].filter(el=>el.getClientRects().length).map(el=>el.id));
+    assert.deepEqual(toolbar,['open-nav','my-profile'],`${role} ${width} top bar controls`);
+    assert.ok((await page.locator('.content > .top').boundingBox()).height<=66);
+    assert.ok((await page.locator('#my-profile').boundingBox()).width>=44);
     await page.locator('#open-nav').click();
     assert.ok((await page.locator('#nav .nav').boundingBox()).height>=44,`${role} ${width} navigation tap target`);
-    if(role==='owner')assert.ok(limits.contents>limits.table,'Wide data stays in a separately scrollable table');
+    await page.getByText('School & account', {exact:true}).click();
+    for(const id of ['choose-school','choose-branch','signout']) {
+      assert.ok((await page.locator('#sidebar #'+id).boundingBox()).height>=44);
+      assert.equal(await page.locator('#'+id).count(),1);
+    }
+    if(role==='owner'){
+      await page.locator('#my-profile').evaluate(b=>b.hidden=true);
+      await page.locator('#mobile-account').evaluate(b=>b.hidden=false);
+      assert.ok((await page.locator('#mobile-account').boundingBox()).width>=44);
+      await page.locator('#mobile-account').evaluate(b=>b.hidden=true);
+      await page.locator('#my-profile').evaluate(b=>b.hidden=false);
+      await page.locator('#sidebar #choose-branch').click();
+      assert.equal(await page.locator('#branch-picker').evaluate(dialog=>dialog.open),true);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#branch-picker').evaluate(dialog=>dialog.open),false);
+      await page.setViewportSize({width:1280,height:800});
+      await page.waitForSelector('.top #choose-school');
+      await page.setViewportSize({width,height:800});
+      await page.waitForFunction(()=>document.querySelector('#sidebar #choose-school'));
+      await page.locator('#open-nav').evaluate(button=>button.hidden=true);
+      await page.waitForFunction(()=>document.querySelector('.top #schools-install'));
+      await page.locator('#open-nav').evaluate(button=>button.hidden=false);
+      await page.waitForFunction(()=>document.querySelector('#sidebar #choose-school'));
+    }
+    if(role==='owner'&&width<=390)assert.ok(limits.contents>limits.table,'Wide data stays in a separately scrollable table');
    }
+   if(width===1280){assert.ok(limits.schoolTarget>0);assert.equal(await page.locator('.top #signout').count(),1);}
    if(role==='parent-attendance'){
     if(width!==1280)await page.locator('#sidebar').evaluate(side=>side.classList.remove('open'));
     await page.getByRole('list',{name:'December 2026 attendance'}).locator('button:enabled').last().click();
