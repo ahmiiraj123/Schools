@@ -1190,14 +1190,35 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Classes'&&guardianOnly()){
   const school=state.school.id,user=state.account?.id;
   const current=()=>still(run)&&state.screen==='Classes'&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
-  const {mountGuardianClasses}=await import('./school-guardian-classes.mjs?v=1');
+  const {mountGuardianClasses}=await import('./school-guardian-classes.mjs?v=2');
   if(!current())return;
   screen.innerHTML=title('Classes','See the classes your linked children are enrolled in.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
-  await mountGuardianClasses(pane,{current,initial:state.classDetail,read:()=>{
+  const read=signal=>{
    if(!current())throw new ApiError(403);
-   return rpc('schools_guardian_classes',{p_school_id:school});
-  }});
+   return api('/rest/v1/rpc/schools_guardian_classes',{method:'POST',signal,body:{p_school_id:school}});
+  };
+  const view=await mountGuardianClasses(pane,{current,initial:state.classDetail,read:()=>read()});
+  if(current()&&typeof view?.refresh==='function'){
+   try{
+    const {createWorkspaceFreshness}=await import('./school-live-freshness.mjs?v=1');
+    if(!current())return;
+    const live=createWorkspaceFreshness({
+     getScope:()=>current()?{schoolId:school,accountId:user,viewKey:'Guardian classes'}:null,
+     mayRefresh:()=>!pane.contains?.(document.activeElement),
+     read:async({signal})=>{
+      let data;
+      try{data=await read(signal);}
+      catch(error){if(error?.status===403||error?.code==='42501')data=[];else throw error;}
+      const serial=JSON.stringify(data);let hash=0;
+      for(let i=0;i<serial.length;i++)hash=(Math.imul(hash,31)+serial.charCodeAt(i))|0;
+      return {stamp:serial.length+':'+hash,data};
+     },
+     apply:({data})=>{if(current())void view.refresh(data);}
+    });
+    reportCleanup=()=>live.stop();live.start();
+   }catch{}
+  }
   return;
  }
  if(name==='Classes'){await classDirectoryPage(run,notice,state.classDetail,offset);return;}
@@ -1243,11 +1264,11 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Leave'&&guardianOnly()){
   const school=state.school.id,user=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
-  const {mountGuardianLeave}=await import('./school-guardian-leave.mjs?v=1');
+  const {mountGuardianLeave}=await import('./school-guardian-leave.mjs?v=batch-1');
   if(!current())return;
   screen.innerHTML=title(name,'Request time off for a linked child and track the school’s decision.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
-  const allowed=new Set(['schools_guardian_attendance_children','schools_guardian_leave_workspace','schools_request_guardian_leave_range']);
+  const allowed=new Set(['schools_guardian_attendance_children','schools_guardian_leave_workspace','schools_request_guardian_leave_range','schools_request_guardian_leave_batch']);
   await mountGuardianLeave(pane,{current,errorText:nameError,call:(method,params={})=>{
    if(!current()||!allowed.has(method))throw new ApiError(403);
    return rpc(method,{...params,p_school_id:school});
@@ -1426,7 +1447,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Timetable'&&guardianOnly()){
   const school=state.school.id,user=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
-  const {mountGuardianTimetable}=await import('./school-guardian-timetable.mjs?v=1');
+  const {mountGuardianTimetable}=await import('./school-guardian-timetable.mjs?v=student-visual-1');
   if(!current())return;
   screen.innerHTML=title(name,'See the published daily schedule for your linked children.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
