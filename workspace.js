@@ -898,19 +898,23 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id,account=state.account?.id,branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===account&&
    (state.branch?.id??null)===branch&&role('owner','administrator');
-  const {mountSchoolRecruitment}=await import('./school-recruitment.mjs?v=verified-hire-stage-1');if(!current())return;
-  const hiringConfig=cfg.stagedVerifiedHiring,hiringOrigin=window.location?.origin;
+  const {mountSchoolRecruitment}=await import('./school-recruitment.mjs?v=verified-hire-stage-2');if(!current())return;
+  const hiringConfig=cfg.stagedVerifiedHiring,cvConfig=cfg.stagedRecruitmentCv,hiringOrigin=window.location?.origin;
   const hireCurrent=()=>current()&&!state.branch&&role('owner')&&claims(state.token)?.aal==='aal2';
-  let hire=null;
-  if(hireCurrent()&&hiringConfig?.enabled===true&&hiringConfig.origin===hiringOrigin&&hiringConfig.apiOrigin===host){
-   const {stagedHireAction}=await import('./school-hire-staging.mjs?v=1');
+  const cvCurrent=()=>current()&&!state.branch&&role('owner','administrator');
+  const matchesStage=option=>option?.enabled===true&&option.origin===hiringOrigin&&option.apiOrigin===host;
+  let hire=null,downloadCv=null;
+  if((hireCurrent()&&matchesStage(hiringConfig))||(cvCurrent()&&matchesStage(cvConfig))){
+   const {stagedHireAction,stagedCvAction}=await import('./school-hire-staging.mjs?v=2');
    if(!current())return;
    hire=stagedHireAction({config:hiringConfig,origin:hiringOrigin,apiOrigin:host,school,current:hireCurrent,
     call:body=>api('/functions/v1/schools-onboarding-invites',{method:'POST',body,timeoutMs:45000})});
+   downloadCv=stagedCvAction({config:cvConfig,origin:hiringOrigin,apiOrigin:host,school,current:cvCurrent,
+    call:params=>rpc('schools_manage_recruitment',params)});
   }
   screen.innerHTML=title(name,'Create school-wide vacancies and review private applications.');
   const pane=document.createElement('section');screen.append(pane);
-  await mountSchoolRecruitment(pane,{current,hire,errorText:e=>e?.code==='40001'?'This record changed. Refresh recruitment and try again.':nameError(e),
+  await mountSchoolRecruitment(pane,{current,hire,downloadCv,errorText:e=>e?.code==='40001'?'This record changed. Refresh recruitment and try again.':nameError(e),
    call:(action,input)=>{if(!current()||!['vacancies','applications','create','edit','publish','close','review'].includes(action))throw new ApiError(403);
     return rpc('schools_manage_recruitment',{p_school_id:school,p_action:action,p_input:input});}
   });return;
