@@ -1,4 +1,4 @@
-import {resultToken,mountPublicResultVerifier} from './school-result-verifier.mjs?v=release-date-1';
+import {resultToken,mountPublicResultVerifier} from './school-result-verifier.mjs?v=shareable-result-1';
 const root=document.getElementById('result-verification');
 const cfg=window.SCHOOLS_PILOT??{};
 const origin=(()=>{try{const u=new URL(cfg.url);return u.protocol==='https:'&&u.origin===cfg.url&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)?u.origin:null;}catch{return null;}})();
