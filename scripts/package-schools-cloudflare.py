@@ -4,7 +4,7 @@ import base64, hashlib, json, os, re, shutil, subprocess, sys
 out=Path('cloudflare-dist')
 out.mkdir(exist_ok=False)
 tracked=subprocess.check_output(['git','ls-files','-z']).decode().rstrip('\0').split('\0')
-allow={'dawn-science-school-about.html','dawn-science-school-branches.html','dawn-science-school-admissions.html','dawn-science-school-jobs.html','dawn-science-school-contact.html','dawn-science-school.html','dawn-science-school.css','dawn-science-school.mjs','index.html','app.html','account.html','verify-result.html','school-result-verifier.css','account.js','account-redirect.js','school-config.js','pwa.js','sw.js','workspace.js','tab-session.js','workspace.css','manifest.webmanifest','platform-admin.mjs'}
+allow={'_redirects','school-public-site.html','school-public-site.css','dawn-science-school-about.html','dawn-science-school-branches.html','dawn-science-school-admissions.html','dawn-science-school-jobs.html','dawn-science-school-contact.html','dawn-science-school.html','dawn-science-school.css','dawn-science-school.mjs','index.html','app.html','account.html','verify-result.html','school-result-verifier.css','application-status.html','school-application-portal.css','account.js','account-redirect.js','school-config.js','pwa.js','sw.js','workspace.js','tab-session.js','workspace.css','manifest.webmanifest','platform-admin.mjs'}
 publish=[p for p in tracked if p in allow or re.fullmatch(r'school-[a-z0-9-]+\.mjs',p) or re.fullmatch(r'icons/schools-[0-9]+\.png',p)]
 pending=list(publish)
 while pending:
@@ -35,7 +35,7 @@ csp="default-src 'none'; script-src 'self' "+' '.join(sorted(set(hashes)))+"; st
 turnstile='https://challenges.cloudflare.com'
 public_csp=csp.replace("script-src 'self'", "script-src 'self' "+turnstile).replace("worker-src 'self'", "frame-src "+turnstile+"; worker-src 'self'")
 with (out/'_headers').open('a',encoding='utf-8') as f:
-    for path in ('/dawn-science-school-admissions','/dawn-science-school-admissions.html','/dawn-science-school-jobs','/dawn-science-school-jobs.html'):
+    for path in ('/dawn-science-school-admissions','/dawn-science-school-admissions.html','/dawn-science-school-jobs','/dawn-science-school-jobs.html','/application-status','/application-status.html'):
         f.write("\n"+path+"\n  ! Content-Security-Policy\n  Content-Security-Policy: "+public_csp+"\n")
 origin=os.environ.get('SCHOOLS_SESSION_ORIGIN','')
 if origin:
@@ -50,4 +50,10 @@ if invite_ready:
 if invite_ready:
     with (out/'school-config.js').open('a',encoding='utf-8') as f:
         f.write("\nwindow.SCHOOLS_PILOT.onboardingInvitesReady = true;\n")
+application_site_key=os.environ.get('SCHOOLS_TRACKED_APPLICATIONS_SITE_KEY','')
+if origin=='https://schools-workspace-live.pages.dev' and os.environ.get('SCHOOLS_TRACKED_APPLICATIONS_UI_READY')=='true':
+    if not re.fullmatch(r'[a-zA-Z0-9_-]{12,100}',application_site_key):
+        sys.exit('Missing application portal Turnstile site key')
+    with (out/'school-config.js').open('a',encoding='utf-8') as f:
+        f.write("\nwindow.SCHOOLS_PILOT.applicationPortalSiteKey = "+json.dumps(application_site_key)+";\n")
 print('Packaged only these web assets:',*sorted(publish),sep='\n')
