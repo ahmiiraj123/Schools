@@ -6,29 +6,18 @@ const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)
 const describe=role=>String(role??'').replaceAll('_',' ').replace(/^./,s=>s.toUpperCase());
 const dateFormat=new Intl.DateTimeFormat('en-GB',{dateStyle:'full',timeZone:'UTC'});
 const clockDay=()=>new Date().toISOString().slice(0,10);
-function minutes(value,optional=false){
- if(optional&&(value===''||value==null))return null;
- if(value===''||value==null||!/^[0-9]{1,4}$/.test(String(value))||Number(value)>1440)throw Error('Enter whole minutes between 0 and 1,440.');
- return Number(value);
-}
 export function employeeAttendancePayload(row,draft,day){
  if(!uuid(row?.employee_id)||!validDay(day)||!writable.includes(draft?.status))throw Error('Choose an attendance status.');
- const scheduled_work_minutes=minutes(draft.scheduled);
- const worked_minutes=minutes(draft.worked,true);
- if(['absent','unpaid_leave'].includes(draft.status)&&scheduled_work_minutes===0)throw Error('Enter the scheduled work minutes for this unpaid day.');
- if(draft.status==='holiday'&&scheduled_work_minutes!==0)throw Error('Holiday records must have zero scheduled minutes.');
- if(draft.status!=='present'&&worked_minutes!==null&&worked_minutes!==0)throw Error('Worked minutes can only be recorded for present employees.');
- return {employee_id:row.employee_id,work_date:day,status:draft.status,scheduled_work_minutes,worked_minutes,updated_at:row.updated_at??null};
+ return {employee_id:row.employee_id,work_date:day,status:draft.status,updated_at:row.updated_at??null};
 }
-const makeDraft=row=>({status:row.status??'unmarked',scheduled:row.scheduled_work_minutes==null?'':String(row.scheduled_work_minutes),
- worked:row.worked_minutes==null?'':String(row.worked_minutes)});
-const same=(a,b)=>a.status===b.status&&a.scheduled===b.scheduled&&a.worked===b.worked;
+const makeDraft=row=>({status:row.status??'unmarked'});
+const same=(a,b)=>a.status===b.status;
 
 export async function mountEmployeeAttendance(root,{call,current=()=>true,canWrite=false,day=clockDay(),errorText}={}){
  if(!current())return;
  const doc=root.ownerDocument,el=(tag,text,cls)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
  if(doc.head&&!doc.querySelector?.('link[data-employee-attendance-style]')){
-  const css=el('link');css.rel='stylesheet';css.href='./school-employee-attendance.css?v=1';css.setAttribute('data-employee-attendance-style','');doc.head.append(css);
+  const css=el('link');css.rel='stylesheet';css.href='./school-employee-attendance.css?v=status-only-1';css.setAttribute('data-employee-attendance-style','');doc.head.append(css);
  }
  const button=(label,handler,cls='quiet')=>{const b=el('button',label,cls);b.type='button';b.addEventListener('click',handler);return b;};
  const option=(value,label)=>{const o=el('option',label);o.value=value;return o;};
@@ -93,7 +82,7 @@ export async function mountEmployeeAttendance(root,{call,current=()=>true,canWri
   save.disabled=!available||busy||!drafts.size||!roleCanWrite();
   apply.disabled=!available||busy||!visible().some(row=>!row.historical)||!roleCanWrite();
   bulk.disabled=apply.disabled;
-  for(const node of editorControls)node.disabled=busy||loading||!roleCanWrite()||node._statusLocked===true;
+  for(const node of editorControls)node.disabled=busy||loading||!roleCanWrite();
   datePick.disabled=busy||loading;loadDate.disabled=busy||loading;search.disabled=!available;
  }
  function drawRoster(){
@@ -109,36 +98,17 @@ export async function mountEmployeeAttendance(root,{call,current=()=>true,canWri
    const identity=el('header',null,'employee-attendance-identity');
    identity.append(el('h4',row.display_name||'Employee'),el('p',describe(row.staff_role)||(row.historical?'Historical employee':'Staff member'),'muted'));
    const pill=el('span',states[entry.status],'employee-attendance-pill employee-attendance-'+entry.status);identity.append(pill);
-   const info=el('div',null,'employee-attendance-row-fields');
-   wrapRow.append(identity,info);
-   if(!roleCanWrite()||row.historical){
-    info.append(el('p','Scheduled: '+(entry.scheduled===''?'Not recorded':entry.scheduled+' min'),'muted'),
-     el('p','Worked: '+(entry.worked===''?'Not recorded':entry.worked+' min'),'muted'));
-    return wrapRow;
-   }
-   const who=row.display_name||'employee';
+   wrapRow.append(identity);
+   if(!roleCanWrite()||row.historical)return wrapRow;
+   const who=row.display_name||'employee',info=el('div',null,'employee-attendance-row-fields');
    const allowed=model.updated_at?writable:['unmarked',...writable];
    const marking=select('Attendance status for '+who,allowed.map(s=>[s,states[s]]),entry.status);
-   const scheduled=input('number','Scheduled minutes for '+who),worked=input('number','Worked minutes for '+who);
-   for(const n of [scheduled,worked]){n.min='0';n.max='1440';n.step='1';n.inputMode='numeric';n.placeholder='Minutes';}
-   scheduled.value=entry.scheduled;worked.value=entry.worked;
-   const sync=()=>{
-    scheduled._statusLocked=marking.value==='unmarked'||marking.value==='holiday';
-    worked._statusLocked=marking.value!=='present';
-    pill.textContent=states[marking.value];pill.className='employee-attendance-pill employee-attendance-'+marking.value;
-   };
-   editorControls.push(marking,scheduled,worked);sync();
-   const edited=()=>{
-    sync();stage(row,{status:marking.value,scheduled:scheduled.value,worked:worked.value});updateBar();
-   };
+   editorControls.push(marking);
    marking.addEventListener('change',()=>{
-    if(marking.value==='holiday')scheduled.value='0';
-    if(marking.value!=='present')worked.value='';
-    if(marking.value==='unmarked')scheduled.value='';
-    edited();
+    pill.textContent=states[marking.value];pill.className='employee-attendance-pill employee-attendance-'+marking.value;
+    stage(row,{status:marking.value});updateBar();
    });
-   scheduled.addEventListener('input',edited);worked.addEventListener('input',edited);
-   info.append(wrap('Attendance status',marking),wrap('Scheduled minutes',scheduled),wrap('Worked minutes (optional)',worked));
+   info.append(wrap('Attendance status',marking));wrapRow.append(info);
    return wrapRow;
   }));
   updateBar();
@@ -169,7 +139,7 @@ export async function mountEmployeeAttendance(root,{call,current=()=>true,canWri
     if(!ids.has(row.employee_id))ids.set(row.employee_id,{employee_id:row.employee_id,display_name:row.display_name||'Employee',historical:true});
    }
    roster=[...ids.values()].sort((a,b)=>a.display_name.localeCompare(b.display_name,undefined,{sensitivity:'base'})||a.employee_id.localeCompare(b.employee_id));
-   available=true;setFeedback(roleCanWrite()?'Choose a status and enter scheduled minutes. Worked minutes are optional.':'You have read-only access to these attendance records.');
+   available=true;setFeedback(roleCanWrite()?'Choose a status, then save attendance. Clock records are managed in Staff time.':'You have read-only access to these attendance records.');
   }catch(err){if(active(serial))setFeedback(formatError(err,'Could not load employee attendance. Try loading the date again.'),true);}
   finally{if(active(serial)){loading=false;drawRoster();}}
  }
@@ -186,10 +156,10 @@ export async function mountEmployeeAttendance(root,{call,current=()=>true,canWri
   let eligible=0;
   for(const row of visible()){
    if(row.historical)continue;
-   const before=draftFor(row);eligible++;
-   stage(row,{status:bulk.value,scheduled:bulk.value==='holiday'?'0':before.scheduled,worked:bulk.value==='present'?before.worked:''});
+   eligible++;
+   stage(row,{status:bulk.value});
   }
-  setFeedback('Staged status for '+eligible+' visible '+(eligible===1?'employee':'employees')+'. Review minutes before saving.');
+  setFeedback('Staged status for '+eligible+' visible '+(eligible===1?'employee':'employees')+'. Review the statuses before saving.');
   drawRoster();
  }
  async function saveAttendance(){
