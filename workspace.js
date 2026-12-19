@@ -871,11 +871,26 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const controls=document.createElement('section'),enquiries=document.createElement('section');
   pane.append(controls,enquiries);
+  const review=async()=>{
+   const staged=cfg.stagedAdmissionReview,origin=window.location?.origin;
+   if(staged?.enabled!==true||staged.origin!==origin||!origin||origin==='https://schools-workspace-live.pages.dev'||state.branch)return;
+   try{
+    const [{stagedAdmissionReview},{mountVerifiedAdmissionsReview}]=await Promise.all([
+     import('./school-application-staging-review.mjs?v=1'),import('./school-verified-admissions.mjs?v=2')]);
+    const reviewCurrent=()=>current()&&!state.branch;
+    const call=stagedAdmissionReview({config:staged,origin,school,ownerOrAdmin:role('owner','administrator'),
+     branch:state.branch,current:reviewCurrent,call:params=>rpc('schools_verified_admissions_review',params)});
+    if(!call)return;
+    const verified=document.createElement('section');pane.append(verified);
+    await mountVerifiedAdmissionsReview(verified,{current:reviewCurrent,call});
+   }catch{/* Existing enquiries and scheduling do not depend on the staging panel. */}
+  };
   await Promise.all([
    mountAdmissionsSchedule(controls,{current,call:params=>{if(!current())throw new ApiError(403);
     return rpc('schools_public_admissions_schedule',{...params,p_school_id:school});}}),
    mountPublicAdmissionsReview(enquiries,{current,call:params=>{if(!current())throw new ApiError(403);
-    return rpc('schools_review_public_admissions',{...params,p_school_id:school});}})
+    return rpc('schools_review_public_admissions',{...params,p_school_id:school});}}),
+   review()
   ]);
   return;
  }
