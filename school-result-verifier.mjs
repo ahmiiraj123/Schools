@@ -18,12 +18,12 @@ export function publicResultProof(value,now=Date.now()){
  const proof={school,exam,reference,issuedAt};
  if(typeof value.result_released_on==='string'&&resultReleaseLabel(value.result_released_on)!=='Not available')proof.resultReleasedOn=value.result_released_on;
  const until=safeText(value.marks_shared_until),ends=Date.parse(until),checked=typeof now==='string'?Date.parse(now):Number(now);
- if(Number.isFinite(ends)&&Number.isFinite(checked)&&ends>checked&&Array.isArray(value.subjects)){
+ if((value.marks_access==='link'||Number.isFinite(ends)&&Number.isFinite(checked)&&ends>checked)&&Array.isArray(value.subjects)){
   const subjects=value.subjects.slice(0,200).flatMap(row=>{
    const raw=row?.score_percent,n=Number(raw),subject=safeText(row?.subject);
    return subject&&(typeof raw==='number'||typeof raw==='string'&&raw.trim()!=='')&&Number.isFinite(n)&&n>=0&&n<=100?[{subject,score_percent:n}]:[];
   });
-  if(subjects.length){proof.subjects=subjects;proof.marksSharedUntil=until;}
+  if(subjects.length){proof.subjects=subjects;if(value.marks_access!=='link')proof.marksSharedUntil=until;}
  }
  return proof;
 }
