@@ -886,13 +886,27 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const allowed=new Set();
   await mountParentOverview(pane,{current,go:target=>{if(current()&&['Classes','Attendance','Timetable','Fees & finance'].includes(target))void openPage(target);},
-   loadRoster:async()=>{if(!current())throw new ApiError(403);
-    const value=await rpc('schools_attendance_family_rollup',{p_school_id:school,p_branch_id:branch,p_day:new Date().toISOString().slice(0,10),p_limit:10,p_offset:0});
+   loadRoster:async()=>{
     if(!current())throw new ApiError(403);
-    for(const child of value?.roster??[])if(uuid(child.student_id))allowed.add(child.student_id);
-    return value;},
+    allowed.clear();
+    const children=await rpc('schools_guardian_attendance_children',{p_school_id:school});
+    if(!current())throw new ApiError(403);
+    if(!Array.isArray(children))throw new ApiError(502);
+    const roster=await Promise.all(children.filter(child=>uuid(child?.id)).map(async child=>{
+     try{
+      const data=await rpc('schools_guardian_attendance_summary',{p_school_id:school,p_student_id:child.id,p_anchor:null});
+      return {student_id:child.id,display_name:child.display_name,status:data?.days?.find(d=>d.date===data.today)?.status};
+     }catch(error){
+      if(error?.code==='42501'||[401,403].includes(error?.status))return null;
+      return {student_id:child.id,display_name:child.display_name};
+     }
+    }));
+    if(!current())throw new ApiError(403);
+    for(const child of roster)if(child)allowed.add(child.student_id);
+    return {roster:roster.filter(Boolean)};
+   },
    loadResults:id=>{if(!current()||!allowed.has(id))throw new ApiError(403);
-    return rpc('schools_assessment_performance',{p_school_id:school,p_branch_id:branch,p_student_id:id,p_limit:8,p_offset:0});}
+    return rpc('schools_assessment_performance',{p_school_id:school,p_branch_id:null,p_student_id:id,p_limit:8,p_offset:0});}
   });
   return;
  }
