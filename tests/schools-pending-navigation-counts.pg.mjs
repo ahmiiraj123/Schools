@@ -1,0 +1,91 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
+const ids=Object.fromEntries(['school','other','b1','b2','student1','student2','owner','teacher','hr','pupil','wanted','unknown','parent','reception'].map((n,i)=>[n,'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
+const q=n=>"'"+ids[n]+"'";
+test('pending status, roles, branches, tenant and acknowledged salary credits',async()=>{
+ const db=new PGlite(); try{
+ await db.exec(`
+ create role anon; create role authenticated; create role service_role;
+ create schema auth; create schema schools_private;
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('app.fixture_actor',true),'')::uuid$$;
+ create type public.school_role as enum('owner','principal','vice_principal','administrator','receptionist','teacher','student','parent','hr_manager');
+ create table public.school_memberships(school_id uuid,user_id uuid,role school_role,active boolean);
+ create function schools_private.has_role(t uuid,rs public.school_role[] default null) returns boolean language sql stable as $$select exists(select from public.school_memberships where school_id=t and user_id=auth.uid() and active and(rs is null or role=any(rs)))$$;
+ create function schools_private.teacher_action_allowed(uuid,text) returns boolean language sql stable as $$select schools_private.has_role($1,array['teacher']::public.school_role[]) and $2='student_leave_decide'$$;
+ create function schools_private.staff_leave_panel_allowed(uuid) returns boolean language sql stable as $$select not schools_private.has_role($1,array['owner']::public.school_role[])$$;
+ create function schools_private.family_teacher(uuid,uuid,uuid) returns boolean language sql stable as $$select $1=${q('school')}::uuid and $2=${q('student1')}::uuid and $3=auth.uid()$$;
+ create table public.school_branches(school_id uuid,id uuid);
+ create table public.school_classes(school_id uuid,id uuid,branch_id uuid);
+ create table public.school_students(school_id uuid,id uuid,user_id uuid,class_id uuid);
+ create table public.school_teacher_subjects(school_id uuid,class_id uuid,teacher_user_id uuid);
+ create table public.school_admissions(school_id uuid,branch_id uuid,stage text);
+ create table schools_private.public_admissions(school_id uuid,branch_id uuid,reviewed_at timestamptz);
+ create table schools_private.student_leave(school_id uuid,student_id uuid,status text);
+ create table schools_private.student_access_requests(school_id uuid,student_id uuid,requester_id uuid,status text);
+ create table schools_private.student_profile_change_requests(school_id uuid,student_id uuid,status text);
+ create table public.school_leave_requests(school_id uuid,id uuid,employee_id uuid);
+ create table schools_private.guardians(school_id uuid,student_id uuid,guardian_user_id uuid,verified_at timestamptz);
+ create table public.school_leave_decisions(school_id uuid,request_id uuid);
+ create table schools_private.recruitment_vacancies(school_id uuid,id uuid,status text);
+ create table schools_private.recruitment_applications(school_id uuid,vacancy_id uuid,status text);
+ create table public.school_family_appointments(school_id uuid,student_id uuid,teacher_user_id uuid,guardian_user_id uuid,starts_at timestamptz,status text);
+ create table public.school_support_tickets(school_id uuid,status text);
+ create table schools_private.monthly_salary_bills(school_id uuid,employee_id uuid,month_start date,credited_at timestamptz,primary key(school_id,employee_id,month_start));
+ insert into public.school_memberships values (${q('school')},${q('owner')},'owner',true),(${q('school')},${q('teacher')},'teacher',true),(${q('school')},${q('hr')},'hr_manager',true),(${q('school')},${q('pupil')},'student',false),(${q('school')},${q('parent')},'parent',true),(${q('school')},${q('reception')},'receptionist',true);
+ insert into public.school_branches values (${q('school')},${q('b1')}),(${q('school')},${q('b2')}),(${q('other')},${q('wanted')});
+ insert into public.school_classes values (${q('school')},${q('b1')},${q('b1')}),(${q('school')},${q('b2')},${q('b2')});
+ insert into public.school_students values (${q('school')},${q('student1')},${q('pupil')},${q('b1')}),(${q('school')},${q('student2')},${q('unknown')},${q('b2')});
+ insert into public.school_teacher_subjects values (${q('school')},${q('b1')},${q('teacher')}),(${q('school')},${q('b1')},${q('teacher')});
+ insert into public.school_admissions values (${q('school')},${q('b1')},'applied'),(${q('school')},${q('b1')},'approved'),(${q('school')},${q('b1')},'rejected'),(${q('school')},${q('b2')},'interview'),(${q('other')},${q('b1')},'applied');
+ insert into schools_private.public_admissions values (${q('school')},${q('b1')},null),(${q('school')},${q('b2')},null),(${q('school')},${q('b2')},now());
+ insert into schools_private.student_leave values (${q('school')},${q('student1')},'pending'),(${q('school')},${q('student1')},'approved'),(${q('school')},${q('student2')},'pending'),(${q('other')},${q('student1')},'pending');
+ insert into schools_private.student_access_requests values (${q('school')},${q('student1')},${q('pupil')},'pending'),(${q('school')},${q('student2')},${q('unknown')},'pending');
+ insert into schools_private.student_profile_change_requests values (${q('school')},${q('student1')},'pending'),(${q('school')},${q('student2')},'pending');
+ insert into public.school_leave_requests values (${q('school')},${q('teacher')},${q('teacher')}),(${q('school')},${q('owner')},${q('owner')});
+ insert into schools_private.guardians values (${q('school')},${q('student1')},${q('parent')},now()),(${q('school')},${q('student2')},${q('parent')},null);
+ insert into public.school_leave_decisions values (${q('school')},${q('owner')});
+ insert into schools_private.recruitment_vacancies values (${q('school')},${q('wanted')},'published'),(${q('school')},${q('unknown')},'closed');
+ insert into schools_private.recruitment_applications values (${q('school')},${q('wanted')},'received'),(${q('school')},${q('wanted')},'reviewing'),(${q('school')},${q('wanted')},'closed'),(${q('school')},${q('unknown')},'received');
+ insert into public.school_family_appointments values (${q('school')},${q('student1')},${q('teacher')},${q('parent')},now()+interval '1 day','requested'),(${q('school')},${q('student1')},${q('teacher')},${q('parent')},now()-interval '1 day','requested'),(${q('school')},${q('student2')},${q('teacher')},${q('parent')},now()+interval '1 day','requested');
+ insert into public.school_support_tickets values (${q('school')},'open'),(${q('school')},'resolved');
+ insert into schools_private.monthly_salary_bills values (${q('school')},${q('teacher')},'2026-01-01',now()-interval '1 day');
+ `);
+ await db.exec(await readFile(new URL('../supabase/migrations/20261219012100_schools_pending_navigation_counts.sql',import.meta.url),'utf8'));
+ await db.exec(`insert into schools_private.monthly_salary_bills values
+  (${q('school')},${q('teacher')},'2026-02-01',clock_timestamp()),
+  (${q('school')},${q('owner')},'2026-02-01',clock_timestamp()),
+  (${q('other')},${q('teacher')},'2026-02-01',clock_timestamp()),
+  (${q('school')},${q('teacher')},'2026-03-01',null)`);
+ const become=async n=>db.exec(`reset role; set app.fixture_actor='${ids[n]}'; set role authenticated`);
+ const counts=async (school='school',branch=null)=>(await db.query('select public.schools_pending_navigation_counts($1,$2) c',[ids[school],ids[branch]??null])).rows[0].c;
+ const ack=async month=>(await db.query('select public.schools_acknowledge_payroll_credit($1,$2) c',[ids.school,month])).rows[0].c;
+ await become('owner');
+ assert.deepEqual(await counts('school','b1'),{admissions:2,online_admissions:2,students:2,student_leave:1,staff_leave:1,recruitment:3,family_services:3,payroll_credits:1});
+ assert.deepEqual(await counts('school','b2'),{admissions:1,online_admissions:2,students:1,student_leave:1,staff_leave:1,recruitment:3,family_services:3,payroll_credits:1});
+ await assert.rejects(counts('other'),{code:'42501'});
+ await assert.rejects(counts('school','wanted'),{code:'22023'});
+ await become('teacher');
+ assert.deepEqual(await counts(),{student_leave:1,staff_leave:1,family_services:1,payroll_credits:1});
+ assert.deepEqual(await counts('school','b2'),{student_leave:0,staff_leave:1,family_services:1,payroll_credits:1});
+ assert.equal(await ack('2026-03-01'),false);
+ assert.equal(await ack('2026-01-01'),false);
+ assert.equal(await ack('2026-02-01'),true);
+ assert.equal(await ack('2026-02-01'),true);
+ assert.equal((await counts()).payroll_credits,0);
+ await become('owner');
+ assert.equal((await counts()).payroll_credits,1);
+ await become('hr');
+ assert.deepEqual(await counts(),{staff_leave:1,payroll_credits:0});
+ await become('reception');
+ assert.deepEqual(await counts(),{admissions:2,staff_leave:0,payroll_credits:0});
+ await become('parent');
+ assert.deepEqual(await counts(),{student_leave:1,family_services:1});
+ await assert.rejects(ack('2026-02-01'),{code:'42501'});
+ await become('pupil');
+ await assert.rejects(counts(),{code:'42501'});
+ await db.exec('reset role;set role anon');
+ await assert.rejects(counts(),{code:'42501'});
+ }finally{await db.close();}
+});
