@@ -53,3 +53,16 @@ test('routes are isolated and direct rendered assets are absolute',()=>{
  assert.match(html,/src="\/school-public-site\.mjs\?/);
  assert.match(html,/src="\/school-config\.js"/);
 });
+test('extended safe design is preserved; intentionally blank detail and heading-only sections are allowed',()=>{
+ const photo={jpeg_base64:'/9j/2Q==',alt:'Owned logo'};
+ const out=validatePublicSitePage({...valid,design:{eyebrow:'',primary_label:'Explore',primary_page:'about',
+  secondary_page:'https://example.test/',artwork:'dawn',artwork_caption:'Illustration',brand_mark:'SA',footer_text:'School footer',
+  logo_image:photo,hero_image:{jpeg_base64:'PHN2Zy8+',alt:'unsafe'}},
+  branding:{logo_image:photo,footer_text:'Home footer'},
+  navigation:{home:'Start',about:'School story',extra:'unpublished'},
+  sections:[{key:'welcome',text:'',heading:'Welcome',icon:'book'},{key:'highlights',text:'News',heading:'',icon:''}]},route);
+ assert.deepEqual(out.design,{eyebrow:'',primary_label:'Explore',primary_page:'about',artwork:'dawn',artwork_caption:'Illustration',brand_mark:'SA',footer_text:'School footer',logo_image:photo});
+ assert.deepEqual(out.branding,{footer_text:'Home footer',logo_image:photo});
+ assert.deepEqual(out.navigation,{home:'Start',about:'School story'});
+ assert.deepEqual(out.sections,[{key:'welcome',text:'',heading:'Welcome',icon:'book'},{key:'highlights',text:'News',heading:'',icon:''}]);
+});
