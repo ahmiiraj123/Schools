@@ -1,0 +1,29 @@
+.verified-admission-shell{display:grid;gap:1rem;max-width:54rem;margin:1rem auto;color:#182b27;min-width:0}
+.verified-admission-shell :is(h1,h2,h3,p){margin:0}
+.verified-admission-hero,.verified-admission-body,.verified-admission-card,.verified-admission-review{display:grid;gap:.8rem;padding:clamp(1rem,4vw,1.8rem);border:1px solid #dce9e1;border-radius:1rem;background:#fff;box-sizing:border-box}
+.verified-admission-hero{background:linear-gradient(130deg,#e6f6ed,#f9fcfa)}
+.verified-admission-hero h1{font-size:clamp(1.6rem,4vw,2.4rem);line-height:1.15}
+.verified-admission-shell .verified-admission-eyebrow{font-size:.79rem;color:#28634e;letter-spacing:.07em;font-weight:700;text-transform:uppercase}
+.verified-admission-shell [role=status]:empty,.verified-admission-actions:empty{display:none}
+.verified-admission-shell .verified-admission-steps{display:flex;flex-wrap:wrap;gap:.45rem;list-style:none;margin:0;padding:0}
+.verified-admission-steps li{padding:.32rem .65rem;border-radius:1rem;background:#edf2ef;font-size:.83rem}
+.verified-admission-steps li[aria-current=step]{background:#d6f1e2;font-weight:700;color:#12533e}
+.verified-admission-form{display:grid;gap:.9rem;margin:0}
+.verified-admission-form label{display:grid;gap:.4rem;color:#182b27;font-weight:600}
+.verified-admission-form :is(input:not([type=checkbox]),select){width:100%;min-width:0;min-height:2.75rem;box-sizing:border-box;padding:.45rem .65rem;border:1px solid #809f90;border-radius:.45rem;background:#fff;color:#182b27;font:inherit}
+.verified-admission-form .verified-admission-check{display:flex;gap:.6rem;align-items:start;font-weight:400}
+.verified-admission-check input{margin:.27rem 0 0;accent-color:#17614b}
+.verified-admission-actions{display:flex;gap:.6rem;flex-wrap:wrap}
+.verified-admission-shell button{min-height:2.75rem;border-radius:.55rem;padding:.45rem .8rem;cursor:pointer}
+.verified-admission-shell button.action{border:1px solid #17614b;background:#17614b;color:#fff}
+.verified-admission-shell button.quiet{border:1px solid #708b80;background:#fff;color:#164331}
+.verified-admission-shell button:disabled{opacity:.62;cursor:default}
+.verified-admission-shell :focus-visible{outline:3px solid #1e765b;outline-offset:3px}
+.verified-admission-summary{display:grid;gap:.45rem;margin:0}
+.verified-admission-summary>div{display:grid;grid-template-columns:minmax(6rem,32%) minmax(0,1fr);gap:.55rem;padding:.45rem;background:#f4f8f5;border-radius:.45rem}
+.verified-admission-summary dt{font-weight:650}
+.verified-admission-summary dd{margin:0;overflow-wrap:anywhere}
+.verified-admission-list{display:grid;gap:.7rem}
+.verified-admission-card p:not(:first-child){overflow-wrap:anywhere}
+.verified-admission-card button{justify-self:start}
+.verified-admission-hint{font-size:.9rem;color:#435d54}
