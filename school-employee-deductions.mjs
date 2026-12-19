@@ -41,39 +41,41 @@ export function openAttendanceDeductionDialog(root,{row,call,current=()=>true,on
  dialog.showModal();
  const detail={employee_id:row.employee_id,work_date:row.work_date};
  const failure=e=>{feedback.textContent=e?.code==='40001'?'This entry changed or its payroll bill has already been generated. Refresh before trying again.':errorText?.(e)||e?.message||'Could not save this deduction.';};
+  async function submit(action,args,buttons=[]){
+   if(busy||!active())return;
+   busy=true;close.disabled=true;for(const c of buttons)c.disabled=true;
+   feedback.textContent='Saving…';
+   try{const result=await call(action,args);if(active()){dialog.close();await onSaved(result);}}
+   catch(e){if(active())failure(e);}
+   finally{busy=false;if(active()){close.disabled=false;for(const c of buttons)c.disabled=false;}}
+  }
  function draw(data){
   if(!active())return;
   feedback.textContent='';
   const digits=digitsFor(data);
-  if(!decimalDigits(digits)||!data?.currency){
-   feedback.textContent='Set a supported salary rule for this employee before adding a deduction.';return;
+  const clear=data?.can_clear===true&&Number(data.amount_minor)>0?el('button','Remove deduction','quiet'):null;
+  if(clear){
+   clear.type='button';
+   clear.addEventListener('click',()=>void submit('clear',{...detail,revision:data.revision},[clear,...formArea.querySelectorAll('button[type=submit]')]));
   }
-  if(data.can_edit!==true){feedback.textContent='This deduction isn’t editable here.';return;}
+  if(data?.can_edit!==true||!decimalDigits(digits)||!data?.currency){
+   feedback.textContent=!data?.currency?'Set a supported salary rule for this employee before adding a deduction.':'This deduction isn’t editable here.';
+   if(clear)formArea.append(clear);
+   return;
+  }
   const max=data.max_minor;
   if(data.status==='present'&&max!=null)formArea.append(el('p','Pay available for deduction today: '+attendanceDeductionText(max,data.currency,digits),'muted'));
   else formArea.append(el('p','Present and the deduction will be saved together. The deduction cannot exceed the day’s payable salary.','muted'));
   const form=el('form',null,'stack'),amtLabel=el('label','Deduction amount ('+data.currency+')'),amt=el('input');
   amt.type='text';amt.inputMode='decimal';amt.required=true;amt.maxLength=21;
-  if(Number(data.amount_minor)>0)amt.value=(Number(data.amount_minor)/10**digits).toFixed(digits);
+  if(Number(data.amount_minor)>0&&(!data.deduction_currency||data.deduction_currency===data.currency))amt.value=(Number(data.amount_minor)/10**digits).toFixed(digits);
   amtLabel.append(amt);
   const reasonLabel=el('label','Reason'),reason=el('textarea');reason.maxLength=300;reason.required=true;reason.value=data.reason||'';
   reasonLabel.append(reason);
   const actions=el('div',null,'row'),save=el('button','Save deduction','action');save.type='submit';actions.append(save);
-  let clear;
-  if(Number(data.amount_minor)>0){
-   clear=el('button','Remove deduction','quiet');clear.type='button';actions.append(clear);
-   clear.addEventListener('click',()=>void submit('clear',{...detail,revision:data.revision}));
-  }
-  async function submit(action,args){
-   if(busy||!active())return;
-   busy=true;close.disabled=save.disabled=true;if(clear)clear.disabled=true;
-   feedback.textContent='Saving…';
-   try{const result=await call(action,args);if(active()){dialog.close();await onSaved(result);}}
-   catch(e){if(active())failure(e);}
-   finally{busy=false;if(active()){close.disabled=save.disabled=false;if(clear)clear.disabled=false;}}
-  }
+  if(clear)actions.append(clear);
   form.addEventListener('submit',e=>{e.preventDefault();if(!active()||busy)return;
-   try{const args=attendanceDeductionPayload(row,data,{amount:amt.value,reason:reason.value});void submit('save_present',args);}
+   try{const args=attendanceDeductionPayload(row,data,{amount:amt.value,reason:reason.value});void submit('save_present',args,clear?[save,clear]:[save]);}
    catch(e){feedback.textContent=e.message;}
   });
   form.append(amtLabel,reasonLabel,actions);formArea.append(form);
