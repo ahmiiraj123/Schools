@@ -79,3 +79,39 @@ test('automatic paper settings support class, identity fields, marks visibility 
  assert.ok(rendered.some(n=>n.textContent==='Q2.'));
  assert.ok(!rendered.some(n=>n.textContent==='[10]'));
 });
+
+test('Teacher builder filters linked choices, keeps branding read-only, and deletes a revisioned draft only after confirmation',async()=>{
+ const {mountPaperBuilder}=await import('../school-paper-builder.mjs');
+ class Interactive extends Node{
+  constructor(tag){super(tag);this.ownerDocument=browser;this.listeners={};this.dataset={};this.classList={add(){},remove(){},toggle(){}};}
+  addEventListener(k,fn){this.listeners[k]=fn;}
+  replaceChildren(...items){this.kids=items;}
+  scrollIntoView(){}
+ }
+ let confirm=false;
+ const browser={defaultView:{confirm:()=>confirm},querySelector:()=>null,createElement:t=>new Interactive(t),head:new Node('head')};
+ const root=new Interactive('main'),calls=[],items=[{id:'teacher-draft',title:'My paper',updated_at:'r1'}];
+ await mountPaperBuilder(root,{active:()=>true,schoolName:'Fixture',timeZone:'UTC',teacherRestricted:true,
+  subjects:[{id:'science',name:'Science'},{id:'maths',name:'Maths'}],classNames:['Grade 8','Grade 9'],
+  classSubjects:[{class_name:'Grade 8',subject_ids:['science']},{class_name:'Grade 9',subject_ids:['maths']}],
+  list:async()=>items,load:async()=>null,save:async()=>null,saveLetterhead:async()=>assert.fail('Teacher cannot edit school defaults'),
+  remove:async payload=>{calls.push(payload);items.pop();return {deleted:true};}});
+ const pick=(tag,txt)=>flat(root).find(n=>n.tag===tag&&n.textContent===txt);
+ const input=label=>pick('label',label).kids[0];
+ const subject=input('Subject'),cls=input('Class / grade');
+ assert.deepEqual(subject.kids.map(o=>o.textContent),['Select subject','Science','Maths']);
+ subject.value='maths';subject.listeners.input();
+ cls.value='Grade 8';cls.listeners.input();
+ assert.deepEqual(subject.kids.map(o=>o.textContent),['Select subject','Science']);
+ assert.equal(subject.value,'');
+ assert.ok(!pick('button','Save as school default'));
+ assert.ok(!pick('label','School address'));
+ assert.ok(pick('p','School branding is managed by the school owner.'));
+ await pick('button','Delete draft').listeners.click();
+ assert.deepEqual(calls,[]);
+ confirm=true;
+ await pick('button','Delete draft').listeners.click();
+ assert.deepEqual(calls,[{id:'teacher-draft',updated_at:'r1'}]);
+ assert.ok(pick('p','Private draft deleted.'));
+ assert.ok(!pick('button','My paper'));
+});

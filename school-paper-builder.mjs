@@ -88,7 +88,7 @@ export function renderPaper(doc,model,{schoolName='',timeZone='',subjects=[]}={}
  return sheet;
 }
 
-export async function mountPaperBuilder(root,{active,schoolName,timeZone,subjects,classNames=[],list,load,save,letterhead=null,saveLetterhead,errorText=()=>''}){
+export async function mountPaperBuilder(root,{active,schoolName,timeZone,subjects,classNames=[],classSubjects=[],teacherRestricted=false,list,load,save,remove,letterhead=null,saveLetterhead,errorText=()=>''}){
  if(!active())return;
  const doc=root.ownerDocument,ctx={schoolName,timeZone,subjects},e=(tag,text,cls)=>piece(doc,tag,text,cls);
  if(!doc.querySelector('link[data-paper-style]')){
@@ -100,7 +100,7 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   flow=e('nav','','paper-flow'),edit=e('div','','stack'),preview=e('div','','paper-preview');
  const heading=e('div','','paper-studio-title'),actions=e('div','','row paper-studio-actions'),previewPanel=e('section','','paper-preview-panel stack');
  draftShelf.append(e('summary','Private drafts'),drafts);
- heading.append(e('p','EXAM WORKSPACE','paper-studio-kicker'),e('h2','Paper studio'),e('p',schoolName+' · Owner workspace','paper-studio-muted'));
+ heading.append(e('p','EXAM WORKSPACE','paper-studio-kicker'),e('h2','Paper studio'),e('p',schoolName+(teacherRestricted?' · Teacher workspace':' · Owner workspace'),'paper-studio-muted'));
  bar.append(heading,actions);
  status.setAttribute('role','status');status.hidden=true;
  root.classList.add('school-paper-builder');
@@ -146,14 +146,33 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   if(!active())return;
   meta=e('section','','card stack paper-detail-card');const fields=e('div','','paper-fields');
   meta.append(e('h2','Paper details'),e('p','Set the header and exam timing shown on the printed paper.','muted'));
-  const classOptions=[...new Set([...(Array.isArray(classNames)?classNames:[]),model.className].filter(x=>typeof x==='string'&&x.trim()))];
-  const specs=[['Paper title','title'],[model.mode==='auto'?'Class / grade':'Class / grade (optional)','className',classOptions.length?{options:[['','Select class'],...classOptions.map(name=>[name,name])]}:{}],['Subject','subject',{options:[['','Select subject'],...subjects.map(s=>[s.id,s.name])]}],['Exam date','date',{type:'date'}],['Start time','start',{type:'time'}],['End time','end',{type:'time'}]];
-  for(const [label,key,opts] of specs)fields.append(f(label,model[key],v=>model[key]=str(v,key==='title'?140:key==='className'?80:180),opts));
+  const classOptions=[...new Set([...(Array.isArray(classNames)?classNames:[]),...(teacherRestricted?[]:[model.className])].filter(x=>typeof x==='string'&&x.trim()))];
+  const subjectOptions=()=>{
+   const links=teacherRestricted&&model.className?classSubjects.find(c=>c.class_name===model.className)?.subject_ids??[]:null;
+   return [['','Select subject'],...subjects.filter(s=>!links||links.includes(s.id)).map(s=>[s.id,s.name])];
+  };
+  let subjectPicker;
+  const specs=[['Paper title','title'],[model.mode==='auto'?'Class / grade':'Class / grade (optional)','className',(teacherRestricted||classOptions.length)?{options:[['','Select class'],...classOptions.map(name=>[name,name])]}:{}],['Subject','subject',{options:subjectOptions()}],['Exam date','date',{type:'date'}],['Start time','start',{type:'time'}],['End time','end',{type:'time'}]];
+  for(const [label,key,opts] of specs){
+   const [wrapper,picker]=field(label,model[key],v=>{
+    model[key]=str(v,key==='title'?140:key==='className'?80:180);
+    if(teacherRestricted&&key==='className'&&subjectPicker){
+     const allowed=subjectOptions();
+     if(!allowed.some(([id])=>id===model.subject))model.subject='';
+     subjectPicker.replaceChildren(...allowed.map(([id,name])=>{const o=e('option',name);o.value=id;return o;}));
+     subjectPicker.value=model.subject;
+    }
+   },opts);
+   if(key==='subject')subjectPicker=picker;
+   fields.append(wrapper);
+  }
   if(model.mode==='auto'){
    const [maxField,maxInput]=field('Maximum marks',model.maxMarks,v=>model.maxMarks=str(v,12));maxInput.inputMode='decimal';maxInput.maxLength=12;fields.append(maxField);
   }
   meta.append(fields,e('p','School: '+schoolName+(timeZone?' · Times use '+timeZone:''),'muted'),f('General instructions (one per line)',model.instructions,v=>model.instructions=v,{area:true}));
-  if(model.mode==='auto'){
+  if(teacherRestricted){
+   meta.append(e('p','School branding is managed by the school owner.','muted'));
+  }else if(model.mode==='auto'){
    if(!model.letterhead)model.letterhead={...defaultLetterhead};
    const ownerModel=model, branding=e('details','','paper-draft-shelf'), interior=e('div','','stack'), contacts=e('div','','paper-letterhead-fields');
    branding.open=!model.letterhead.logo;
@@ -231,7 +250,12 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   const n=++seq;
   try{
    const items=await list();if(!active()||seq!==n)return;
-   drafts.replaceChildren(...items.map(r=>b(r.title,()=>void open(r.id))));
+   drafts.replaceChildren(...items.map(r=>{
+    const opener=b(r.title,()=>void open(r.id));
+    if(!teacherRestricted||typeof remove!=='function')return opener;
+    const item=e('div','','row'),del=b('Delete draft',()=>removeDraft(r));
+    del.setAttribute('aria-label','Delete draft: '+r.title);item.append(opener,del);return item;
+   }));
    if(!items.length)drafts.append(e('p','No saved papers yet.','muted'));
    if(record)drafts.append(e('span','Editing: '+record.title,'muted'));
   }catch(ex){if(active()&&seq===n)error(ex,'Drafts could not be loaded.');}
@@ -241,6 +265,20 @@ export async function mountPaperBuilder(root,{active,schoolName,timeZone,subject
   busy=true;say('Loading paper…');
   try{const r=await load(id);if(!active())return;record=r;logoRequest++;model=normalizePaper(r.document);if(!model.letterhead)model.letterhead={...defaultLetterhead};if(!model.title)model.title=r.title;dirty=false;step='details';draftShelf.open=false;draw();say();await reload();}
   catch(ex){if(active())error(ex,'Paper could not be opened.');}
+  finally{busy=false;}
+ }
+ async function removeDraft(draft){
+  if(!active()||busy||typeof remove!=='function'||!teacherRestricted)return;
+  const prompt='Permanently delete the private draft “'+draft.title+'”?' +(record?.id===draft.id&&dirty?' Unsaved edits will also be lost.':'');
+  if(!doc.defaultView.confirm(prompt))return;
+  busy=true;say('Deleting draft…');
+  try{
+   const result=await remove({id:draft.id,updated_at:draft.updated_at});
+   if(!active())return;
+   if(result?.deleted!==true)throw Error('Draft deletion could not be confirmed.');
+   if(record?.id===draft.id){record=null;logoRequest++;model=newPaper();dirty=false;step='details';draw();}
+   say('Private draft deleted.');await reload();
+  }catch(ex){if(active())error(ex,'Draft was not deleted. Reopen the draft list and try again.');}
   finally{busy=false;}
  }
  function create(){
