@@ -14,3 +14,12 @@
 .school-profile-photo-form small,.school-profile-photo-note{color:#dcf3ed;font-size:.8rem}
 .school-profile-photo-note:empty{display:none}.school-profile-photo-note{margin:.05rem 0 0}
 .school-profile-photo-actions .quiet{background:#e9f7f3;color:#144841}
+button.school-profile-avatar{padding:0;cursor:pointer}
+button.school-profile-avatar:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button.school-profile-avatar:disabled{opacity:.72;cursor:wait}
+.school-profile-photo-menu{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.65rem}
+.school-profile-photo-menu[hidden],.school-profile-photo-actions[hidden],.school-profile-photo-form input[hidden],.school-profile-photo-form small[hidden]{display:none}
+.school-profile-photo-menu button{background:#e9f7f3;color:#144841}
+.school-profile-photo-viewer{border:1px solid #bad3d4;border-radius:1rem;padding:1rem;max-width:min(90vw,24rem);color:#14293d;background:white}
+.school-profile-photo-viewer img{display:block;width:min(68vw,16rem);height:auto;aspect-ratio:1;border-radius:.7rem;object-fit:cover;margin:0 0 .8rem}
+.school-profile-photo-viewer::backdrop{background:#102638c0}
