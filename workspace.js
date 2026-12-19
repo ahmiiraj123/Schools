@@ -913,9 +913,9 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id, actor=state.account?.id, branch=state.branch?.id??null;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===actor&&
    (state.branch?.id??null)===branch&&canOpenPanel(name);
-  const {mountStudentFollowups}=await import('./school-student-followups.mjs?v=1');
+  const {mountStudentFollowups}=await import('./school-student-followups.mjs?v=2');
   if(!current())return;
-  screen.innerHTML=title(name,'Assign and record attendance follow-ups within your school.');
+  screen.innerHTML=title(name,'Assign and record attendance and online homework follow-ups within your school.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const guarded=(method,input)=>{if(!current())throw new ApiError(403);
    return rpc('schools_student_followup_'+method,{...input,p_school_id:school});};
@@ -924,7 +924,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    load:(id,offset)=>guarded('workspace',{p_class_id:id,p_branch_id:branch,p_offset:offset}),
    assign:(cls,pupil,assignee)=>guarded('assign',{p_class_id:cls,p_student_id:pupil,p_assignee_id:assignee}),
    resolve:(id,outcome)=>guarded('resolve',{p_followup_id:id,p_outcome:outcome}),
-   errorText:error=>error.code==='22023'?'That follow-up is no longer open or its attendance evidence changed. Reopen the class and check.':nameError(error)
+   errorText:error=>error.code==='22023'?'That follow-up is no longer open or its evidence changed. Reopen the class and check.':nameError(error)
   });
   return;
  }

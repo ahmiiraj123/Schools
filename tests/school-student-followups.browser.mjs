@@ -15,9 +15,9 @@ await mountStudentFollowups(document.querySelector('main'),{
  listClasses:async()=>({classes:[{id:cls,name:'Synthetic 8',academic_year:'2026'}]}),
  load:async(id,offset)=>{window.ops.push(['read',id,offset]);return {
   rows:[{student_id:pupil,student_name:'Synthetic <img src=x onerror=alert(1)> student',absent_days:2,
-   latest_absence:'2026-12-17',can_assign:!assigned,followup:assigned?
-   {id:key,assignee:'Synthetic Teacher',status:outcome?'resolved':'open',outcome}:null}],
-  assignees:[{user_id:teacher,name:'Synthetic Teacher'}],has_more:false};},
+   latest_absence:'2026-12-17',missing_online_homework:1,assignable_user_ids:[teacher],can_assign:!assigned,followup:assigned?
+   {id:key,assignee:'Synthetic Teacher',status:outcome?'resolved':'open',kind:'mixed',outcome}:null}],
+  assignees:[{user_id:teacher,name:'Synthetic Teacher'},{user_id:'10000000-0000-0000-0000-000000000005',name:'Others do not teach the subject'}],has_more:false};},
  assign:async(...args)=>{window.ops.push(['assign',...args]);assigned=true;},
  resolve:async(id,note)=>{window.ops.push(['resolve',id,note]);outcome=note;},
  errorText:()=> 'Not available'
@@ -37,6 +37,8 @@ test('phone and desktop can assign and close a private attendance follow-up',asy
    });
    await page.goto('https://school.test/');
    await page.getByText('2 absent dates', {exact:false}).waitFor();
+   await page.getByText('No online submission recorded for 1 overdue assignment', {exact:false}).waitFor();
+   assert.equal(await page.getByRole('option',{name:'Others do not teach the subject'}).count(),0);
    assert.equal(await page.locator('img').count(),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
    await page.getByRole('combobox',{name:'Assign to'}).selectOption({label:'Synthetic Teacher'});
