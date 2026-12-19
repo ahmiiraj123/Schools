@@ -29,7 +29,11 @@ const isPastRegisterDate=(value,today)=>{
  return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
 };
 
-export async function mountSchoolsAttendance(root,{school,schoolName,branchName,roles,rpc,live=()=>true,branchId=null,initialClass=null,onReturnToClass=null,downloadRoster=downloadAttendanceRosterPdf}){
+export function teacherCorrectionRow(row,{allowed=false,published=false}={}){
+ return allowed===true&&row?.leave_locked!==true&&row?.legacy_locked!==true&&uuid(row?.student_id)&&
+  (published===true||row.draft===true)&&marks.includes(row.status);
+}
+export async function mountSchoolsAttendance(root,{school,schoolName,branchName,roles,rpc,teacherLockedCorrection=false,live=()=>true,branchId=null,initialClass=null,onReturnToClass=null,downloadRoster=downloadAttendanceRosterPdf}){
  const doc=root.ownerDocument;
  const el=(tag,txt,cls)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
  const caps=attendanceMode(roles);
@@ -208,7 +212,7 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
   }
   return panel;
  }
- function renderStudents({rows,has_more,title,editable,correctable=false,markAllowed=()=>false,serial,lesson=null,allowFilter=true,editingRows=[],bulkComplete=true,syncPublication=()=>{}}){
+ function renderStudents({rows,has_more,title,editable,correctable=false,teacherCorrection=false,published=false,markAllowed=()=>false,serial,lesson=null,allowFilter=true,editingRows=[],bulkComplete=true,syncPublication=()=>{}}){
   const panel=el('section',undefined,'card attendance-students'), head=el('div',undefined,'row between'), grid=el('div',undefined,'attendance-student-grid');
   const report=message('');
   const eligible=editingRows.filter(row=>uuid(row.student_id)&&row.leave_locked!==true&&row.mark_locked!==true&&row.legacy_locked!==true);
@@ -281,7 +285,7 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
    if(locked)title.append(el('span','Approved leave','muted'));
    if(row.legacy_locked===true)title.append(el('span','Existing mark locked','muted'));
    if(row.draft===true)title.append(el('span','Draft mark','muted'));
-   if(row.correction_applied===true)title.append(el('span','Corrected by school admin','muted'));
+   if(row.correction_applied===true)title.append(el('span','Audited correction','muted'));
    profile.append(title);
    if(editable&&saved.has(row.student_id)){
     const pick=el('select');
@@ -292,7 +296,8 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
     pick.value=selected==='unmarked'?'':selected;chip.textContent=label(selected);profile.className='attendance-student attendance-'+selected;
     pick.addEventListener('change',()=>{if(active(serial)&&!pendingSaves.has(lesson)){stage(row,pick.value);sync();}});
    }
-   if(correctable){
+   const teacherCorrect=!correctable&&teacherCorrectionRow(row,{allowed:teacherCorrection,published});
+   if(correctable||teacherCorrect){
     const details=el('details'),summary=el('summary','Make an audited correction');
     const form=el('form',undefined,'attendance-mark-form'),pick=el('select'),reason=el('textarea'),submit=el('button','Save audited correction','quiet'),feedback=message('');
     pick.append(option('','Select correction status'),...marks.map(value=>option(value,label(value))));
@@ -307,7 +312,7 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
      if(!explanation||explanation.length>500){feedback.textContent='Enter a reason of 1–500 characters.';return;}
      const args=lessonMark(school,lesson,row.student_id,pick.value);if(!args)return;
      submit.disabled=true;feedback.textContent='Saving audited correction…';
-     try{const result=await rpc('schools_correct_lesson_attendance',{...args,p_reason:explanation});
+     try{const result=await rpc(teacherCorrect?'schools_teacher_correct_locked_lesson_attendance':'schools_correct_lesson_attendance',{...args,p_reason:explanation});
       if(result?.corrected!==true)throw Error('Correction unconfirmed');
       if(active(serial)){invalidate();await load('Attendance correction saved and audited.');}
      }catch{if(active(serial))feedback.textContent='Correction not confirmed. Refresh the register and check your access before trying again.';}
@@ -412,7 +417,8 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
        options.append(periods);
       }else options.append(message(lessonLabel(lesson)));
       const fetchRoster=(status,at)=>rpc('schools_attendance_lesson_workspace',{...scope(),p_lesson_id:lesson.id,p_status:status||null,p_limit:pageSize,p_offset:at});
-      const outcome=await fetchRoster(statusFilter,offset);
+      const [outcome,teacherCorrection]=await Promise.all([fetchRoster(statusFilter,offset),
+       caps.teacher&&teacherLockedCorrection?rpc('schools_teacher_locked_attendance_can_correct',{...scope(),p_lesson_id:lesson.id}).catch(()=>false):false]);
       if(!active(serial))return;
       if(!Array.isArray(outcome?.roster))throw Error();
       const register=periodPublication(outcome.publication,lesson,serial);
@@ -442,7 +448,7 @@ export async function mountSchoolsAttendance(root,{school,schoolName,branchName,
        }
       }else if(!pendingSaves.has(lesson.id))staged.delete(lesson.id);
       renderedLesson=lesson.id;
-      panels.push(register.panel,summary('Selected period attendance',outcome.summary),renderStudents({rows:roster,has_more:hasMore,title:'Students · '+name(subject.name),editable:register.editable,correctable:register.correctable,markAllowed:register.markAllowed,serial,lesson:lesson.id,editingRows,bulkComplete,syncPublication:register.syncPublication}));
+      panels.push(register.panel,summary('Selected period attendance',outcome.summary),renderStudents({rows:roster,has_more:hasMore,title:'Students · '+name(subject.name),editable:register.editable,correctable:register.correctable,teacherCorrection:teacherCorrection===true,published:outcome.publication?.status==='published',markAllowed:register.markAllowed,serial,lesson:lesson.id,editingRows,bulkComplete,syncPublication:register.syncPublication}));
      }
     }
    }else{
