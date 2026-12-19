@@ -589,7 +589,7 @@ async function setupOwnProfilePhoto(wrapper,run){
 const read={
  'Lesson Feedback':studentOnly,'School Performance':()=>role('owner','administrator'),
  'Employee Attendance':()=>role('owner','administrator','accountant','hr_manager'),
- 'Leave':()=>role('student')||mayReviewStudentLeave(),
+ 'Leave':()=>role('student')||guardianOnly()||mayReviewStudentLeave(),
  'My profile':schoolOwnProfileAllowed,'My performance':()=>role('student','teacher'),
  'My Class':studentOnly,
  'Classes':()=>!studentOnly()&&role(...managers,'receptionist','teacher','student','parent','exam_officer'),
@@ -1158,6 +1158,20 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   }:null,call:values=>{
    if(!active())throw new ApiError(403);
    return api('/rest/v1/rpc/schools_teachers_workspace',{method:'POST',body:{...values,p_school_id:school,p_branch_id:branch},token});
+  }});
+  return;
+ }
+ if(name==='Leave'&&guardianOnly()){
+  const school=state.school.id,user=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
+  const {mountGuardianLeave}=await import('./school-guardian-leave.mjs?v=1');
+  if(!current())return;
+  screen.innerHTML=title(name,'Request time off for a linked child and track the school’s decision.');
+  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
+  const allowed=new Set(['schools_guardian_attendance_children','schools_guardian_leave_workspace','schools_request_guardian_leave_range']);
+  await mountGuardianLeave(pane,{current,errorText:nameError,call:(method,params={})=>{
+   if(!current()||!allowed.has(method))throw new ApiError(403);
+   return rpc(method,{...params,p_school_id:school});
   }});
   return;
  }
