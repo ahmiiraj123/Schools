@@ -23,3 +23,6 @@ button.school-profile-avatar:disabled{opacity:.72;cursor:wait}
 .school-profile-photo-viewer{border:1px solid #bad3d4;border-radius:1rem;padding:1rem;max-width:min(90vw,24rem);color:#14293d;background:white}
 .school-profile-photo-viewer img{display:block;width:min(68vw,16rem);height:auto;aspect-ratio:1;border-radius:.7rem;object-fit:cover;margin:0 0 .8rem}
 .school-profile-photo-viewer::backdrop{background:#102638c0}
+.school-profile-photo-sharing[hidden],.school-profile-photo-sharing [hidden]{display:none}
+.school-profile-photo-sharing label{display:flex;gap:.45rem;align-items:center}
+.school-profile-photo-sharing p{margin:.05rem 0}
