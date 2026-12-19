@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createPortalHandler} from '../functions/schools-application-portal/handler.mjs';
 import {createOnboardingInviteHandler} from '../functions/schools-onboarding-invites/handler.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const {pgcrypto}=await import('@electric-sql/pglite/contrib/pgcrypto');
@@ -40,12 +41,50 @@ for(const [id,user,email,verified] of [[fail,failedUser,'fail@example.invalid',t
   tracking[id]={email,session,portalId,number:issued?.applicationNumber};
  }
 }
+const five=[['applicant@example.invalid',70],['hr@example.invalid',71],['teacher-cv@example.invalid',72],
+ ['other-owner@example.invalid',73],['administrator-cv@example.invalid',74]];
+for(const [email,n] of five)await db.query('insert into auth.users values($1,$2,now())',[uuid(n),email]);
+for(const [tenant,n,memberRole] of [[school,71,'hr_manager'],[school,72,'teacher'],[other,73,'owner'],[school,74,'administrator']]){
+ await db.query('insert into public.school_memberships values($1,$2,$3,true)',[tenant,uuid(n),memberRole]);
+}
+const candidateEmail=five[0][0],candidateSession=await exchange((await request(candidateEmail)).token);
+const pdf=Buffer.from('%PDF-1.7\\n%%EOF').toString('base64');
 const claim=async(user,role,aal='aal1')=>db.exec(`reset role;set role ${role};set request.jwt.claim.sub='${user}';set request.jwt.claim.aal='${aal}';`);
 const call=async(sql,args)=>(await db.query(sql,args)).rows[0].val;
 const reserve=(id,s=school,actor=owner)=>call('select public.schools_reserve_recruitment_hire($1,$2,$3) val',[actor,s,id]);
 const finish=(id,ok)=>call('select public.schools_onboarding_invite_finish($1,null,$2) val',[id,ok]);
 const accept=(id)=>call('select public.schools_accept_onboarding_invite($1) val',[id]);
 const appStatus=id=>call('select status val from schools_private.recruitment_applications where id=$1',[id]);
+const manage=(action,input,tenant=school)=>call('select public.schools_manage_recruitment($1,$2,$3) val',[tenant,action,JSON.stringify(input)]);
+const cv=(id,tenant=school)=>manage('download_cv',{id},tenant);
+await claim(owner,'service_role');
+const candidate=(await call('select public.schools_submit_verified_job_application($1,$2,$3,$4,$5,$6) val',[candidateSession,school,job,'Synthetic Candidate','',pdf])).application_id;
+await call("select public.schools_portal_finalize($1,'job',$2,$3) val",[school,candidateSession,candidate]);
+await assert.rejects(cv(candidate),e=>e.code==='42501');
+await claim(uuid(70),'anon');await assert.rejects(cv(candidate),e=>e.code==='42501');
+for(const unrelated of [uuid(70),uuid(71),uuid(72),uuid(73)]){
+ await claim(unrelated,'authenticated');
+ await assert.rejects(cv(candidate),e=>e.code==='42501');
+}
+await claim(uuid(73),'authenticated');assert.equal(await cv(candidate,other),null);
+for(const recruiter of [owner,uuid(74)]){
+ await claim(recruiter,'authenticated');
+ assert.deepEqual(await cv(candidate),{pdf_base64:pdf});
+ assert.equal(await cv(legacy),null);
+ const rows=await manage('applications',{vacancy_id:job});
+ assert.equal(rows.find(row=>row.id===candidate).cv_available,true);
+ assert.equal(rows.some(row=>Object.hasOwn(row,'pdf_base64')),false);
+}
+const applicantOrigin='https://applicant.synthetic.test';
+const applicantEdge=createPortalHandler({origin:applicantOrigin,enabled:true,rpc:async action=>{
+ if(action==='status')return {kind:'job',applicationNumber:'JOB-1234567ABCDEF012',stage:'received',pdf_base64:pdf};
+ throw Error('Applicant download must never reach an RPC');
+},verifyChallenge:async()=>false,sendMail:async()=>{throw Error('Fixture must not send mail');}});
+const applicantCall=action=>applicantEdge(new Request(applicantOrigin+'/portal',{method:'POST',
+ headers:{origin:applicantOrigin,'content-type':'application/json'},body:JSON.stringify({action,session:candidateSession,input:{id:candidate}})}));
+assert.equal((await applicantCall('download_cv')).status,400);
+assert.deepEqual(await (await applicantCall('status')).json(),{kind:'job',applicationNumber:'JOB-1234567ABCDEF012',stage:'received'});
+
 await claim(owner,'authenticated','aal1');
 await assert.rejects(call('select public.schools_onboarding_invite_actor($1) val',[school]),e=>e.code==='42501');
 await assert.rejects(reserve(pass),e=>e.code==='42501');

@@ -8,7 +8,7 @@ const dateText=value=>{const d=new Date(value+'T00:00:00Z');return Number.isFini
 const stamp=value=>{const d=new Date(value);return value&&Number.isFinite(+d)?time.format(d):'—';};
 const PAGE=25;
 
-export async function mountSchoolRecruitment(root,{call,current=()=>true,errorText,hire=null}={}){
+export async function mountSchoolRecruitment(root,{call,current=()=>true,errorText,hire=null,downloadCv=null}={}){
  if(!current())return;
  const doc=root.ownerDocument,el=(tag,copy,cls)=>{const n=doc.createElement(tag);if(copy!=null)n.textContent=copy;if(cls)n.className=cls;return n;};
  const button=(title,act,cls='quiet')=>{const n=el('button',title,cls);n.type='button';n.addEventListener('click',act);return n;};
@@ -112,13 +112,13 @@ export async function mountSchoolRecruitment(root,{call,current=()=>true,errorTe
    card.append(el('h3',a.name),el('p',a.email),el('p','Received '+stamp(a.submitted_at),'muted'));
    if(a.message){const message=el('p',a.message);message.style.whiteSpace='pre-wrap';message.style.overflowWrap='anywhere';card.append(message);}
    if(a.contact_verified===true)card.append(el('p','Email confirmed','muted'));
-   if(a.cv_available===true){
+   if(a.cv_available===true&&typeof downloadCv==='function'){
     const cvStatus=status();
     const download=button('Download CV (PDF)',async()=>{
      if(!active(run)||download.disabled)return;
      download.disabled=true;cvStatus.textContent='Preparing private download…';
      try{
-      const data=await call('download_cv',{id:a.id});
+      const data=await downloadCv({application_id:a.id});
       if(!active(run))return;
       const encoded=data?.pdf_base64;
       if(typeof encoded!=='string'||encoded.length>2900000)throw Error();
@@ -127,8 +127,9 @@ export async function mountSchoolRecruitment(root,{call,current=()=>true,errorTe
       // Attachment only. Do not preview this applicant-supplied document in the app.
       const file=new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'application/octet-stream'});
       const url=URL.createObjectURL(file);
-      const a=el('a');a.href=url;a.download='Applicant-CV.pdf';a.rel='noopener';doc.body.append(a);
-      try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+      const link=el('a');link.href=url;link.download='Applicant-CV.pdf';link.rel='noopener';
+      link.hidden=true;card.append(link);
+      try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
       cvStatus.textContent='Download requested.';
      }catch{if(active(run))cvStatus.textContent='The CV could not be downloaded.';}
      finally{if(active(run))download.disabled=false;}
