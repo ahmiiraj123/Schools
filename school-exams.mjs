@@ -1,6 +1,6 @@
 import {ensureStudentExamStyle,loadStudentExamSchedules,studentResultMarkup} from './school-student-exams.mjs?v=1';
 import {downloadExamResultCard} from './school-exam-result-card.mjs?v=report-design-3';
-import {samePublishedMarks} from './school-result-verifier.mjs?v=1';
+import {samePublishedMarks} from './school-result-verifier.mjs?v=direct-marks-1';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const array=x=>Array.isArray(x)?x:[];
 const option=(id,label)=>'<option value="'+esc(id)+'">'+esc(label)+'</option>';
@@ -321,7 +321,8 @@ export async function mountSchoolExams(root,{active,editable,teacher,owner,read,
     let verification;
     if(student&&issueProof&&resolveProof){
      try{
-      const proof=await issueProof(exam);
+      const share=window.confirm('Show subject marks to anyone who scans this PDF’s QR code for 30 days? The website does not show your name or ID. Press Cancel to download a private card instead.');
+      const proof=await issueProof(exam,share);
       if(!/^[0-9a-f]{64}$/.test(proof?.token??'')||typeof proof?.reference!=='string')throw Error('Proof unavailable');
       const snapshot=await resolveProof(proof.token);
       if(!active())return;

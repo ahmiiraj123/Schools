@@ -5,10 +5,20 @@ export function resultToken(fragment){
  return /^#result-proof=([0-9a-f]{64})$/.exec(fragment)?.[1]??null;
 }
 export function privateResultProofLink(token){return opaque.test(token??'')?'/app#result-proof='+token:null;}
-export function publicResultProof(value){
+export function publicResultProof(value,now=Date.now()){
  if(value?.verified!==true)return null;
  const school=safeText(value.school_name),exam=safeText(value.exam_name),reference=safeText(value.reference),issuedAt=safeText(value.issued_at);
- return school&&exam&&reference&&Number.isFinite(Date.parse(issuedAt))?{school,exam,reference,issuedAt}:null;
+ if(!school||!exam||!reference||!Number.isFinite(Date.parse(issuedAt)))return null;
+ const proof={school,exam,reference,issuedAt};
+ const until=safeText(value.marks_shared_until),ends=Date.parse(until),checked=typeof now==='string'?Date.parse(now):Number(now);
+ if(Number.isFinite(ends)&&Number.isFinite(checked)&&ends>checked&&Array.isArray(value.subjects)){
+  const subjects=value.subjects.slice(0,200).flatMap(row=>{
+   const raw=row?.score_percent,n=Number(raw),subject=safeText(row?.subject);
+   return subject&&(typeof raw==='number'||typeof raw==='string'&&raw.trim()!=='')&&Number.isFinite(n)&&n>=0&&n<=100?[{subject,score_percent:n}]:[];
+  });
+  if(subjects.length){proof.subjects=subjects;proof.marksSharedUntil=until;}
+ }
+ return proof;
 }
 function docTools(root){
  const doc=root.ownerDocument;
@@ -47,8 +57,16 @@ export async function mountPublicResultVerifier(root,{token,verify}){
    for(const [label,value] of [['School',data.school],['Exam',data.exam],['Reference',data.reference],['Issued',new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(data.issuedAt))]]){
     const line=el('div');line.append(el('dt',label),el('dd',value));details.append(line);
    }
-   const link=el('a','Sign in to compare marks','proof-link');link.href=privateResultProofLink(token);
-   root.replaceChildren(tag,heading,details,el('p','Match this reference to the PDF. The original scores are visible only in the authorised school account.','proof-help'),link);
+   if(data.subjects){
+    const sheet=el('table','','proof-scores'),caption=el('caption','Official subject marks'),head=el('thead'),headrow=el('tr'),body=el('tbody');
+    for(const title of ['Subject','Published score']){const cell=el('th',title);cell.scope='col';headrow.append(cell);}head.append(headrow);
+    for(const r of data.subjects){const line=el('tr');line.append(el('td',r.subject),el('td',new Intl.NumberFormat('en-GB',{maximumFractionDigits:2}).format(r.score_percent)+'%'));body.append(line);}
+    sheet.append(caption,head,body);
+    root.replaceChildren(tag,heading,details,sheet,el('p','Match the reference and these marks to the PDF. The student’s name and ID are not shared.','proof-help'));
+   }else{
+    const link=el('a','Sign in to compare marks','proof-link');link.href=privateResultProofLink(token);
+    root.replaceChildren(tag,heading,details,el('p','Match this reference to the PDF. The original scores are visible only in the authorised school account.','proof-help'),link);
+   }
   }catch{
    const retry=el('button','Try again','proof-link');retry.type='button';retry.addEventListener('click',load);
    root.replaceChildren(el('h2','Verification service unavailable'),el('p','This does not mean the result is invalid. Try again shortly.'),retry);

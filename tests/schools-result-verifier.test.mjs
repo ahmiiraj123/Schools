@@ -21,3 +21,12 @@ test('the printed PDF must match the current verified server scores, including r
  assert.equal(samePublishedMarks(pdf,[{subject:'Maths',score_percent:86},{subject:'Maths',score_percent:70}]),false);
  assert.equal(samePublishedMarks(pdf,[{subject:'Maths',score_percent:70}]),false);
 });
+
+test('an explicitly shared and unexpired card exposes only subject scores for direct comparison',()=>{
+ const data={verified:true,school_name:'School',exam_name:'Final',reference:'ABCD1234',issued_at:'2026-12-19T00:00:00Z',
+   marks_shared_until:'2027-01-18T00:00:00Z',student_name:'Hidden',student_id:'Hidden',
+   subjects:[{subject:'Maths',score_percent:'82.25',teacher:'Private'},{subject:'English',score_percent:71},{subject:'Outlier',score_percent:150}]};
+ assert.deepEqual(publicResultProof(data,'2026-12-20T00:00:00Z').subjects,[{subject:'Maths',score_percent:82.25},{subject:'English',score_percent:71}]);
+ assert.equal(publicResultProof(data,'2027-01-19T00:00:00Z').subjects,undefined);
+ assert.equal(publicResultProof({...data,marks_shared_until:null},'2026-12-20T00:00:00Z').subjects,undefined);
+});
