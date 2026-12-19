@@ -6,7 +6,7 @@ export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=fals
  const monthName=m=>new Date(m+'T12:00:00Z').toLocaleDateString(undefined,{month:'long',year:'numeric',timeZone:'UTC'});
  const basisName=b=>({monthly:'Monthly',per_day:'Per day',per_hour:'Per hour',per_period:'Per period'})[b]??'Not configured';
  const minutes=m=>Math.floor(Number(m||0)/60)+'h '+Math.round(Number(m||0)%60)+'m';
- const statusName=s=>({accruing:'Accruing',generated:'Awaiting credit',credited:'Credited',unrecorded:'No attendance record',clock_in_open:'Clock-in open',clocked:'Clocked',paid_leave:'Paid leave',unpaid_leave:'Unpaid leave'})[s]??String(s||'').replaceAll('_',' ');
+ const statusName=s=>({accruing:'Accruing',pending_generation:'Awaiting generation',generated:'Awaiting credit',credited:'Credited',unrecorded:'No attendance record',clock_in_open:'Clock-in open',clocked:'Clocked',paid_leave:'Paid leave',unpaid_leave:'Unpaid leave'})[s]??String(s||'').replaceAll('_',' ');
  if(!document.querySelector('link[data-monthly-payroll]')){const link=el('link');link.rel='stylesheet';link.href='./school-monthly-payroll.css?v=1';link.dataset.monthlyPayroll='';document.head.append(link)}
  root.classList.add('monthly-payroll');
  const shell=el('section',undefined,'mp-shell'),header=el('header',undefined,'mp-header'),headText=el('div'),controls=el('div',undefined,'mp-actions');
@@ -37,7 +37,7 @@ export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=fals
    target.replaceChildren();const title=el('div',undefined,'mp-detail-head');title.append(el('h3',r.employee_name+' · '+monthName(mon)),badge(r.status));target.append(title);
    if(r.issue){target.append(el('p',r.issue+' — set a supported salary rule before crediting.','mp-warning'));}
    else{
-    const metrics=el('div',undefined,'mp-metrics');metrics.append(card('Salary basis',basisName(r.basis),value(r,r.rate_minor)),card('Paid activity',r.basis==='per_hour'?minutes(r.worked_minutes):String(r.worked_days)+' days'),card('Automatic deductions',value(r,r.deduction_minor)),card(r.status==='accruing'?'Estimated net':'Net bill',value(r,net(r))));target.append(metrics);
+    const metrics=el('div',undefined,'mp-metrics');metrics.append(card('Salary basis',basisName(r.basis),value(r,r.rate_minor)),card('Paid activity',r.basis==='per_hour'?minutes(r.worked_minutes):String(r.worked_days)+' days'),card('Automatic deductions',value(r,r.deduction_minor)),card(['accruing','pending_generation'].includes(r.status)?'Estimated net':'Net bill',value(r,net(r))));target.append(metrics);
     if(r.template)target.append(el('p','Pay rule: '+r.template+' · Absence deduction '+value(r,r.deduction_day_minor)+' / day · Shortfall '+value(r,r.deduction_hour_minor)+' / hour','mp-muted'));
     if(Number(r.unresolved_days)>0)target.append(el('p',r.unresolved_days+' days have missing or incomplete attendance. Review them before marking this bill credited. Unrecorded days are not treated as absence.','mp-warning'));
     const t=dataTable(['Date','Attendance','Scheduled','Payable time','Gross','Deduction','Net']);
@@ -57,7 +57,7 @@ export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=fals
  async function showList(mon,serial){
   const rows=await call('list',{month:mon,offset});if(serial!==revision)return;
   body.append(metricGrid(rows,tab==='current'));const list=el('div',undefined,'mp-list');body.append(list);
-  if(!rows.length){list.append(el('p',tab==='current'?'No employees or salary activity available.':'No generated bills for this month yet.','mp-empty'));return}
+  if(!rows.length){list.append(el('p',tab==='current'?'No employees or salary activity available.':'No generated bills for this month yet.','mp-empty'));if(offset>0)list.append(btn('Previous page',()=>{offset=Math.max(0,offset-50);void load()}));return}
   for(const r of rows){const item=el('article',undefined,'mp-bill'),line=el('button',undefined,'mp-bill-line'),left=el('div'),right=el('div'),section=el('section',undefined,'mp-detail');line.type='button';section.hidden=true;
    left.append(el('strong',r.employee_name),el('small',basisName(r.basis)+(r.issue?' · '+r.issue:'')));right.append(el('strong',value(r,net(r))),badge(r.status));line.append(left,right,el('span','›','mp-chevron'));line.setAttribute('aria-expanded','false');item.append(line,section);list.append(item);
    line.addEventListener('click',()=>{const open=section.hidden;for(const x of list.querySelectorAll('.mp-detail')){x.hidden=true;x.previousElementSibling.setAttribute('aria-expanded','false')}if(!open){selected=null;revision++;return}section.hidden=false;line.setAttribute('aria-expanded','true');void detail(r,section,mon)});
@@ -81,4 +81,5 @@ export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=fals
   }catch(e){if(serial===revision)showError(e)}finally{if(serial===revision)reload.disabled=false}
  }
  await load();
+ const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}if(tab==='current'&&!selected&&!document.hidden&&!reload.disabled)void load()},60000);
 }
