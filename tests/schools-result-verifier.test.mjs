@@ -30,3 +30,11 @@ test('an explicitly shared and unexpired card exposes only subject scores for di
  assert.equal(publicResultProof(data,'2027-01-19T00:00:00Z').subjects,undefined);
  assert.equal(publicResultProof({...data,marks_shared_until:null},'2026-12-20T00:00:00Z').subjects,undefined);
 });
+test('verification formats the school release date and never the QR creation date',async()=>{
+ const {resultReleaseLabel}=await import('../school-result-verifier.mjs');
+ const result=publicResultProof({verified:true,school_name:'Demo School',exam_name:'Final',reference:'FIXTURE',
+  issued_at:'2026-12-19T03:00:00Z',result_released_on:'2026-12-16'});
+ assert.equal(resultReleaseLabel(result.resultReleasedOn),'16 Dec 2026');
+ assert.equal(resultReleaseLabel('2026-02-30'),'Not available');
+ assert.equal(resultReleaseLabel(null),'Not available');
+});
