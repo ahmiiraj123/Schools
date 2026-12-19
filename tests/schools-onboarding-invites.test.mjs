@@ -90,3 +90,25 @@ test('guardian send refuses an unverified relationship or a missing pupil before
  assert.equal((await handle(createReq(payload))).status,400);
  assert.equal((await handle(createReq({...payload,verified:true,student_id:null}))).status,400);
 });
+
+test('synthetic hire route refuses disabled config and the production origin/project before reserving anything',async()=>{
+ const stage='https://verified-hire.synthetic.test';
+ const req={kind:'hire',school_id:school,application_id:student};
+ const noNetwork=()=>{throw Error('Unexpected backend request');};
+ const config={enabled:true,origin:stage,project,callbackReady:true};
+ for(const cfg of [null,{...config,enabled:false},{...config,project:'https://different.supabase.co'},
+  {...config,callbackReady:false},{...config,origin:'https://verification.pages.dev'}]){
+  const handler=createOnboardingInviteHandler({...settings,hiringStage:cfg,fetcher:noNetwork});
+  assert.equal((await handler(createReq(req,stage))).status,403);
+ }
+ const productionProject='https://rjtqpzdybheyvbobelml.supabase.co';
+ const forbidden=createOnboardingInviteHandler({...settings,supabaseUrl:productionProject,
+  hiringStage:{...config,project:productionProject},fetcher:noNetwork});
+ assert.equal((await forbidden(createReq(req,stage))).status,403);
+ const on=createOnboardingInviteHandler({...settings,hiringStage:config,fetcher:noNetwork});
+ assert.equal((await on(createReq(req))).status,503);
+ for(const payload of [{...req,email:'different@example.invalid'},{...req,role:'owner'},
+  {kind:'staff',school_id:school,email:'fixture@example.invalid',role:'teacher'}]){
+  assert.equal((await on(createReq(payload,stage))).status,400);
+ }
+});
