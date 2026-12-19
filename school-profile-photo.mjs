@@ -47,16 +47,28 @@ export function paintProfileButton(button,value){
  if(!image)return false;
  const src=profilePhotoSrc(value);
  image.hidden=!src;
- if(fallback)fallback.hidden=!!src;
+ if(fallback)fallback.toggleAttribute('hidden',!!src);
  if(src)image.src=src;else image.removeAttribute('src');
  return !!src;
+}
+export function paintOwnNameAvatar(node,value){
+ const src=profilePhotoSrc(value);if(!node)return;
+ let initials=node.querySelector('[data-own-avatar-initials]'),image=node.querySelector('img');
+ if(!src&&!image)return;
+ if(!initials){
+  initials=node.ownerDocument.createElement('span');initials.dataset.ownAvatarInitials='';
+  initials.textContent=node.textContent;node.replaceChildren(initials);
+ }
+ if(!image){image=node.ownerDocument.createElement('img');image.alt='';image.width=image.height=52;node.append(image);}
+ initials.hidden=!!src;image.hidden=!src;
+ if(src)image.src=src;else image.removeAttribute('src');
 }
 export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',roleLabel='',normalize=normalizeSchoolProfilePhoto,onPhotoChange=()=>{},visibility=null}){
  if(!current())return;
  const doc=root.ownerDocument;
  const el=(tag,copy='',cls='')=>{const node=doc.createElement(tag);if(copy)node.textContent=copy;if(cls)node.className=cls;return node;};
  const button=(copy,cls='quiet')=>{const node=el('button',copy,cls);node.type='button';return node;};
- const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-profile-photo.css?v=staff-visibility-1';
+ const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-profile-photo.css?v=avatar-spacing-1';
  const card=el('section','','school-profile-photo-card');
  const meta=el('div','','school-profile-photo-meta'),headline=el('h2','Profile photo');
  const avatar=button('','school-profile-avatar'),fallback=el('span','◉','school-profile-avatar-placeholder'),image=el('img');
@@ -112,6 +124,7 @@ export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',r
   avatar.disabled=busy||!ready;avatar.setAttribute('aria-label',stored?'Profile photo options':'Add profile photo');
   if(stored)avatar.setAttribute('aria-expanded',String(!menu.hidden));else avatar.removeAttribute('aria-expanded');
   input.disabled=busy||!ready;save.disabled=busy||!pending;actions.hidden=!pending;inputHelp.hidden=!pending;cancel.disabled=busy;
+  form.hidden=!pending&&!note.textContent;
   for(const b of [view,change,remove])b.disabled=busy||!stored;drawSharing();
  }
  const accept=data=>{
