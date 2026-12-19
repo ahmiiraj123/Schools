@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resultToken,publicResultProof,privateResultProofLink,samePublishedMarks} from '../school-result-verifier.mjs';
+const token='a'.repeat(64);
+test('accepts only a single exact opaque proof token',()=>{
+ assert.equal(resultToken('#result-proof='+token),token);
+ assert.equal(resultToken('#result-proof='+token+'&other=1'),null);
+ assert.equal(resultToken('#result-proof='+token+'&result-proof='+token),null);
+ assert.equal(resultToken('#result-proof=bad'),null);
+ assert.equal(privateResultProofLink(token),'/app#result-proof='+token);
+});
+test('public verification output excludes the pupil and marks even when supplied by a faulty API',()=>{
+ const found=publicResultProof({verified:true,school_name:'School',exam_name:'Final',reference:'ABCD1234',issued_at:'2026-12-19T00:00:00Z',student_name:'Student',marks:[80]});
+ assert.deepEqual(found,{school:'School',exam:'Final',reference:'ABCD1234',issuedAt:'2026-12-19T00:00:00Z'});
+ assert.equal(publicResultProof({verified:false}),null);
+});
+
+test('the printed PDF must match the current verified server scores, including repeats',()=>{
+ const pdf=[{subject:'Maths',score:70},{subject:'English',score:null},{subject:'Maths',score:'85'}];
+ assert.equal(samePublishedMarks(pdf,[{subject:'Maths',score_percent:85},{subject:'Maths',score_percent:70}]),true);
+ assert.equal(samePublishedMarks(pdf,[{subject:'Maths',score_percent:86},{subject:'Maths',score_percent:70}]),false);
+ assert.equal(samePublishedMarks(pdf,[{subject:'Maths',score_percent:70}]),false);
+});
