@@ -51,12 +51,12 @@ export function paintProfileButton(button,value){
  if(src)image.src=src;else image.removeAttribute('src');
  return !!src;
 }
-export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',roleLabel='',normalize=normalizeSchoolProfilePhoto,onPhotoChange=()=>{}}){
+export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',roleLabel='',normalize=normalizeSchoolProfilePhoto,onPhotoChange=()=>{},visibility=null}){
  if(!current())return;
  const doc=root.ownerDocument;
  const el=(tag,copy='',cls='')=>{const node=doc.createElement(tag);if(copy)node.textContent=copy;if(cls)node.className=cls;return node;};
  const button=(copy,cls='quiet')=>{const node=el('button',copy,cls);node.type='button';return node;};
- const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-profile-photo.css?v=avatar-actions-1';
+ const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-profile-photo.css?v=staff-visibility-1';
  const card=el('section','','school-profile-photo-card');
  const meta=el('div','','school-profile-photo-meta'),headline=el('h2','Profile photo');
  const avatar=button('','school-profile-avatar'),fallback=el('span','◉','school-profile-avatar-placeholder'),image=el('img');
@@ -72,12 +72,39 @@ export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',r
  const actions=el('div','','school-profile-photo-actions'),save=button('Save photo','action'),cancel=button('Cancel preview');
  save.type='submit';save.disabled=true;actions.hidden=true;
  actions.append(save,cancel);
+ const sharing=el('section','','school-profile-photo-form school-profile-photo-sharing');sharing.hidden=true;
+ const attestation=el('label'),adult=el('input');adult.type='checkbox';attestation.append(adult,el('span','I confirm I am 18 or older.'));
+ const share=button('Share in staff directories'),privatePhoto=button('Keep photo private'),sharingMessage=el('p');sharingMessage.setAttribute('role','status');
+ sharing.append(el('strong','Staff directory visibility'),el('p','Only authorised school staff managers can see your shared photo in staff directories. Your photo never appears on the public website.'),attestation,share,privatePhoto,sharingMessage);
  const note=el('p','Loading photo…','school-profile-photo-note');note.setAttribute('role','status');
  const viewer=el('dialog','','school-profile-photo-viewer'),viewerLabel=el('h3','Your profile photo'),large=el('img'),close=button('Close');
  viewer.setAttribute('aria-label','Your profile photo');large.alt='Your profile photo';large.width=large.height=256;viewer.append(viewerLabel,large,close);
  meta.append(scope,headline,privacy,menu);
- form.append(input,inputHelp,actions,note);card.append(avatar,meta,form,viewer);root.replaceChildren(stylesheet,card);
- let stored=null,pending=null,busy=true,ready=false;
+ form.append(input,inputHelp,actions,note);card.append(avatar,meta,form,sharing,viewer);root.replaceChildren(stylesheet,card);
+ let stored=null,pending=null,busy=true,ready=false,visibilityState=null,shareBusy=false;
+ function drawSharing(){
+  const enabled=visibilityState?.show_in_staff_directory===true;
+  sharing.hidden=!stored||visibilityState?.eligible!==true;
+  attestation.hidden=enabled;share.hidden=enabled;privatePhoto.hidden=!enabled;
+  share.disabled=shareBusy||!adult.checked;privatePhoto.disabled=shareBusy;
+ }
+ async function refreshVisibility(){
+  if(typeof visibility?.read!=='function')return;
+  try{const result=await visibility.read();if(current()){visibilityState=result;drawSharing();}}catch{}
+ }
+ adult.addEventListener('change',drawSharing);
+ async function saveSharing(show){
+  if(!current()||!stored||shareBusy||!visibilityState?.eligible||!visibility?.save||(show&&!adult.checked))return;
+  shareBusy=true;drawSharing();sharingMessage.textContent='Saving photo visibility…';
+  try{
+   const result=await visibility.save(show,show?true:null);
+   if(!current())return;
+   if(result?.show_in_staff_directory!==show)throw Error();
+   visibilityState=result;adult.checked=false;sharingMessage.textContent=show?'Your photo is now shared in permitted staff directories.':'Your photo is private again.';
+  }catch{if(current())sharingMessage.textContent='Could not change photo visibility. Try again.';}
+  finally{shareBusy=false;if(current())drawSharing();}
+ }
+ share.addEventListener('click',()=>void saveSharing(true));privatePhoto.addEventListener('click',()=>void saveSharing(false));
  function closeMenu(){menu.hidden=true;avatar.setAttribute('aria-expanded','false');}
  function paint(){
   const src=profilePhotoSrc(pending||stored);image.hidden=!src;fallback.hidden=!!src;
@@ -85,11 +112,11 @@ export async function mountSchoolProfilePhoto(root,{current,call,schoolName='',r
   avatar.disabled=busy||!ready;avatar.setAttribute('aria-label',stored?'Profile photo options':'Add profile photo');
   if(stored)avatar.setAttribute('aria-expanded',String(!menu.hidden));else avatar.removeAttribute('aria-expanded');
   input.disabled=busy||!ready;save.disabled=busy||!pending;actions.hidden=!pending;inputHelp.hidden=!pending;cancel.disabled=busy;
-  for(const b of [view,change,remove])b.disabled=busy||!stored;
+  for(const b of [view,change,remove])b.disabled=busy||!stored;drawSharing();
  }
  const accept=data=>{
   if(!data||!Object.hasOwn(data,'jpeg_base64')||(data.jpeg_base64!==null&&!validBase64(data.jpeg_base64)))throw new Error('Unexpected photo response.');
-  stored=data.jpeg_base64;onPhotoChange(stored);
+  stored=data.jpeg_base64;onPhotoChange(stored);void refreshVisibility();
  };
  avatar.addEventListener('click',()=>{
   if(!current()||busy||!ready)return;
