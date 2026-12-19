@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/exam-result-card-sql.yml'
       - 'supabase/migrations/20261219001500_schools_exam_result_cards.sql'
+      - 'supabase/migrations/20261219004500_schools_result_card_direct_sharing.sql'
       - 'tests/exam-result-card.pg.sql'
 permissions:
   contents: read
@@ -30,4 +31,5 @@ jobs:
           docker exec "$PG_CONTAINER" mkdir -p /tmp/fixture/tests /tmp/fixture/supabase/migrations
           docker cp tests/exam-result-card.pg.sql "$PG_CONTAINER:/tmp/fixture/tests/"
           docker cp supabase/migrations/20261219001500_schools_exam_result_cards.sql "$PG_CONTAINER:/tmp/fixture/supabase/migrations/"
+          docker cp supabase/migrations/20261219004500_schools_result_card_direct_sharing.sql "$PG_CONTAINER:/tmp/fixture/supabase/migrations/"
           docker exec "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d fixture -f /tmp/fixture/tests/exam-result-card.pg.sql
