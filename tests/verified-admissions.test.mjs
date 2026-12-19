@@ -11,7 +11,7 @@ test('guardian or adult self-attestation and a school branch are required',()=>{
 });
 class Element{
  constructor(tag,doc){this.tagName=tag;this.ownerDocument=doc;this.children=[];this.dataset={};this.listeners={};this.attributes={};}
- append(e){this.children.push(e)}
+ append(e){e.parentElement=this;this.children.push(e)}
  replaceChildren(){this.children=[]}
  setAttribute(k,v){this.attributes[k]=v}
  addEventListener(k,v){this.listeners[k]=v}
@@ -35,7 +35,10 @@ test('no contact or child inputs before a verified email; draft resumes and subm
  node('applicant_name').value='Example Child';node('branch_id').value=branch.id;node('intended_grade').value='Grade 4';
  await submit();
  assert.equal(calls[1][0],2);
+ node('previous_school').value='Previous School';node('previous_grade').value='Grade 3';await submit();
+ assert.equal(calls[2][0],3);
+ assert.equal(calls[2][1].previous_school,'Previous School');
  node('confirmed').checked=true;await submit();
- assert.deepEqual(calls[2],{confirmed:true});
+ assert.deepEqual(calls[3],{confirmed:true});
  assert.ok(root.all().some(x=>x.textContent==='Application reference: APP-100'));
 });
