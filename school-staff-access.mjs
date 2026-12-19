@@ -25,7 +25,7 @@ function elements(root){
  const submit=(label,cls='action')=>Object.assign(el('button',label,cls),{type:'submit'});
  return {el,button,option,input,field,status,submit};
 }
-export async function mountStaffAccess(root,{active=()=>true,rows=[],userId,canRemove=false,roleChoices=[],loadNames,mountInvite,mountSalary,errorText=()=>''}){
+export async function mountStaffAccess(root,{active=()=>true,rows=[],userId,canRemove=false,roleChoices=[],loadNames,loadAvatars,mountInvite,mountSalary,errorText=()=>''}){
  if(!active())return;
  const {el,button,option,input,field,status,submit}=elements(root),wrap=el('div','','staff-access-workspace stack'),header=el('header','','staff-access-hero'),heading=el('div');
  const staff=rows.filter(r=>r&&uuid(r.user_id)&&typeof r.role==='string'&&typeof r.active==='boolean'&&!['student','parent'].includes(r.role));
@@ -47,7 +47,21 @@ export async function mountStaffAccess(root,{active=()=>true,rows=[],userId,canR
  wrap.append(header,links,...(typeof mountInvite==='function'?[invite]:[]),roster);root.replaceChildren(wrap);
  const current=()=>active()&&root.isConnected!==false&&root.contains(wrap);
  const nameOf=row=>row.user_id===userId?'Your account':names.get(row.user_id)||'School account';
- let modal=null,shown=0;
+ let modal=null,shown=0,avatarOffset=0,avatarsBusy=false;const photos=new Map();
+ function avatar(row){
+  const src=photos.get(row.user_id);if(!src||!row.active)return null;
+  const image=el('img','','staff-access-avatar');image.alt='';image.loading='lazy';image.width=image.height=40;image.src=src;return image;
+ }
+ async function nextAvatars(){
+  if(!current()||avatarsBusy||avatarOffset===null||typeof loadAvatars!=='function')return;
+  avatarsBusy=true;
+  try{
+   const result=await loadAvatars(staff,avatarOffset);if(!current())return;
+   for(const [id,src] of result.photos)photos.set(id,src);
+   avatarOffset=result.nextOffset;
+  }catch{avatarOffset=null;}
+  finally{avatarsBusy=false;if(current()&&!modal)render();}
+ }
  function makeForm(row,key){
   const form=el('form','','stack staff-access-action-form');form.dataset.form=key;
   form.append(input('hidden','user',row.user_id),input('hidden','role',row.role));return form;
@@ -58,6 +72,7 @@ export async function mountStaffAccess(root,{active=()=>true,rows=[],userId,canR
   const node=el('dialog','','staff-access-profile'),top=el('header','','staff-access-profile-head'),content=el('div','','stack staff-access-profile-body'),caption=el('div','','stack');
   const id='staff-access-profile-title';node.setAttribute('aria-labelledby',id);
   const heading=el('h3',nameOf(row));heading.id=id;
+  const portrait=avatar(row);if(portrait)caption.append(portrait);
   caption.append(heading,el('span',title(row.role)+' · '+(row.active?'Active':'Inactive'),'muted'));
   const close=button('Close',()=>node.close());top.append(caption,close);node.append(top,content);modal=node;wrap.append(node);
   let profileRevision=0;
@@ -101,14 +116,17 @@ export async function mountStaffAccess(root,{active=()=>true,rows=[],userId,canR
   const data=visible.slice(0,shown||25);
   for(const row of data){
    const card=el('article','','staff-access-person'),identity=el('div'),chip=el('span',row.active?'Active':'Inactive','staff-access-chip'+(row.active?' is-active':''));
+   const portrait=avatar(row);if(portrait)identity.append(portrait);
    identity.append(el('strong',nameOf(row)),el('p',title(row.role),'muted'));
    const open=button('View profile',()=>profile(row,open));open.setAttribute('aria-label','View profile: '+nameOf(row)+', '+title(row.role));
    card.append(identity,chip,open);list.append(card);
   }
   if(visible.length>data.length)list.append(button('Show more memberships',()=>{shown=data.length+25;render();}));
+  if(typeof loadAvatars==='function'&&avatarOffset!==null&&!avatarsBusy)list.append(button('Load more profile photos',()=>void nextAvatars()));
  }
  for(const n of [search,state,filterRole])n.addEventListener('input',()=>{shown=0;render();});
  render();
+ if(typeof loadAvatars==='function'&&staff.length)void nextAvatars();
  if(typeof mountInvite==='function')Promise.resolve().then(()=>{if(current())return mountInvite(inviteBody,current);}).catch(e=>{if(current())inviteBody.textContent=errorText(e)||'Invitation controls could not load.';});
  if(typeof loadNames==='function')try{
   const entries=await loadNames();if(!current()||!Array.isArray(entries))return;
