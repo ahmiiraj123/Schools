@@ -1,0 +1,102 @@
+/* A long linked-child option must not determine the dashboard width. */
+#screen .student-overview-hero-agenda select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* Keep unbroken names and bill labels inside their high-level panels. */
+#screen .overview-banner,
+#screen .student-fees-bill h4 {
+  overflow-wrap: anywhere;
+}
+
+#screen .teacher-overview .scroll {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: auto;
+}
+
+/* Phone refinements for the secure workspace. Leave desktop sizing and print layout unchanged. */
+@media screen and (max-width: 640px) {
+  .shell, .content, .main, #screen, #screen :is(.card, .grid, .stack, .row, fieldset) {
+    min-inline-size: 0;
+  }
+
+  .shell {
+    min-block-size: 100dvh;
+  }
+
+  .content > .top {
+    align-items: flex-start;
+    gap: .5rem 1rem;
+    padding-inline: max(.75rem, env(safe-area-inset-left)) max(.75rem, env(safe-area-inset-right));
+  }
+
+  .content > .top > .row {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* Long school, branch and person labels must reflow rather than grow the page. */
+  .content > .top > .row > :is(button, span:not(.school-account-actions)),
+  #screen,
+  dialog[open] {
+    overflow-wrap: anywhere;
+  }
+
+  :is(#screen, dialog[open]) :is(input:not([type=checkbox],[type=radio],[type=hidden]), select, textarea) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-size: max(1em, 16px);
+  }
+
+  #screen .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #screen .form-grid > * {
+    min-inline-size: 0;
+  }
+
+  /* Standalone controls only. Keep calendar grids and compact data layouts intact. */
+  .content > .top button:not([hidden]),
+  .side :is(.nav, #close-nav):not([hidden]),
+  #screen :is(.row, .form-actions) > button:not([hidden]),
+  #screen .student-overview-quick-link:not([hidden]),
+  dialog[open] :is(.row, .form-actions) > button:not([hidden]),
+  dialog[open].platform-dialog > button:not([hidden]) {
+    min-block-size: 44px;
+    max-inline-size: 100%;
+    white-space: normal;
+  }
+
+  .side,
+  dialog[open] {
+    overscroll-behavior: contain;
+  }
+
+  .side {
+    max-block-size: 100dvh;
+  }
+
+  dialog[open] {
+    box-sizing: border-box;
+    max-inline-size: calc(100% - 1rem);
+    max-block-size: calc(100dvh - 1rem);
+    overflow: auto;
+  }
+
+  #screen .scroll,
+  dialog[open] .scroll,
+  #screen .overview-panel .scroll {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow: auto;
+    overscroll-behavior-inline: contain;
+  }
+
+  /* No clipping on page containers: table columns remain reachable in their pane. */
+  :is(#screen, dialog[open]) .scroll > table {
+    overflow-wrap: normal;
+  }
+}
