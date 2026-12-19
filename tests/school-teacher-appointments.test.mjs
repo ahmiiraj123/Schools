@@ -22,6 +22,7 @@ test('upcoming loads by default, formats school time and identifies confirmed vs
  const page=root(),calls=[];
  await mountTeacherAppointments(page,{current:()=>true,call:async (...args)=>{calls.push(args);return {...base,appointments:[row,{...row,status:'requested',student_name:'Pending Pupil'}]};}});
  assert.deepEqual(calls,[['upcoming',0]]);
+ assert.match(page.copy,/My Appointments/);
  assert.match(page.copy,/Example Pupil/);
  assert.match(page.copy,/Confirmed/);
  assert.match(page.copy,/Pending approval/);
