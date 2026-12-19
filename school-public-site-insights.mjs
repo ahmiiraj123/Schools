@@ -94,30 +94,102 @@ export function mountPublicSiteInsights(root,{slug,page,send}={}){
 }
 
 export async function mountOwnerWebsiteInsights(root,{read,current=()=>true}){
+ if(!current())return;
  const doc=root.ownerDocument;
- const el=(tag,text,parent)=>{const n=doc.createElement(tag);n.textContent=text??'';parent?.append(n);return n;};
- const status=el('p','Loading website stats…',root);status.setAttribute('role','status');
- try{
-  const report=await read();if(!current())return;
-  const data=summarizeWebsiteEvents(report);
-  root.replaceChildren();
-  el('p','Counts from browsers that allowed analytics. Page views are not a count of unique people. Applications below are not an official admissions register.',root);
-  const h=el('h2',data.totalViews.toLocaleString()+' page views',root);
-  if(report.from&&report.to)el('p',report.from+' to '+report.to+' (UTC)',root);
-  const table=el('table',null,root);table.className='table';
-  el('caption','Opted-in website activity by page',table);
-  const headings=el('tr',null,el('thead',null,table));
-  for(const label of ['Page','Views','Portal opened','Application started','Submit events']){const th=el('th',label,headings);th.scope='col';}
-  const body=el('tbody',null,table);
-  for(const page of pages){
-   const row=el('tr',null,body),v=data.pages[page],label=el('th',pretty(page),row);label.scope='row';
-   for(const metric of ['page_visit',...funnel])el('td',funnel.includes(metric)&&!['admissions','jobs'].includes(page)?'—':v[metric].toLocaleString(),row);
-   const details=el('details',null,root);el('summary',pretty(page)+' engagement',details);
-   for(const group of ['scroll','active_time','section_view']){
-    const dl=el('dl',null,details);el('p',pretty(group),details);
-    for(const [bucket,count] of Object.entries(v[group])){el('dt',pretty(bucket),dl);el('dd',count.toLocaleString(),dl);}
-    if(!dl.childNodes.length)el('p','No reported events yet.',details);
-   }
+ if(doc.head&&!doc.querySelector('[data-site-stats-style]')){
+  const link=doc.createElement('link');link.rel='stylesheet';
+  link.href=new URL('./school-public-site-insights.css?v=1',import.meta.url).href;
+  link.setAttribute('data-site-stats-style','');doc.head.append(link);
+ }
+ const el=(tag,text,cls)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+ const ranges={scroll:{25:'25% of the page',50:'50% of the page',75:'75% of the page',100:'Bottom of the page'},
+  active_time:{'15-29s':'15–29 seconds','30-59s':'30–59 seconds','60s+':'60 seconds or more'}};
+ const labels={portal_visit:'Portal opens',application_start:'Application start events',application_submit:'Confirmed submit events'};
+ const fmt=new Intl.NumberFormat(),calendar=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+ const small=n=>n>0&&n<5, showing=n=>small(n)?'Fewer than 5':fmt.format(n);
+ const iso=value=>{
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+  const d=new Date(value+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===value?d:null;
+ };
+ const windowText=report=>{
+  const from=iso(report?.from),to=iso(report?.to);
+  if(!from||!to||to<from)return 'Reporting dates unavailable';
+  return (report.from===report.to?calendar.format(from):calendar.format(from)+' – '+calendar.format(to))+' · UTC';
+ };
+ const section=(label,help)=>{
+  const card=el('section',null,'site-stats-card');
+  card.append(el('h3',label),el('p',help,'site-stats-muted'));return card;
+ };
+ const metric=(label,value,note)=>{
+  const m=el('article',null,'site-stats-metric');
+  m.append(el('h3',label),el('strong',typeof value==='number'?showing(value):value),el('p',note));return m;
+ };
+ const statRow=(label,value,maximum)=>{
+  const row=el('li',null,'site-stats-row');
+  row.append(el('span',label),el('strong',showing(value)));
+  if(value>=5&&maximum>0){
+   const meter=el('meter',null,'site-stats-bar');
+   meter.setAttribute('aria-label',label);meter.setAttribute('max',String(maximum));meter.setAttribute('value',String(value));row.append(meter);
   }
- }catch{if(current())status.textContent='Website stats could not be loaded. Refresh the page to try again.';}
+  return row;
+ };
+ async function load(){
+  if(!current())return;
+  const status=el('p','Loading website stats…','site-stats-muted');status.setAttribute('role','status');root.replaceChildren(status);
+  try{
+   const report=await read();if(!current())return;
+   const data=summarizeWebsiteEvents(report);
+   const ranked=[...pages].sort((a,b)=>data.pages[b].page_visit-data.pages[a].page_visit||pages.indexOf(a)-pages.indexOf(b));
+   const totalBy=group=>pages.reduce((n,page)=>n+Object.values(data.pages[page][group]).reduce((sum,v)=>sum+v,0),0);
+   const panel=el('div',null,'site-stats');const hero=el('header',null,'site-stats-hero');
+   hero.append(el('p','PUBLIC WEBSITE','site-stats-kicker'),el('h2','Website activity'),el('p',windowText(report),'site-stats-window'),
+    el('p','Activity from browsers that opted in. Page views are not unique visitors.'));
+   panel.append(hero);
+   const top=data.pages[ranked[0]].page_visit>=5?pretty(ranked[0]):'Not enough data';
+   const metrics=el('div',null,'site-stats-metrics');
+   metrics.append(metric('Page views',data.totalViews,'Opted-in events'),metric('Most-viewed page',top,'Based on recorded page views'),
+    metric('Scroll events',totalBy('scroll'),'Recorded at 25% depth or more'),metric('Active-time events',totalBy('active_time'),'Recorded at 15 seconds or more'));
+   panel.append(metrics);
+   const pageCard=section('Page views by page','Recorded page visits across the public website.');
+   const topList=el('ul',null,'site-stats-list'),maximum=data.pages[ranked[0]].page_visit;
+   for(const page of [...ranked.filter(p=>data.pages[p].page_visit>=5),...pages.filter(p=>data.pages[p].page_visit<5)])
+    topList.append(statRow(pretty(page),data.pages[page].page_visit,maximum));
+   pageCard.append(topList);
+   const funnelCard=section('Admissions and Jobs','These are separate browser events, not conversion rates or official application totals.');
+   const pathways=el('div',null,'site-stats-pathways');
+   for(const page of ['admissions','jobs']){
+    const lane=el('article',null,'site-stats-pathway'),list=el('ul',null,'site-stats-list');
+    const counts=funnel.map(name=>data.pages[page][name]),max=Math.max(...counts);
+    lane.append(el('h4',pretty(page)),list);
+    for(const [i,name] of funnel.entries())list.append(statRow(labels[name],counts[i],max));
+    pathways.append(lane);
+   }
+   funnelCard.append(pathways);
+   const overview=el('div',null,'site-stats-overview');overview.append(pageCard,funnelCard);panel.append(overview);
+   const engagement=section('Engagement by page','Open a page to see reported scroll depth, active time and section views.');
+   const detailsList=el('div',null,'site-stats-details');
+   for(const page of pages){
+    const detail=el('details');detail.append(el('summary',pretty(page)));
+    const breakdown=el('div',null,'site-stats-breakdown');
+    for(const [group,title] of [['scroll','Scroll depth'],['active_time','Active time'],['section_view','Sections viewed']]){
+     const bucketPanel=el('section');bucketPanel.append(el('h4',title));
+     const values=data.pages[page][group],sort=group==='section_view'?sections[page]:buckets[group],reported=sort.filter(key=>values[key]>0);
+     if(reported.length){
+      const list=el('ul',null,'site-stats-list'),max=Math.max(...reported.map(key=>values[key]));
+      for(const key of reported)list.append(statRow(ranges[group]?.[key]??pretty(key),values[key],max));
+      bucketPanel.append(list);
+     }else bucketPanel.append(el('p','No events reported.','site-stats-muted'));
+     breakdown.append(bucketPanel);
+    }
+    detail.append(breakdown);detailsList.append(detail);
+   }
+   engagement.append(detailsList);panel.append(engagement,el('p','Positive counts under five are grouped in this view. Zero means no event was recorded, not necessarily no activity.','site-stats-footnote'));
+   root.replaceChildren(panel);
+  }catch{
+   if(!current())return;
+   status.textContent='Website stats could not be loaded.';
+   const retry=el('button','Retry','quiet');retry.type='button';retry.addEventListener('click',()=>void load());root.append(retry);
+  }
+ }
+ await load();
 }

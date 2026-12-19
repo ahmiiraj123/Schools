@@ -21,3 +21,28 @@ test('report counts views separate from application attempts and receipt-confirm
  assert.equal(out.totalViews,14);assert.equal(out.pages.admissions.application_start,2);assert.equal(out.pages.admissions.application_submit,1);
  assert.equal(out.pages.jobs.scroll['25'],5);
 });
+test('Owner dashboard renders the exact window, real funnel events and suppressed small cells',async()=>{
+ const {mountOwnerWebsiteInsights}=await import('../school-public-site-insights.mjs');
+ class El{
+  constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.ownerDocument={createElement:t=>new El(t)};}
+  append(...n){this.children.push(...n);}
+  replaceChildren(...n){this.children=n;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(){}
+ }
+ const root=new El('main');
+ const day='2026-12-18';
+ await mountOwnerWebsiteInsights(root,{read:async()=>({metric_kind:'opted_in_browser_events',from:day,to:day,time_zone:'UTC',days:[{date:day,events:[
+  {page:'home',event:'page_visit',count:23},{page:'jobs',event:'page_visit',count:11},
+  {page:'admissions',event:'portal_visit',count:8},{page:'admissions',event:'application_start',count:3},
+  {page:'admissions',event:'application_submit',count:1},{page:'jobs',event:'scroll',bucket:'75',count:7}
+ ]}]})});
+ const nodes=(n)=>[n,...n.children.flatMap(nodes)], out=nodes(root);
+ assert.ok(out.some(n=>n.className==='site-stats-hero'));
+ assert.ok(out.some(n=>n.textContent?.includes('18 Dec 2026')&&n.textContent.includes('UTC')));
+ assert.ok(out.some(n=>n.textContent==='34'));
+ assert.ok(out.some(n=>n.textContent==='Confirmed submit events'));
+ assert.equal(out.filter(n=>n.textContent==='Fewer than 5').length,2);
+ assert.equal(out.filter(n=>n.tag==='meter'&&['1','3'].includes(n.attributes.value)).length,0);
+ assert.ok(out.some(n=>n.textContent==='75% of the page'));
+});
