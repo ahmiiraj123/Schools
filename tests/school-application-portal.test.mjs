@@ -30,16 +30,16 @@ test('an exchanged link returns only session credential or a clear generic failu
   assert.deepEqual(await r.json(),server?{session:server}:{error:'invalid_or_expired'});
  }
 });
-test('verified submission sends a private receipt without echoing the access token',async()=>{
+test('verified submission reports durable receipt state and never sends inline',async()=>{
  const sent=[];
  const h=createPortalHandler({...cfg,sendMail:async msg=>sent.push(msg),rpc:async(action,p)=>{
   assert.equal(action,'admission-submit');assert.equal(p.session,key);
-  return {applicationNumber:'ADM-1234567ABCDEF012',stage:'submitted',email:'guardian@sample.test',token:key};
+  return {applicationNumber:'ADM-1234567ABCDEF012',stage:'submitted',receiptQueued:true,email:'guardian@sample.test',token:key};
  }});
  const r=await h(request({action:'admission-submit',session:key,input:{confirmed:true}}));
  const d=await r.json();assert.equal(d.applicationNumber,'ADM-1234567ABCDEF012');
- assert.equal(d.token,undefined);assert.equal(d.email,undefined);assert.equal(d.emailSent,true);
- assert.equal(sent[0].to,'guardian@sample.test');assert.equal(sent[0].receipt,true);
+ assert.equal(d.token,undefined);assert.equal(d.email,undefined);assert.equal(d.emailSent,false);assert.equal(d.receiptQueued,true);
+ assert.equal(sent.length,0);
 });
 
 import {applicationOrigin,isApplicationChallenge} from '../supabase/functions/schools-application-portal/origin.mjs';

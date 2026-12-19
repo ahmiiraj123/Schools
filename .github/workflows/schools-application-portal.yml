@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/functions/schools-application-portal/**'
       - 'supabase/migrations/*schools_application_tracking_core.sql'
+      - 'supabase/migrations/*schools_application_receipt_outbox.sql'
       - 'tests/school-application-portal.test.mjs'
       - 'tests/school-application-tracking-sql.mjs'
       - '.github/workflows/schools-application-portal.yml'
