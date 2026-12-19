@@ -1,0 +1,33 @@
+name: Public website settings SQL
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-site-settings-sql.yml'
+      - 'supabase/migrations/20261219004000_schools_public_site_settings.sql'
+      - 'tests/public-site-settings.pg.sql'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: fixture
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated public website settings checks
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$PG_CONTAINER" mkdir -p /tmp/fixture/tests /tmp/fixture/supabase/migrations
+          docker cp tests/public-site-settings.pg.sql "$PG_CONTAINER:/tmp/fixture/tests/"
+          docker cp supabase/migrations/20261219004000_schools_public_site_settings.sql "$PG_CONTAINER:/tmp/fixture/supabase/migrations/"
+          docker exec "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d fixture -f /tmp/fixture/tests/public-site-settings.pg.sql
