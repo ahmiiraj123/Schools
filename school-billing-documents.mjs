@@ -138,21 +138,27 @@ function printDocument(w,d,bankSlip){
  formButton(main,'Print / Save PDF').addEventListener('click',()=>w.print());
  w.focus();w.print();
 }
-export async function mountInvoiceDocuments(panel,{invoiceId,call,current}){
+export async function mountInvoiceDocuments(panel,{invoiceId,call,current,mode='combined'}){
  const show=()=>current()&&panel.isConnected, load=()=>call('schools_fee_invoice_document',{p_invoice_id:invoiceId});
- panel.replaceChildren();const title=el(panel,'h2','Invoice & payment options');title.tabIndex=-1;title.focus();
+ panel.replaceChildren();if(mode==='combined'){const title=el(panel,'h2','Invoice & payment options');title.tabIndex=-1;title.focus();}
  const status=el(panel,'p','Loading invoice…');status.setAttribute('role','status');
  let invoice;
  try{invoice=await load();if(!show())return;if(invoice?.invoice_id!==invoiceId)throw Error('Invoice unavailable');}
  catch{if(show())status.textContent='Could not load this invoice.';return;}
- status.textContent=Number(invoice.outstanding_minor)>0?'Payment is recorded after the school receives it. No money is collected from this page.':'This invoice has no outstanding balance.';
- if(Number(invoice.outstanding_minor)>0){
+ const due=Number(invoice.outstanding_minor)>0,paymentAllowed=due&&mode!=='invoice';
+ if(mode!=='combined'){
+  const model=invoiceLines(invoice,mode==='payment'&&due),ledger=el(panel,'dl');
+  ledger.className='student-fees-dialog-lines';
+  for(const [name,value] of model.lines){const row=el(ledger,'div');el(row,'dt',name);el(row,'dd',value);}
+ }
+ status.textContent=paymentAllowed?'Payment is recorded after the school receives it. No money is collected from this page.':!due?'This invoice has no outstanding balance.':'';
+ if(paymentAllowed){
   const school=el(panel,'details');el(school,'summary','Pay at school');
   el(school,'p','Contact the finance office to pay in person. Quote the invoice reference '+invoice.reference+'.');
  }
- const bill=formButton(panel,'Print invoice / Save PDF');
- const slip=invoice.bank?formButton(panel,bankPreset(invoice.bank.country).title+' / Save PDF'):null;
- if(!slip&&Number(invoice.outstanding_minor)>0)el(panel,'p','No bank details are set up for this invoice’s currency. Contact the school finance office.');
+ const bill=mode!=='payment'?formButton(panel,'Print invoice / Save PDF'):null;
+ const slip=paymentAllowed&&invoice.bank?formButton(panel,bankPreset(invoice.bank.country).title+' / Save PDF'):null;
+ if(!slip&&paymentAllowed)el(panel,'p','No bank details are set up for this invoice’s currency. Contact the school finance office.');
  for(const [button,isBank] of [[bill,false],[slip,true]])button?.addEventListener('click',async()=>{
   if(!show()||button.disabled)return;
   const w=window.open('','_blank');

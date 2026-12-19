@@ -7,6 +7,8 @@
  if(!source||(!location.hash&&!location.search))return;
  const target=source===legacySource?legacyTarget:cloudTarget;
  const hash=location.hash, hasQuery=!!location.search;
+ // A high-entropy result proof is legitimate application state, not an Auth redirect.
+ if(!hasQuery&&/^#result-proof=[0-9a-f]{64}$/.test(hash))return;
  // Queries/fragments are not application routing state. Clean old Auth redirects before loading the app.
  try{history.replaceState(null,'',source)}catch{return}
  if(hasQuery||hash.length>12000)return;

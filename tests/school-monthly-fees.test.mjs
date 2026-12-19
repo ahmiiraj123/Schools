@@ -35,3 +35,25 @@ test('class report reads all pages before returning totals and refuses partial o
  await assert.rejects(loadMonthlyClassRollup(async()=>rows,'2027-01-01'),/changed during paging/);
  assert.equal(await loadMonthlyClassRollup(async()=>{throw Error('stale load should not execute');},'2027-01-01',()=>false),null);
 });
+
+
+test('monthly student card always has its invoice, but payment options only when a balance is due',async()=>{
+ const {studentMonthlyFeeMarkup}=await import('../school-monthly-fees.mjs');
+ const row={id:'test',billing_month:'2026-12-01',currency:'GBP',minor_digits:2,amount_minor:1000};
+ for(const [state,outstanding_minor,expected] of [['paid',0,false],['paid',20,false],['part-paid',300,true],['unpaid',1000,true],['unpaid',null,false]]){
+  const markup=studentMonthlyFeeMarkup([{...row,state,outstanding_minor}]);
+  assert.match(markup,/View invoice/);
+  assert.equal(markup.includes('data-monthly-payment='),expected);
+  assert.doesNotMatch(markup,/Invoice \/ payment options|<details>/);
+ }
+});
+
+test('student total due combines all valid balances but never combines currencies',async()=>{
+ const {studentTotalDueMarkup}=await import('../school-monthly-fees.mjs');
+ const line=(currency,n)=>({currency,minor_digits:2,outstanding_minor:n});
+ const markup=studentTotalDueMarkup([line('GBP',200),line('GBP',300),line('PKR',100000),line('GBP',0)]);
+ assert.match(markup,/Total due/i);
+ assert.match(markup,/£5\.00/);
+ assert.match(markup,/1,000/);
+ assert.doesNotMatch(markup,/£1,005/);
+});
