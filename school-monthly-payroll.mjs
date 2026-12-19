@@ -1,4 +1,4 @@
-export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=false,canOpenTeachers=false}) {
+export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=false,canOpenTeachers=false,onOwnCreditShown=null}) {
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
  const btn=(text,fn,cls='quiet')=>{const n=el('button',text,cls);n.type='button';n.addEventListener('click',fn);return n};
  const call=(action,input={})=>rpc('schools_monthly_salary',{p_school_id:schoolId,p_action:action,p_input:input});
@@ -55,7 +55,10 @@ export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=fals
     target.append(el('h4','Daily earnings'),t.wrap);
    }
    if(r.adjustments?.length){target.append(el('h4','Additional deductions'));for(const a of r.adjustments){const item=el('div',undefined,'mp-adjustment');item.append(el('span',a.reason),el('strong',value(r,a.amount_minor)));target.append(item)}}
-   if(r.credited_at)target.append(el('p','Credited on '+new Date(r.credited_at).toLocaleString()+(r.credit_note?' · '+r.credit_note:''),'mp-success'));
+   if(r.credited_at){
+    target.append(el('p','Credited on '+new Date(r.credited_at).toLocaleString()+(r.credit_note?' · '+r.credit_note:''),'mp-success'));
+    if(r.status==='credited'&&typeof onOwnCreditShown==='function')void Promise.resolve(onOwnCreditShown({employeeId:r.employee_id,month:mon})).catch(()=>{});
+   }
    if(canPrepare&&cfg.can_edit&&r.status==='generated'){
     const actions=el('section',undefined,'mp-review');actions.append(el('h4','Bill controls'));
     const runAction=async(action,input,button)=>{button.disabled=true;try{await call(action,{month:mon,employee_id:r.employee_id,...input});await load();}catch(e){showError(e);button.disabled=false}};
