@@ -41,3 +41,19 @@ test('verified submission sends a private receipt without echoing the access tok
  assert.equal(d.token,undefined);assert.equal(d.email,undefined);assert.equal(d.emailSent,true);
  assert.equal(sent[0].to,'guardian@sample.test');assert.equal(sent[0].receipt,true);
 });
+
+import {applicationOrigin,isApplicationChallenge} from '../supabase/functions/schools-application-portal/origin.mjs';
+test('an explicit staging origin binds both magic links and Turnstile; invalid env cannot activate',async()=>{
+ const staging=applicationOrigin('https://schools-staging.example.test/');
+ assert.deepEqual(staging,{origin:'https://schools-staging.example.test',hostname:'schools-staging.example.test'});
+ for(const value of [undefined,'','http://schools-staging.example.test','https://evil.test@schools-staging.example.test','https://schools-staging.example.test/path','https://schools-staging.example.test#evil','https://schools-staging.example.test:5555','https://127.0.0.1','https://schools-staging.example.test.'])assert.equal(applicationOrigin(value),null);
+ const challenge={success:true,action:'application_portal',hostname:staging.hostname};
+ assert.equal(isApplicationChallenge(challenge,staging),true);
+ assert.equal(isApplicationChallenge({...challenge,hostname:'schools-workspace-live.pages.dev'},staging),false);
+ assert.equal(isApplicationChallenge({...challenge,action:'public_admissions'},staging),false);
+ assert.equal(isApplicationChallenge(challenge,null),false);
+ const endpoint=createPortalHandler({origin:staging.origin,enabled:false});
+ const denied=await endpoint(new Request('https://edge.example.test/',{method:'POST',headers:{origin:'https://schools-workspace-live.pages.dev'}}));
+ const off=await endpoint(new Request('https://edge.example.test/',{method:'POST',headers:{origin:staging.origin}}));
+ assert.equal(denied.status,403);assert.equal(off.status,503);
+});
