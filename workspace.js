@@ -961,15 +961,22 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id,account=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===account&&role('owner','administrator','accountant','hr_manager');
   const canWrite=()=>current()&&role('owner','administrator','hr_manager');
-  const [{mountEmployeeAttendance},settings]=await Promise.all([import('./school-employee-attendance.mjs?v=1'),
+  const [{mountEmployeeAttendance},settings]=await Promise.all([import('./school-employee-attendance.mjs?v=status-and-deductions-1'),
    records('school_settings','timezone',{school,limit:1,allBranches:true})]);
   if(!current())return;
   const zone=periodZone(settings?.[0]?.timezone??'UTC')??'UTC';
   const date=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
   const day=date.year+'-'+date.month+'-'+date.day;
-  screen.innerHTML=title(name,'School-wide staff attendance. Confirm each person’s status and scheduled time.');
+  screen.innerHTML=title(name,'School-wide staff attendance. Confirm each person’s status.');
   const pane=document.createElement('section');screen.append(pane);
-  await mountEmployeeAttendance(pane,{day,current,canWrite,errorText:e=>e?.code==='40001'?'That entry changed. Reload the date before editing it again.':nameError(e),
+  const canAdjust=()=>current()&&role('owner','administrator');
+  const deductions=canAdjust()?{canManage:canAdjust,call:(action,input)=>{
+   if(!canAdjust()||!['list','read','save_present','clear'].includes(action))throw new ApiError(403);
+   const fields={list:['work_date'],read:['employee_id','work_date'],save_present:['employee_id','work_date','attendance_revision','revision','currency','amount_minor','reason'],clear:['employee_id','work_date','revision']};
+   const payload=Object.fromEntries(fields[action].filter(k=>Object.hasOwn(input??{},k)).map(k=>[k,input[k]]));
+   return rpc('schools_employee_attendance_deduction',{p_school_id:school,p_action:action,p_input:payload});
+  }}:null;
+  await mountEmployeeAttendance(pane,{day,current,canWrite,deductions,errorText:e=>e?.code==='40001'?'That entry changed. Reload the date before editing it again.':nameError(e),
    call:(action,input)=>{if(!current()||!['roster','list','save'].includes(action)||action==='save'&&!canWrite())throw new ApiError(403);
     return rpc('schools_employee_attendance',{p_school_id:school,p_action:action,p_input:input});}});
   return;
@@ -1464,7 +1471,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const mod=await import('./school-welfare.mjs');if(!still(run))return;
   await mod.mountSchoolWelfare(pane,{url:host,key,token,getToken,schoolId,roles:ownRoles});
  }else if(name==='Payroll'){
-  const mod=await import('./school-monthly-payroll.mjs?v=monthly-1');if(!still(run))return;
+  const mod=await import('./school-monthly-payroll.mjs?v=daily-attendance-deduction-1');if(!still(run))return;
   await mod.mountMonthlyPayroll(pane,{api:routeApi,rpc:routeRpc,schoolId,canPrepare:role('owner','administrator','accountant','hr_manager'),canOpenTeachers:can.Classes()});
  }else await mountFamily(pane,{api:routeApi,rpc:routeRpc,schoolId,roles:ownRoles,userId:state.account?.id});
  return;
@@ -1531,7 +1538,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  await catalog.mountMembershipPlans(element,{api:boundApi,rpc:boundRpc,platform,schoolId:chosen?.id??null,schoolName:chosen?.name,schoolStatus:chosen?.status,approvalWorkflow:platform,requestsOnly,onRequestChange:()=>refreshPlatformRequests(true)});return;
  }
  if(name==='Staff & leave'){
- const hr=await import('./school-hr-leave.mjs?v=staff-leave-tabs-1');if(!still(run))return;
+ const hr=await import('./school-hr-leave.mjs?v=staff-leave-tabs-2');if(!still(run))return;
  screen.innerHTML=title(name,intros[name])+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
  const element=document.createElement('div');element.className='card';screen.append(element);
  const schoolId=state.school.id,getToken=tokenForSchoolPage(()=>still(run)&&state.school?.id===schoolId&&state.screen===name);
