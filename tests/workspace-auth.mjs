@@ -1295,3 +1295,12 @@ platformSchoolControlsMount.go('Staff access');assert.equal(ctx.state.screen,'Sc
 ctx.state.platformScope={id:'00000000-0000-4000-8000-000000000222',name:'Other fixture school'};
 assert.equal(platformSchoolControlsMount.active(),false);assert.throws(()=>platformSchoolControlsMount.read());
 console.log('Platform school control is selected-school pinned and never routes into individual staff records.');
+ctx.resetSession();role='owner';await signin();await ctx.openPage('Admissions');
+const schoolNav=$('nav').innerHTML;
+assert.match(schoolNav,/<details[^>]+data-school-nav-group="Applications" open/);
+assert.match(schoolNav,/<summary>Applications/);
+assert.match(schoolNav,/<details[^>]+data-school-nav-group="Finance"/);
+assert.equal((schoolNav.match(/data-target="Admissions"/g)??[]).length,1);
+assert.ok(schoolNav.indexOf('data-target="Overview"')<schoolNav.indexOf('data-school-nav-group="Applications"'));
+ctx.resetSession();role='parent';await signin();assert.doesNotMatch($('nav').innerHTML,/data-school-nav-group="Applications"|data-target="Recruitment"/);
+console.log('Grouped sidebar keeps current permitted panels and collapses unavailable role groups.');

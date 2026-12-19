@@ -285,6 +285,7 @@ function paintPlatformCount(){
  badge.hidden=count===null||count===0;
  badge.textContent=count===null?'':count>99?'99+':String(count);
  badge.setAttribute('aria-label',count===null?'':count+' pending '+(count===1?'request':'requests'));
+ paintSchoolGroupDots();
 }
 function stopPlatformRequests(){
  if(platformCountTimer!==null)window.clearInterval?.(platformCountTimer);
@@ -695,19 +696,71 @@ function syncSchoolPendingBadges(){
    },
    apply:({scope:requested,data})=>{
     if(counterScopeKey(requested)!==counterScopeKey(counterScope()))return;
-    schoolBadgeData=data;schoolBadgePaint($('nav'),data,entries());
+    schoolBadgeData=data;schoolBadgePaint($('nav'),data,entries());paintSchoolGroupDots();
    }
   });
   schoolBadgeClock.start();
  }).catch(()=>{}).finally(()=>{if(schoolBadgeLoader===loader)schoolBadgeLoader=null;});
 }
+const schoolNavFolders=Object.freeze({
+ Applications:['Admissions','Online admissions enquiries','Recruitment'],
+ Academics:['Classes','My Class','Subjects','Timetable','Learning','Exams','Create Paper'],
+ People:['Students','Teachers','Staff access'],
+ Performance:['My performance','Child Performance','School Performance','Lesson Feedback'],
+ 'Attendance & Leave':['Attendance','Leave','Staff & leave','Staff time','Employee Attendance'],
+ Finance:['Fees & finance','Payroll','School membership'],
+ Services:['Library','Transport','Communications','Family services','Calendar','Canteen','Hostel','Documents','Nurse follow-ups','Inventory','Visitors'],
+ Settings:['School settings','Academic settings','Public Website Settings','Website Stats','Security']
+});
+const platformNavFolders=Object.freeze({
+ Schools:['Platform schools','School controls','School access'],
+ Membership:['Membership plans','Requests']
+});
+function schoolNavigationGroups(allowed,platform){
+ const taxonomy=platform?platformNavFolders:schoolNavFolders,owner=new Map(),output=[],seen=new Set();
+ const visible=allowed.filter(name=>name!=='My profile');
+ for(const [group,panels] of Object.entries(taxonomy))for(const panel of panels)owner.set(panel,group);
+ for(const panel of visible){
+  const group=owner.get(panel);
+  const items=group?visible.filter(name=>owner.get(name)===group):[];
+  if(!group||(items.length===1&&group!=='Applications')){output.push({items:[panel]});continue;}
+  if(!seen.has(group)){seen.add(group);output.push({group,items});}
+ }
+ return output;
+}
+const isCurrentNavPanel=name=>state.screen===name||(name==='Timetable'&&state.screen==='Timetable draft');
+function drawNavButton(name){
+ const badges=name==='Requests'?'<span class="badge nav-request-count" data-platform-request-count hidden></span>':
+  schoolCounterPanels.has(name)?'<span class="badge nav-request-count" data-school-pending-count="'+escapeText(name)+'" hidden></span>':'';
+ return '<button type="button" class="nav" data-target="'+escapeText(name)+'"'+(isCurrentNavPanel(name)?' aria-current="page"':'')+'>'+escapeText(name)+badges+'</button>';
+}
+function paintSchoolGroupDots(){
+ const nav=$('nav');
+ for(const group of nav?.querySelectorAll?.('[data-school-nav-group]')??[]){
+  const dot=group.querySelector('[data-school-group-count]');
+  if(dot)dot.hidden=!group.querySelector('[data-school-pending-count]:not([hidden]),[data-platform-request-count]:not([hidden])');
+ }
+}
 function renderNav(){
  const list=entries(),profile=$('my-profile');
+ if(document.head?.append&&!document.head.querySelector?.('link[data-school-nav-style]')){
+  const sheet=document.createElement('link');sheet.rel='stylesheet';sheet.href='./school-workspace-nav.css?v=1';
+  sheet.setAttribute('data-school-nav-style','');document.head.append(sheet);
+ }
  profile.hidden=!state.token||!list.includes('My profile');
  if(!profile.hidden&&state.screen==='My profile')profile.setAttribute('aria-current','page');
  else profile.removeAttribute('aria-current');
- $('nav').innerHTML=list.filter(name=>name!=='My profile').map(name=>'<button type="button" class="nav" data-target="'+escapeText(name)+'" '+((state.screen===name||(name==='Timetable'&&state.screen==='Timetable draft'))?'aria-current="page"':'')+'>'+escapeText(name)+(name==='Requests'?'<span class="badge nav-request-count" data-platform-request-count hidden></span>':schoolCounterPanels.has(name)?'<span class="badge nav-request-count" data-school-pending-count="'+escapeText(name)+'" hidden></span>':'')+'</button>').join('');
- paintPlatformCount();syncSchoolPendingBadges();
+ const nav=$('nav'),priorGroup=nav.querySelector?.('[data-school-nav-group][open]')?.getAttribute?.('data-school-nav-group');
+ const grouped=schoolNavigationGroups(list,inPlatform());
+ const activeGroup=grouped.find(x=>x.group&&x.items.some(isCurrentNavPanel))?.group;
+ nav.innerHTML=grouped.map(row=>{
+  if(!row.group)return drawNavButton(row.items[0]);
+  const open=(activeGroup||priorGroup)===row.group?' open':'';
+  return '<details class="school-nav-group" name="schools-sidebar-groups" data-school-nav-group="'+escapeText(row.group)+'"'+open+'>'+
+   '<summary>'+escapeText(row.group)+'<span class="school-nav-group-dot" data-school-group-count hidden aria-label="Contains updates"></span></summary>'+
+   '<div class="school-nav-children">'+row.items.map(drawNavButton).join('')+'</div></details>';
+ }).join('');
+ paintPlatformCount();syncSchoolPendingBadges();paintSchoolGroupDots();
  $('membership').textContent=state.school?.id==='_platform'?'Allowlisted platform access':state.members.filter(m=>m.school_id===state.school?.id).map(m=>short(m.role)).join(' · ');
 }
 function branchManager(){return !!state.token&&state.school?.id!=='_platform'&&state.school?.gate?.access_allowed===true&&role('owner','administrator');}
