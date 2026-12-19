@@ -1159,10 +1159,10 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    if(branch)branchTools.branchQuery(table,params,branch);
    return request('/rest/v1/'+table+'?'+params);
   };
-  const mod=await import('./school-attendance.mjs?v=attendance-lock-1');if(!active())return;
+  const mod=await import('./school-attendance.mjs?v=teacher-locked-actions-1');if(!active())return;
   screen.innerHTML=title(name,classId?'Attendance for the selected class only.':'Attendance by class, subject and scheduled period.')+(notice?'<div class="note" role="status">'+escapeText(notice)+'</div>':'');
   const pane=document.createElement('section');pane.className='card';screen.append(pane);
-  await mod.mountSchoolsAttendance(pane,{school:schoolId,schoolName:state.school.name,branchName:state.branch?.name,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),rpc:backend,records:read,live:active,branchId:branch,initialClass:classId,onReturnToClass:classId?()=>{if(active())void openPage('Classes','',null,classId);}:null});return;
+  await mod.mountSchoolsAttendance(pane,{school:schoolId,schoolName:state.school.name,branchName:state.branch?.name,roles:state.members.filter(m=>m.school_id===schoolId&&m.active!==false).map(m=>m.role),teacherLockedCorrection:teacherAction('attendance_correct_locked'),rpc:backend,records:read,live:active,branchId:branch,initialClass:classId,onReturnToClass:classId?()=>{if(active())void openPage('Classes','',null,classId);}:null});return;
  }
  if(name==='Membership access'){
   const schoolId=state.school.id;
