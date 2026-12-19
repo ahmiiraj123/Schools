@@ -1,0 +1,21 @@
+name: Schools application portal tests
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/schools-application-portal/**'
+      - 'supabase/migrations/*schools_application_tracking_core.sql'
+      - 'tests/school-application-portal.test.mjs'
+      - 'tests/school-application-tracking-sql.mjs'
+      - '.github/workflows/schools-application-portal.yml'
+permissions:
+  contents: read
+jobs:
+  application-portal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm install --no-save --no-package-lock --ignore-scripts @electric-sql/pglite@0.6.3
+      - run: node --test tests/school-application-portal.test.mjs
+      - run: node tests/school-application-tracking-sql.mjs
