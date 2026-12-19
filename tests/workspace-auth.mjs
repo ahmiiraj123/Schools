@@ -593,6 +593,10 @@ ctx.resetSession();role='nurse';await signin();await ctx.openPage('Nurse follow-
 assert.match($('screen').children.at(-1).innerHTML,/not enabled for this school/);
 assert(requests.some(r=>r.path.includes('schools_welfare_context')&&JSON.parse(r.body).p_school==='tenant-a'));
 ctx.resetSession();role='parent';await signin();assert.equal(parentOverviewMount.current(),true);
+const parentRosterStart=requests.length;
+await parentOverviewMount.loadRoster().catch(()=>{});
+assert.ok(requests.slice(parentRosterStart).some(r=>r.path.endsWith('/schools_guardian_attendance_children')));
+assert.ok(!requests.slice(parentRosterStart).some(r=>r.path.endsWith('/schools_attendance_family_rollup')));
 const parentFeesStart=requests.length;
 await ctx.openPage('Fees & finance');assert.equal(parentFeesMount.active(),true);assert.equal(parentOverviewMount.current(),false);
 await parentFeesMount.read('00000000-0000-4000-8000-000000000001',0);
