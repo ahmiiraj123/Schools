@@ -16,7 +16,7 @@ test('single child auto loads; selector is unnecessary and invalid entries are f
  const root=new Fake('main'),requests=[];
  await mountGuardianAttendanceCalendar(root,{
   call:async (method,args)=>{requests.push([method,args]);return method.endsWith('children')?[first]:{};},
-  mountCalendar:async (_,options)=>options.rpc('schools_my_attendance_summary',{p_anchor:null,p_student_id:second.id})});
+  mountCalendar:async (_,options)=>{assert.equal(options.detailsDialog,true);return options.rpc('schools_my_attendance_summary',{p_anchor:null,p_student_id:second.id});}});
  assert.equal(root.children[0].hidden,true);
  assert.deepEqual(requests,[['schools_guardian_attendance_children',{}],['schools_guardian_attendance_summary',{p_anchor:null,p_student_id:first.id}]]);
 });
