@@ -52,6 +52,22 @@ language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function schools_private.teacher_action_allowed(uuid,text) from public,anon,authenticated,service_role;
 
+-- Write-side authorization. Pin the active membership before touching any
+-- consumer rows so a concurrent revoke/deactivation serializes with the write.
+create function schools_private.lock_teacher_action_allowed(p_school_id uuid,p_action text) returns boolean
+language plpgsql security definer set search_path='' as $$
+begin
+ if not coalesce(schools_private.has_role(p_school_id,ARRAY['teacher']::public.school_role[]),false) then return false;end if;
+ perform 1 from public.school_memberships m
+ where m.school_id=p_school_id and m.user_id=(select auth.uid()) and m.role='teacher' and m.active for share;
+ if not found then return false;end if;
+ perform 1 from schools_private.teacher_action_registry a where a.action_key=p_action and a.enabled for share;
+ if not found then return false;end if;
+ return schools_private.teacher_action_allowed(p_school_id,p_action);
+end;
+$$;
+revoke all on function schools_private.lock_teacher_action_allowed(uuid,text) from public,anon,authenticated,service_role;
+
 -- Remove prior grants when the active teacher membership is lost, so old
 -- grants are not silently restored by a later reactivation. Changes are only
 -- to the new grant/audit tables, never the existing staff roster or panels.
