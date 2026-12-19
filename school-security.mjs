@@ -33,6 +33,10 @@ export function mountSchoolSecurity(root,{
  const ownEmail=typeof email==='string'&&email.trim()?email.trim():'Email not available';
  signedIn.append(el('strong',ownEmail),el('p','This is the email address for your signed-in Schools account.','muted'));
 
+ const recovery=el('a','Reset password by email','quiet student-overview-card-link');
+ recovery.href='./account.html';
+ signedIn.append(recovery);
+
  const mfa=card('Authenticator app','Two-step sign-in','student-overview-card-progress');
  const status=Object.hasOwn(authenticatorLabels,authenticator)?authenticatorLabels[authenticator]:authenticatorLabels.unknown;
  mfa.append(el('strong',status),el('p',authenticator==='enabled'?
