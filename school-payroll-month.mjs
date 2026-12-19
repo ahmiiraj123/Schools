@@ -19,3 +19,8 @@ export function payrollTotals(rows){
  }
  return totals;
 }
+
+export function payrollMonthLabel(month){
+ const bounds=payrollMonthBounds(month);
+ return bounds?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(bounds.starts_on+'T00:00:00Z')):null;
+}
