@@ -40,8 +40,19 @@ export async function mountMonthlyPayroll(root,{api,rpc,schoolId,canPrepare=fals
     const metrics=el('div',undefined,'mp-metrics');metrics.append(card('Salary basis',basisName(r.basis),value(r,r.rate_minor)),card('Paid activity',r.basis==='per_hour'?minutes(r.worked_minutes):String(r.worked_days)+' days'),card('Automatic deductions',value(r,r.deduction_minor)),card(['accruing','pending_generation'].includes(r.status)?'Attendance-based estimate':'Net bill',value(r,net(r))));target.append(metrics);
     if(r.template)target.append(el('p','Pay rule: '+r.template+' · Absence deduction '+value(r,r.deduction_day_minor)+' / day · Shortfall '+value(r,r.deduction_hour_minor)+' / hour','mp-muted'));
     if(Number(r.unresolved_days)>0)target.append(el('p',r.unresolved_days+' days have missing or incomplete attendance. Review them before marking this bill credited. Unrecorded days are not treated as absence.','mp-warning'));
-    const t=dataTable(['Date','Attendance','Scheduled','Payable time','Gross','Deduction','Net']);
-    for(const d of r.daily??[]){const tr=el('tr');for(const x of [new Date(d.date+'T12:00:00Z').toLocaleDateString(undefined,{day:'numeric',month:'short',timeZone:'UTC'}),statusName(d.status)+(d.pending_attendance?' · Pending review':d.open_clock?' · Open clock':''),minutes(d.scheduled_minutes),minutes(d.worked_minutes),value(r,d.gross_minor),value(r,d.deduction_minor),value(r,d.net_minor)])tr.append(el('td',x));t.tbody.append(tr)}target.append(el('h4','Daily earnings'),t.wrap);
+    const t=dataTable(['Date','Attendance','Scheduled','Payable time','Gross','Deductions','Net']);
+    for(const d of r.daily??[]){
+     const tr=el('tr');
+     for(const x of [new Date(d.date+'T12:00:00Z').toLocaleDateString(undefined,{day:'numeric',month:'short',timeZone:'UTC'}),statusName(d.status)+(d.pending_attendance?' · Pending review':d.open_clock?' · Open clock':''),minutes(d.scheduled_minutes),minutes(d.worked_minutes),value(r,d.gross_minor)])tr.append(el('td',x));
+     const deduction=el('td',value(r,d.deduction_minor));
+     if(typeof d.attendance_deduction_reason==='string'&&d.attendance_deduction_reason.trim()&&Number(d.attendance_deduction_requested_minor)>0){
+      const applied=Number(d.attendance_deduction_minor)||0,requested=Number(d.attendance_deduction_requested_minor);
+      deduction.append(el('p','Staff attendance: '+value(r,applied)+' · '+d.attendance_deduction_reason,'mp-muted'));
+      if(applied<requested)deduction.append(el('p','Limited to the amount payable for this date.','mp-muted'));
+     }
+     tr.append(deduction,el('td',value(r,d.net_minor)));t.tbody.append(tr);
+    }
+    target.append(el('h4','Daily earnings'),t.wrap);
    }
    if(r.adjustments?.length){target.append(el('h4','Additional deductions'));for(const a of r.adjustments){const item=el('div',undefined,'mp-adjustment');item.append(el('span',a.reason),el('strong',value(r,a.amount_minor)));target.append(item)}}
    if(r.credited_at)target.append(el('p','Credited on '+new Date(r.credited_at).toLocaleString()+(r.credit_note?' · '+r.credit_note:''),'mp-success'));
