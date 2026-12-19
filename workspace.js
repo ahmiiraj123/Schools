@@ -449,7 +449,7 @@ function setPlatformSchool(choice,reopen=true){
  if(choice&&!uuid(choice.id))return;
  $('platform-plan-picker')?.close();state.platformScope=choice;
  renderSchoolPickerTrigger();
- if(reopen&&['School access','Membership plans','Requests','Audit history'].includes(state.screen))void openPage(state.screen);
+ if(reopen&&['School access','School controls','Membership plans','Requests','Audit history'].includes(state.screen))void openPage(state.screen);
 }
 function closeSchoolPicker(){
  clearTimeout(pickerState.timer);pickerState.sequence++;pickerState.rows=[];pickerState.more=false;
@@ -658,7 +658,7 @@ function refreshTeacherActions(reconcile=false){
   if(reconcile&&((state.screen==='Create Paper'&&!mayCreatePaper())||(state.screen==='Leave'&&!read.Leave())))void openPage('Overview','Your teacher access could not be verified.');
  });
 }
-function entries(){if(state.school?.id==='_platform')return ['Platform schools','School access','Membership plans','Requests','Platform overview','Audit history','Security'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return state.token?['Membership access','Security']:['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]())&&teacherPanelAllowed(x));}
+function entries(){if(state.school?.id==='_platform')return ['Platform schools','School controls','School access','Membership plans','Requests','Platform overview','Audit history','Security'];if(!state.school)return [];if(state.school.gate?.access_allowed!==true)return state.token?['Membership access','Security']:['Membership access'];return sections.filter(x=>(!Object.hasOwn(schoolModuleFlags,x)||state.features?.[schoolModuleFlags[x]]===true)&&(!read[x]||read[x]())&&teacherPanelAllowed(x));}
 const schoolCounterPanels=new Set(['Admissions','Online admissions enquiries','Students','Leave','Staff & leave','Recruitment','Family services','Payroll']);
 let schoolBadgeClock=null,schoolBadgeLoader=null,schoolBadgePaint=null,schoolBadgeScope=null,schoolBadgeData={};
 function counterScope(){
@@ -849,14 +849,32 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const school=state.school.id,owner=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===owner&&
    state.school?.gate?.access_allowed===true&&role('owner');
-  const {mountOwnerWebsiteInsights}=await import('./school-public-site-insights.mjs?v=1');
+  const {mountOwnerWebsiteInsights}=await import('./school-public-site-insights.mjs?v=owner-layout-2');
   if(!current())return;
   screen.innerHTML=title(name,'Private 30-day summaries from your school’s public website.');
   const pane=document.createElement('section');pane.className='card scroll';screen.append(pane);
-  await mountOwnerWebsiteInsights(pane,{current,read:()=>{
+  const read=signal=>{
    if(!current())throw new ApiError(403);
-   return rpc('schools_public_site_analytics',{p_school_id:school,p_days:30});
-  }});
+   return api('/rest/v1/rpc/schools_public_site_analytics',{method:'POST',signal,body:{p_school_id:school,p_days:30}});
+  };
+  const view=await mountOwnerWebsiteInsights(pane,{current,read:()=>read()});
+  if(current()&&typeof view?.refresh==='function'){
+   try{
+    const {createWorkspaceFreshness}=await import('./school-live-freshness.mjs?v=1');
+    if(!current())return;
+    const live=createWorkspaceFreshness({
+     getScope:()=>current()?{schoolId:school,accountId:owner,viewKey:'Website Stats'}:null,
+     mayRefresh:()=>true,pollMs:30000,maxPollMs:60000,
+     read:async({signal})=>{
+      const data=await read(signal),serial=JSON.stringify(data);let hash=0;
+      for(let i=0;i<serial.length;i++)hash=(Math.imul(hash,31)+serial.charCodeAt(i))|0;
+      return {stamp:serial.length+':'+hash,data};
+     },
+     apply:({data})=>{if(current())void view.refresh(data);}
+    });
+    reportCleanup=()=>live.stop();live.start();
+   }catch{}
+  }
   return;
  }
  if(name==='Public Website Settings'&&role('owner')){
@@ -1390,6 +1408,18 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   screen.innerHTML=title('School membership','Your sign-in is complete. A current membership is required to open the school workspace.');
   const pane=document.createElement('div');pane.className='stack';screen.append(pane);
   mountMembershipGate(pane,{gate:row,request:planId=>{if(!still(run))throw new ApiError(403);return rpc('schools_request_membership',{p_school_id:schoolId,p_plan_id:planId});},refresh:()=>{if(still(run))void openPage(name);}});return;
+ }
+ if(name==='School controls'&&inPlatform()){
+  const school=state.platformScope,account=state.account?.id;
+  const active=()=>still(run)&&inPlatform()&&state.screen===name&&state.account?.id===account&&state.platformScope?.id===school?.id;
+  const {mountPlatformSchoolControls}=await import('./school-platform-school-controls.mjs?v=1');if(!active())return;
+  screen.innerHTML=title(name,school?'Manage platform access and settings for '+school.name+'.':'Choose a school to see its settings and readiness.');
+  const root=document.createElement('section');root.className='stack';screen.append(root);
+  await mountPlatformSchoolControls(root,{school,active,errorText:nameError,
+   read:()=>{if(!active()||!uuid(school?.id))throw new ApiError(403);return rpc('schools_platform_school_controls',{p_school_id:school.id});},
+   go:target=>{if(active()&&['School access','Membership plans','Requests','Audit history','Platform schools'].includes(target))void openPage(target);}
+  });
+  return;
  }
  if(['School access','Platform overview','Audit history'].includes(name)){
   if(!state.platform||state.school?.id!=='_platform')return;
