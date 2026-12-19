@@ -1,3 +1,4 @@
+import {openAttendanceDeductionDialog} from './school-employee-deductions.mjs?v=1';
 const states={unmarked:'Unmarked',present:'Present',absent:'Absent',paid_leave:'Paid leave',unpaid_leave:'Unpaid leave',holiday:'Holiday'};
 const writable=Object.keys(states).filter(name=>name!=='unmarked');
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
@@ -13,7 +14,7 @@ export function employeeAttendancePayload(row,draft,day){
 const makeDraft=row=>({status:row.status??'unmarked'});
 const same=(a,b)=>a.status===b.status;
 
-export async function mountEmployeeAttendance(root,{call,current=()=>true,canWrite=false,day=clockDay(),errorText}={}){
+export async function mountEmployeeAttendance(root,{call,current=()=>true,canWrite=false,deductions=null,day=clockDay(),errorText}={}){
  if(!current())return;
  const doc=root.ownerDocument,el=(tag,text,cls)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
  if(doc.head&&!doc.querySelector?.('link[data-employee-attendance-style]')){
@@ -28,7 +29,7 @@ export async function mountEmployeeAttendance(root,{call,current=()=>true,canWri
  const formatError=(error,fallback)=>typeof errorText==='function'?errorText(error)||fallback:fallback;
  const setFeedback=(text,error=false)=>{feedback.textContent=text;feedback.className=error?'employee-attendance-feedback note warn':'employee-attendance-feedback muted';};
  let selected=validDay(day)?day:clockDay(),pendingDate=null,generation=0,busy=false,loading=false,available=false;
- let roster=[],prior=new Map(),drafts=new Map(),filter='',editorControls=[];
+ let roster=[],prior=new Map(),drafts=new Map(),savedDeductions=new Map(),filter='',editorControls=[];
  const shell=el('section',null,'employee-attendance');
  const mast=el('header',null,'employee-attendance-header'),title=el('div');
  title.append(el('p','Staff register','employee-attendance-eyebrow'),el('h2','Employee attendance'),
@@ -104,11 +105,37 @@ export async function mountEmployeeAttendance(root,{call,current=()=>true,canWri
    const allowed=model.updated_at?writable:['unmarked',...writable];
    const marking=select('Attendance status for '+who,allowed.map(s=>[s,states[s]]),entry.status);
    editorControls.push(marking);
+   info.append(wrap('Attendance status',marking));
+   let adjustment=null,existing=savedDeductions.get(row.employee_id);
+   if(deductions?.canManage()){
+    adjustment=button(existing?'Edit deduction':'Add deduction',()=>{
+     const serial=generation,date=selected;
+     const currentRow=rowModel(row);
+     if(!current()||busy||loading||!deductions.canManage()||(draftFor(row).status!=='present'&&!existing))return;
+     openAttendanceDeductionDialog(root,{
+      row:{...currentRow,work_date:date,status:draftFor(row).status},
+      current:()=>active(serial)&&selected===date&&deductions.canManage(),
+      call:(action,input)=>deductions.call(action,input),
+      onSaved:(result,action)=>{
+       if(!active(serial)||result?.employee_id!==row.employee_id||result?.work_date!==date)return;
+       if(action==='save_present'&&result.status==='present'&&typeof result.attendance_updated_at==='string'){
+        prior.set(row.employee_id,{...currentRow,work_date:date,updated_at:result.attendance_updated_at,status:'present'});
+        drafts.delete(row.employee_id);
+       }
+       if(Number(result.amount_minor)>0)savedDeductions.set(row.employee_id,result);else savedDeductions.delete(row.employee_id);
+       setFeedback(action==='clear'?'Deduction removed.':'Present and deduction saved.');drawRoster();
+      }
+     });
+    });
+    adjustment.setAttribute('aria-label',(existing?'Edit deduction for ':'Add deduction for ')+who);
+    adjustment.hidden=entry.status!=='present'&&!existing;
+    editorControls.push(adjustment);info.append(adjustment);
+   }
    marking.addEventListener('change',()=>{
     pill.textContent=states[marking.value];pill.className='employee-attendance-pill employee-attendance-'+marking.value;
-    stage(row,{status:marking.value});updateBar();
+    stage(row,{status:marking.value});if(adjustment)adjustment.hidden=marking.value!=='present'&&!existing;updateBar();
    });
-   info.append(wrap('Attendance status',marking));wrapRow.append(info);
+   wrapRow.append(info);
    return wrapRow;
   }));
   updateBar();
@@ -126,13 +153,15 @@ export async function mountEmployeeAttendance(root,{call,current=()=>true,canWri
  async function load(date){
   if(!current()||busy||!validDay(date))return;
   const serial=++generation;loading=true;available=false;pendingDate=null;confirm.hidden=true;
-  selected=date;datePick.value=date;drafts=new Map();prior=new Map();roster=[];setFeedback('Loading employee attendance…');
+  selected=date;datePick.value=date;drafts=new Map();prior=new Map();savedDeductions=new Map();roster=[];setFeedback('Loading employee attendance…');
   dateTitle.textContent=dateFormat.format(new Date(date+'T00:00:00Z'));
   drawRoster();
   try{
-   const [employees,marked]=await Promise.all([allPages('roster',{},serial),allPages('list',{starts_on:date,ends_on:date},serial)]);
+   const deductionList=deductions?.canManage()?Promise.resolve().then(()=>deductions.call('list',{work_date:date})).catch(()=>[]):[];
+   const [employees,marked,adjustments]=await Promise.all([allPages('roster',{},serial),allPages('list',{starts_on:date,ends_on:date},serial),deductionList]);
    if(!active(serial))return;
    const ids=new Map();
+   if(Array.isArray(adjustments))for(const d of adjustments)if(uuid(d?.employee_id)&&d.work_date===date&&Number(d.amount_minor)>0)savedDeductions.set(d.employee_id,d);
    for(const row of employees)if(uuid(row?.employee_id)&&typeof row.display_name==='string')ids.set(row.employee_id,row);
    for(const row of marked)if(uuid(row?.employee_id)&&row.work_date===date&&writable.includes(row.status)&&typeof row.updated_at==='string'){
     prior.set(row.employee_id,row);
