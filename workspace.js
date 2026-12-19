@@ -1015,12 +1015,16 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    panels:[...(state.teacherAccess?.panels??[])],navigate:target=>{if(current())void openPage(target);},errorText:nameError,
    rpc:(route,args)=>{if(!current()||!['schools_attendance_subject_dashboard','schools_attendance_lessons'].includes(route))throw new ApiError(403);return rpc(route,{...args,p_school_id:school});}
   });
-  const appointmentsReady=import('./school-teacher-appointments.mjs?v=1').then(({mountTeacherAppointments})=>{
+  const appointmentsReady=import('./school-teacher-appointments.mjs?v=live-refresh-1').then(({mountTeacherAppointments})=>{
    if(!current())return;
-   return mountTeacherAppointments(appointments,{current,call:(view,offset=0)=>{
+   return mountTeacherAppointments(appointments,{current,freshnessScope:{schoolId:school,accountId:account},call:(view,offset=0,{signal}={})=>{
     if(!current()||!['upcoming','past'].includes(view)||!Number.isInteger(offset)||offset<0||offset>10000)throw new ApiError(403);
-    return rpc('schools_my_teacher_appointments',{p_school_id:school,p_view:view,p_offset:offset});
+    return api('/rest/v1/rpc/schools_my_teacher_appointments',{method:'POST',signal,body:{p_school_id:school,p_view:view,p_offset:offset}});
    }});
+  }).then(dispose=>{
+   if(typeof dispose!=='function')return;
+   if(!current()){dispose();return;}
+   const prior=reportCleanup;reportCleanup=()=>{try{prior?.();}finally{dispose();}};
   }).catch(()=>{if(current())appointments.textContent='My Appointments could not load. Refresh to try again.';});
   await Promise.all([overviewReady,appointmentsReady]);
   return;
@@ -1552,14 +1556,14 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Timetable'&&guardianOnly()){
   const school=state.school.id,user=state.account?.id;
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&guardianOnly();
-  const {mountGuardianTimetable}=await import('./school-guardian-timetable.mjs?v=student-visual-1');
+  const {mountGuardianTimetable}=await import('./school-guardian-timetable.mjs?v=live-refresh-1');
   if(!current())return;
   screen.innerHTML=title(name,'See the published daily schedule for your linked children.');
   const pane=document.createElement('section');pane.className='stack';screen.append(pane);
   const allowed=new Set(['schools_guardian_attendance_children','schools_guardian_timetable_day']);
-  const cleanup=await mountGuardianTimetable(pane,{current,errorText:nameError,call:(method,params={})=>{
+  const cleanup=await mountGuardianTimetable(pane,{current,errorText:nameError,freshnessScope:{schoolId:school,accountId:user},call:(method,params={},{signal}={})=>{
    if(!current()||!allowed.has(method))throw new ApiError(403);
-   return rpc(method,{...params,p_school_id:school});
+   return api('/rest/v1/rpc/'+method,{method:'POST',signal,body:{...params,p_school_id:school}});
   }});
   if(current())reportCleanup=cleanup;else if(typeof cleanup==='function')cleanup();
   return;
