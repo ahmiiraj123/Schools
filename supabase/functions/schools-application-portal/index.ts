@@ -6,12 +6,29 @@ const school=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_SCHOOL_ID')??'';
 const turnstile=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_TURNSTILE_SECRET')??'';
 const mailKey=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_MAIL_KEY')??'';
 const sender=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_FROM')??'';
-const validSchool=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(school);
+const validId=(id:string)=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+const validSchool=validId(school);
 const enabled=Deno.env.get('SCHOOLS_TRACKED_APPLICATIONS_ENABLED')==='true'&&!!(service&&url&&turnstile&&mailKey&&sender)&&validSchool;
 async function call(name:string,body:object){
  const result=await fetch(url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
  if(!result.ok)throw new Error('Request unavailable');
  return result.json();
+}
+async function acceptingAdmissions(){
+ const state=await call('schools_public_admissions_state',{p_school_id:school});
+ return state?.open===true;
+}
+async function publishedTarget(kind:string,target:string){
+ if(!validId(target))return false;
+ const edge=kind==='admission'?'schools-public-admissions':'schools-careers';
+ const payload=kind==='admission'?{action:'options'}:{action:'list',school_slug:'dsc'};
+ const anon=Deno.env.get('SUPABASE_ANON_KEY')??'';
+ const http=await fetch(url+'/functions/v1/'+edge,{method:'POST',headers:{apikey:anon,authorization:'Bearer '+anon,origin,'content-type':'application/json'},
+  body:JSON.stringify(payload),signal:AbortSignal.timeout(7000)});
+ if(!http.ok)return false;
+ const data=await http.json();
+ return kind==='admission'?data.enabled===true&&data.open===true&&Array.isArray(data.branches)&&data.branches.some(b=>b?.id===target):
+  data.applications_enabled===true&&Array.isArray(data.vacancies)&&data.vacancies.some(v=>v?.id===target);
 }
 async function deliver({to,kind,applicationNumber,url:link,receipt}:{to:string,kind:string,applicationNumber:string,url:string,receipt?:boolean}){
  const category=kind==='job'?'job':'admission';
@@ -34,6 +51,7 @@ Deno.serve(createPortalHandler({
   return out.success===true&&out.hostname==='schools-workspace-live.pages.dev'&&out.action==='application_portal';
  },
  async rpc(action:string,p:{kind?:string,email?:string,applicationNumber?:string,contactType?:string,target?:string,token?:string,session?:string,step?:number,input?:Record<string,unknown>}){
+  if(action==='begin'&&!await publishedTarget(p.kind??'',p.target??''))return null;
   if(action==='request-link'||action==='begin')return call('schools_portal_request_link',{p_school_id:school,p_kind:p.kind,p_email:p.email,
    p_reference:action==='begin'?null:p.applicationNumber,p_contact_type:action==='begin'?p.contactType:null,p_target:action==='begin'?p.target:null});
   if(action==='exchange')return call('schools_portal_exchange',{p_school_id:school,p_token:p.token});
@@ -50,11 +68,12 @@ Deno.serve(createPortalHandler({
    if(context.application_number&&action==='admission-draft')return null;
    const input=p.input??{};
    if(action==='admission-draft'){
-    if(![0,1,2].includes(p.step??-1))return null;
+    if(![0,1,2,3].includes(p.step??-1))return null;
     if(p.step===1&&input.applicant_type!==context.contact_type)return null;
     return call('schools_verified_admission_draft',{p_school_id:school,p_verified_email:context.email,
      p_intake_id:context.intake_id,p_step:p.step,p_input:input});
    }
+   if(kind==='admission'&&!context.application_number&&!await acceptingAdmissions())return null;
    const response=kind==='admission'?await call('schools_submit_verified_admission',
     {p_school_id:school,p_verified_email:context.email,p_intake_id:context.intake_id,p_input:input}):
     await call('schools_submit_verified_job_application',{p_school_id:school,p_session:p.session,p_vacancy_id:input.vacancy_id,
