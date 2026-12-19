@@ -1,3 +1,4 @@
+import {isViewAccessDenied,mountedLiveView} from './school-mounted-live-view.mjs?v=1';
 import {guardianAttendanceChildren} from './school-guardian-attendance.mjs?v=1';
 const dayMs=86400000;
 const clockNow=()=>globalThis.performance?.now()??Date.now();
@@ -25,12 +26,13 @@ export function guardianTimetableModel(data){
   .sort((a,b)=>a.start-b.start||a.end-b.end);
  return {date:data.date,today:data.today,min:data.min_date,max:data.max_date,zone,server,running:data.rolling_active,periods};
 }
-export async function mountGuardianTimetable(root,{call,current=()=>true,errorText=()=> 'Try again.',clock=clockNow}){
+export async function mountGuardianTimetable(root,{call,current=()=>true,errorText=()=> 'Try again.',clock=clockNow,freshnessScope,freshnessFactory}){
  let generation=0,disposed=false,timer=null,children=[],chosen=null;
  const active=()=>!disposed&&current();
  const stop=()=>{if(timer!==null)clearInterval(timer);timer=null;};
- const cleanup=()=>{disposed=true;generation++;stop();};
- if(!active())return cleanup;
+ if(!active())return ()=>{};
+ let loaded=null,busy=false,controls=null;
+ const cleanup=()=>{disposed=true;generation++;stop();freshness.stop();};
  const doc=root.ownerDocument;
  if(doc.head&&!doc.querySelector('[data-student-schedule-style]')){
   const css=doc.createElement('link');
@@ -43,16 +45,54 @@ export async function mountGuardianTimetable(root,{call,current=()=>true,errorTe
  heading.hidden=true;childLabel.append(select);heading.append(childLabel);status.setAttribute('role','status');
  pane.setAttribute('aria-label','Linked child timetable');root.replaceChildren(heading,status,pane);
  const retryLinks=()=>button('Refresh linked children',()=>void loadChildren());
+ const scopeKey=()=>active()&&chosen&&loaded?['guardian-timetable',chosen,loaded.date].join(':'):null;
+ const freshness=mountedLiveView({scope:freshnessScope,doc,factory:freshnessFactory,key:scopeKey,
+  safe:()=>!!loaded&&!busy&&controls?.date.value===loaded.date&&doc.activeElement!==controls?.date,
+  projection:value=>value?.denied?value:{...value,server:undefined},
+  async read(signal){
+   const id=chosen,date=loaded.date;
+   try{
+    const data=guardianTimetableModel(await call('schools_guardian_timetable_day',{p_student_id:id,p_day:date},{signal}));
+    if(data.date!==date)throw Error('Unexpected timetable date.');
+    return data;
+   }catch(error){if(isViewAccessDenied(error))return {denied:true};throw error;}
+  },
+  apply(data){
+   if(!active()||busy||!loaded||controls?.date.value!==loaded.date||doc.activeElement===controls?.date)return false;
+   if(data.denied){clearRevoked();return true;}
+   const child=children.find(c=>c.id===chosen),run=generation;
+   if(!child||data.date!==loaded.date)return false;
+   const focused=Object.keys(controls).find(key=>controls[key]===doc.activeElement);
+   loaded=data;paint(data,child,focused,()=>active()&&run===generation);return true;
+  }
+ });
+ function clearRevoked(){
+  generation++;stop();loaded=null;controls=null;children=[];chosen=null;heading.hidden=true;select.replaceChildren();freshness.syncScope();
+  status.textContent='Timetable for this child is no longer available.';pane.replaceChildren(retryLinks());
+ }
  async function draw(day=null,focused=null){
   if(!active()||!children.some(c=>c.id===chosen))return;
   stop();const run=++generation,id=chosen,child=children.find(c=>c.id===id);
   const live=()=>active()&&run===generation;
+  busy=true;loaded=null;controls=null;freshness.syncScope();
   status.textContent='Timetable for '+child.display_name;
   pane.replaceChildren(el('p','Loading timetable…','muted'));
   try{
    const data=guardianTimetableModel(await call('schools_guardian_timetable_day',{p_student_id:id,p_day:day}));
    if(!live())return;
    if(day&&day!==data.date)throw Error('Unexpected timetable date.');
+   loaded=data;paint(data,child,focused,live);freshness.seed(data);
+  }catch(e){
+   if(!live())return;
+   if(isViewAccessDenied(e))clearRevoked();
+   else{
+    loaded=null;controls=null;
+    status.textContent='Could not load this day. '+errorText(e);pane.replaceChildren(button('Retry',()=>void draw(day)));
+   }
+  }finally{if(active()&&(run===generation||!chosen)){busy=false;freshness.syncScope();}}
+ }
+ function paint(data,child,focused,live){
+   stop();
    const fmt=new Intl.DateTimeFormat(undefined,{timeZone:'UTC',weekday:'long',day:'numeric',month:'short'});
    const timeFmt=new Intl.DateTimeFormat('en-GB',{timeZone:data.zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
    const time=value=>{
@@ -93,11 +133,11 @@ export async function mountGuardianTimetable(root,{call,current=()=>true,errorTe
     }
     card.append(periods);
    }
-   agenda.append(card);pane.replaceChildren(hero,agenda);
+   agenda.append(card);pane.replaceChildren(hero,agenda);controls={prev,next,today,date:field,go};
    const observed=clock(),repaint=()=>{
     if(!live())return;
     const now=data.server+Math.max(0,clock()-observed);
-    if(data.date===data.today&&localDay(now,data.zone)!==data.today){void draw();return;}
+    if(data.date===data.today&&localDay(now,data.zone)!==data.today){if(!doc.hidden&&doc.visibilityState!=='hidden')void draw();return;}
     for(const {badge,p} of marks){
      const started=now>=p.start,finished=now>=p.end;
      badge.textContent=finished?'Finished':started?'In progress':'Upcoming';
@@ -109,20 +149,11 @@ export async function mountGuardianTimetable(root,{call,current=()=>true,errorTe
     const tick=setInterval(()=>{if(live())repaint();else clearInterval(tick);},30000);
     tick?.unref?.();timer=tick;
    }
-   if(focused){const target={prev,next,today,date:field}[focused];(target?.disabled?field:target)?.focus();}
-  }catch(e){
-   if(!live())return;
-   if(e?.code==='42501'||e?.status===403){
-    generation++;stop();children=[];chosen=null;heading.hidden=true;select.replaceChildren();
-    status.textContent='Timetable for this child is no longer available.';pane.replaceChildren(retryLinks());
-   }else{
-    status.textContent='Could not load this day. '+errorText(e);pane.replaceChildren(button('Retry',()=>void draw(day)));
-   }
-  }
+   if(focused){const target=controls[focused];(target?.disabled?field:target)?.focus();}
  }
  async function loadChildren(){
   if(!active())return;
-  stop();const run=++generation;heading.hidden=true;status.textContent='Loading verified links…';pane.replaceChildren();
+  stop();const run=++generation;loaded=null;controls=null;freshness.syncScope();heading.hidden=true;status.textContent='Loading verified links…';pane.replaceChildren();
   try{
    const rows=await call('schools_guardian_attendance_children',{});
    if(!active()||run!==generation)return;
