@@ -16,10 +16,14 @@ export async function mountTeacherAppointments(root,{current,call}){
  const shell=el('div','','student-overview-vision');
  const stylesheet=el('link');stylesheet.rel='stylesheet';stylesheet.href='./school-student-overview-style.css?v=1';
  const tabs=el('nav','','row');tabs.setAttribute('aria-label','Appointment views');
- const panel=el('section','','card stack');
- const heading=el('h2'),body=el('div','','stack');
- body.setAttribute('aria-live','polite');panel.append(heading,body);
- shell.append(tabs,panel);root.replaceChildren(stylesheet,shell);
+ const panel=el('section','','card stack student-overview-card');
+ panel.setAttribute('aria-label','My Appointments');
+ const header=el('header','','student-overview-card-header'),copy=el('div');
+ copy.append(el('p','Family meetings','student-overview-card-eyebrow'),el('h2','My Appointments'));
+ header.append(copy);
+ const heading=el('h3'),body=el('div','','stack');
+ body.setAttribute('aria-live','polite');panel.append(header,tabs,heading,body);
+ shell.append(panel);root.replaceChildren(stylesheet,shell);
  let view='upcoming',offset=0,run=0;
  const nav=new Map(views.map(([id,label])=>{
   const item=button(label,()=>{if(view!==id)void load(id,0);});tabs.append(item);return [id,item];
@@ -45,7 +49,7 @@ export async function mountTeacherAppointments(root,{current,call}){
     const state=item.status==='requested'&&next==='past'?'Not confirmed':marks[item.status];
     const name=typeof item.student_name==='string'&&item.student_name.trim()?item.student_name:'Student appointment';
     const date=el('div');date.append(when);
-    row.append(el('strong',name),el('span',state,'pill'),date);
+    row.append(el('strong',name),el('span',state,'student-overview-chip'),date);
     list.append(row);
    }
    body.replaceChildren(rows.length?list:el('p',next==='past'?'No past appointments.':'No upcoming appointments.','muted'));
