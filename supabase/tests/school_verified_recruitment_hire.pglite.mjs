@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createOnboardingInviteHandler} from '../functions/schools-onboarding-invites/handler.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const {pgcrypto}=await import('@electric-sql/pglite/contrib/pgcrypto');
 const db=new PGlite({extensions:{pgcrypto}});
@@ -7,6 +8,7 @@ const src=(name)=>readFileSync(new URL('../migrations/'+name,import.meta.url),'u
 const base=readFileSync(new URL('../../tests/schools-onboarding-invites.test.sql',import.meta.url),'utf8');
 await db.exec(base.split('\\ir ')[0].split('\n').slice(1).join('\n'));
 await db.exec(`alter table public.schools add column slug text;
+ update public.schools set slug='synthetic-'||id::text;
  create schema extensions;create extension pgcrypto schema extensions;
  create table public.school_admissions(id uuid,school_id uuid,stage text);
  create table schools_private.verified_admission_intake(school_id uuid,reference uuid,admission_id uuid,completed_at timestamptz);
@@ -14,18 +16,18 @@ await db.exec(`alter table public.schools add column slug text;
  create function schools_private.student_profile_staff(uuid) returns boolean language sql as $$select false$$;
  create function schools_private.set_student_account(uuid,uuid,uuid,boolean) returns void language sql as $$select$$;
  create function public.schools_set_student_account(uuid,uuid,uuid,boolean) returns void language sql as $$select$$;`);
-for(const n of ['20261216130000_schools_onboarding_invites.sql','20261216220400_schools_guardian_invites.sql','20261217046000_schools_recruitment.sql','20261219003400_schools_application_tracking_core.sql','20261219003600_schools_verified_job_cv.sql','20261219003800_schools_verified_recruitment_hire.sql','20261219013200_schools_application_receipt_outbox.sql','20261219170000_schools_application_status_sync.sql','20261219174715_schools_job_portal_close_on_hire.sql'])await db.exec(src(n));
+for(const n of ['20261216130000_schools_onboarding_invites.sql','20261216220400_schools_guardian_invites.sql','20261217046000_schools_recruitment.sql','20261219003400_schools_application_tracking_core.sql','20261219003600_schools_verified_job_cv.sql','20261219003800_schools_verified_recruitment_hire.sql','20261219013200_schools_application_receipt_outbox.sql','20261219170000_schools_application_status_sync.sql','20261219174715_schools_job_portal_close_on_hire.sql','20261219175200_schools_synthetic_hire_route.sql'])await db.exec(src(n));
 const school='10000000-0000-0000-0000-000000000001', other='10000000-0000-0000-0000-000000000002';
 const owner='20000000-0000-0000-0000-000000000001',existing='20000000-0000-0000-0000-000000000003';
 const uuid=n=>'40000000-0000-0000-0000-'+String(n).padStart(12,'0');
-const [job,fail,race,pass,legacy,failedUser,raceUser,passUser,manual,early,earlyUser,manualUser]=Array.from({length:12},(_,i)=>uuid(i+1));
+const [job,fail,race,pass,legacy,failedUser,raceUser,passUser,manual,early,earlyUser,manualUser,notFixture]=Array.from({length:13},(_,i)=>uuid(i+1));
 await db.query("insert into schools_private.recruitment_vacancies(school_id,id,title,role,location,description,closing_date,status,published_at) values($1,$2,'Fixture','teacher','Fixture','Fixture',current_date+1,'published',now())",[school,job]);
 const tracking={};
 const request=(email,reference=null,s=school)=>db.query('select public.schools_portal_request_link($1,$2,$3,$4,$5,$6) val',
  [s,'job',email,reference,reference?null:'self',reference?null:job]).then(r=>r.rows[0].val);
 const exchange=(token,s=school)=>db.query('select public.schools_portal_exchange($1,$2) val',[s,token]).then(r=>r.rows[0].val);
 const status=(session,s=school)=>db.query('select public.schools_portal_session_context($1,$2,$3) val',[session,'job',s]).then(r=>r.rows[0].val);
-for(const [id,user,email,verified] of [[fail,failedUser,'fail@example.invalid',true],[race,raceUser,'race@example.invalid',true],[pass,passUser,'pass@example.invalid',true],[legacy,null,'legacy@example.invalid',false],[manual,manualUser,'manual@example.invalid',true],[early,earlyUser,'early@example.invalid',true]]){
+for(const [id,user,email,verified] of [[fail,failedUser,'fail@example.invalid',true],[race,raceUser,'race@example.invalid',true],[pass,passUser,'pass@example.invalid',true],[legacy,null,'legacy@example.invalid',false],[manual,manualUser,'manual@example.invalid',true],[early,earlyUser,'early@example.invalid',true],[notFixture,null,'candidate@not-synthetic.invalid',true]]){
  if(user)await db.query("insert into auth.users values($1,$2,now())",[user,email]);
  let session,portalId;
  if(verified){
@@ -57,7 +59,51 @@ const f=await reserve(fail);assert.equal(f.code,'reserved');assert.equal(f.email
 assert.equal(await finish(f.invite_id,false),false);
 assert.equal((await reserve(fail)).code,'invite_needs_review');
 const r=await reserve(race);assert.equal(await finish(r.invite_id,true),true);
-const p=await reserve(pass);assert.equal(await finish(p.invite_id,true),true);
+const stagedOrigin='https://verified-hire.synthetic.test',stagedProject='https://synthetichire.supabase.co';
+const routeRequests=[];const sink=[];
+const stageConfig={enabled:true,origin:stagedOrigin,project:stagedProject,callbackReady:true};
+const handler=createOnboardingInviteHandler({supabaseUrl:stagedProject,anonKey:'fixture-anon',serviceKey:'fixture-service',hiringStage:stageConfig,fetcher:async(url,opts)=>{
+ const u=new URL(url),p=JSON.parse(opts.body);routeRequests.push(u.pathname);assert.equal(u.origin,stagedProject);
+ if(u.pathname.endsWith('schools_onboarding_invite_actor')){
+  assert.equal(opts.headers.authorization,'Bearer synthetic.owner.aal2');
+  await claim(owner,'authenticated','aal2');
+  return Response.json(await call('select public.schools_onboarding_invite_actor($1) val',[p.p_school_id]));
+ }
+ if(u.pathname.endsWith('schools_reserve_synthetic_recruitment_hire')){
+  await claim(owner,'service_role');
+  return Response.json(await call('select public.schools_reserve_synthetic_recruitment_hire($1,$2,$3) val',[p.p_actor_id,p.p_school_id,p.p_application_id]));
+ }
+ if(u.pathname==='/auth/v1/otp'){
+  assert.deepEqual(p,{email:'pass@example.invalid',create_user:false});
+  assert.equal(u.searchParams.get('redirect_to'),stagedOrigin+'/account');
+  sink.push('mock accepted');return Response.json({});
+ }
+ if(u.pathname.endsWith('schools_onboarding_invite_finish')){
+  assert.equal(p.p_auth_user_id,null);
+  await claim(owner,'service_role');
+  return Response.json(await finish(p.p_invite_id,p.p_provider_submitted));
+ }
+ throw Error('No real transport in this fixture.');
+}});
+const hireRequest=(site,body)=>new Request(stagedProject+'/functions/v1/schools-onboarding-invites',{
+ method:'POST',headers:{origin:site,authorization:'Bearer synthetic.owner.aal2','content-type':'application/json'},
+ body:JSON.stringify(body),
+});
+const hireBody={kind:'hire',school_id:school,application_id:pass};
+assert.equal((await handler(hireRequest('https://schools-workspace-live.pages.dev',hireBody))).ok,false);
+assert.equal((await handler(hireRequest(stagedOrigin,{...hireBody,email:'different@example.invalid'}))).status,400);
+assert.deepEqual(routeRequests,[]);
+assert.equal((await handler(hireRequest(stagedOrigin,{...hireBody,application_id:notFixture}))).status,400);
+assert.equal(sink.length,0,'A non-fixture address is refused before the invitation and delivery.');
+await db.exec('reset role');
+assert.equal(await call('select count(*)::int val from schools_private.recruitment_hires where application_id=$1',[notFixture]),0);
+const approval=await handler(hireRequest(stagedOrigin,hireBody));
+assert.equal(approval.status,201);
+assert.deepEqual(await approval.json(),{status:'invite_requested'});
+assert.equal(sink.length,1);
+await db.exec('reset role');
+const p={invite_id:await call('select invite_id val from schools_private.recruitment_hires where application_id=$1',[pass])};
+await claim(owner,'service_role');
 const earlyInvite=await reserve(early);assert.equal(await finish(earlyInvite.invite_id,true),true);
 const ordinaryInvite=await call("select public.schools_onboarding_invite_reserve($1,$2,'staff','manual@example.invalid','librarian',null) val",[owner,school]);
 assert.equal(ordinaryInvite.code,'reserved');
@@ -100,4 +146,4 @@ await db.exec('reset role');
 assert.equal(await status(tracking[early].session),null,'A linked job hire also closes its unpublished temporary portal.');
 assert.equal((await db.query("select public.schools_portal_finalize($1,'job',$2,$3) val",[school,tracking[early].session,early])).rows[0].val,null);
 await db.close();
-console.log('Hiring checks passed: AAL2 actor, scope, verified receipt, failed-send review, existing-role race, accepted-only revocation, interrupted finalization and no legacy changes.');
+console.log('Synthetic Edge hire-to-revocation and hiring checks passed: AAL2 actor, scope, verified receipt, failed-send review, existing-role race, accepted-only revocation, interrupted finalization and no legacy changes.');
