@@ -1,4 +1,4 @@
-import {payrollMonthBounds,payrollTotals} from './school-payroll-month.mjs?v=1';
+import {payrollMonthBounds,payrollTotals,payrollMonthLabel} from './school-payroll-month.mjs?v=1';
 export function payrollRuleGross(rateMinor,completedUnits,max=1000000000000) {
  const raw=String(completedUnits??'').trim();
  if(!/^\d{1,8}$/.test(raw)||!Number.isSafeInteger(Number(rateMinor))||Number(rateMinor)<=0)return null;
@@ -101,7 +101,9 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
   for(const r of runs){
    const panel=el('details'),summary=el('summary'),detail=el('div');
    panel.className='payroll-run';summary.className='payroll-run-summary';detail.className='stack payroll-run-detail';
-   const title=el('strong',r.starts_on+' to '+r.ends_on),badge=el('span',r.status==='draft'?'Draft':String(r.status??'').replaceAll('_',' '));
+   const month=String(r.starts_on??'').slice(0,7),bounds=payrollMonthBounds(month);
+   const heading=bounds?.starts_on===r.starts_on&&bounds.ends_on===r.ends_on?payrollMonthLabel(month):r.starts_on+' to '+r.ends_on;
+   const title=el('strong',heading),badge=el('span',r.status==='draft'?'Draft':String(r.status??'').replaceAll('_',' '));
    badge.className=r.status==='draft'?'payroll-run-badge draft':'payroll-run-badge';
    const currency=el('small',r.currency);summary.append(title,currency,badge);panel.append(summary,detail);list.append(panel);
    panel.addEventListener('toggle',async()=>{
@@ -143,3 +145,4 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
  }
  await loadRuns();
 }
+
