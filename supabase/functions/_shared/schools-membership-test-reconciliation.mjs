@@ -20,7 +20,8 @@ function validPrice(p,b){
   p.billing_scheme==='per_unit'&&p.unit_amount===b.amount_minor&&p.currency===b.currency.toLowerCase()&&
   p.recurring?.interval==='month'&&p.recurring.interval_count===1&&p.recurring.usage_type==='licensed';
 }
-export function recommendSandboxMembershipReconciliation({receipt,binding:b,subscription:s,invoice:i,state,as_of}={}){
+export function recommendSandboxMembershipReconciliation(input){
+ const {receipt,binding:b,subscription:s,invoice:i,state,as_of}=input??{};
  if(!instant(as_of)||!b||b.mode!=='test'||!uuid(b.school_id)||!uuid(b.plan_id)||!id(b.price_id,'price_')||
   !id(b.customer_id,'cus_')||!id(b.subscription_id,'sub_')||!money(b.amount_minor)||b.interval!=='month'||
   !/^[A-Z]{3}$/.test(b.currency??''))return review('invalid_sandbox_binding');
