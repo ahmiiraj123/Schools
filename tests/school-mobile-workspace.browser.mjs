@@ -54,7 +54,16 @@ const screen=document.querySelector('#screen');
 for(const id of ['sidebar','screen','choose-school','choose-branch','my-profile','signout','open-nav'])document.getElementById(id).hidden=false;
 document.querySelector('#session-opening').hidden=true;
 document.querySelector('#nav').innerHTML='<button class="nav" type="button">Overview</button>';
-document.querySelector('#open-nav').onclick=()=>document.querySelector('#sidebar').classList.add('open');
+const mobileMenu=(open)=>{
+ const opener=document.querySelector('#open-nav');
+ document.querySelector('#sidebar').classList.toggle('open',open);
+ opener.setAttribute('aria-expanded',String(open));
+ if(!open)opener.focus({preventScroll:true});
+};
+document.querySelector('#open-nav').onclick=()=>mobileMenu(true);
+document.querySelector('#close-nav').onclick=()=>mobileMenu(false);
+document.querySelector('#screen').onclick=()=>document.documentElement.dataset.screenTapped='yes';
+await import('/pwa.js');
 document.querySelector('#choose-branch').addEventListener('click',()=>document.querySelector('#branch-picker').showModal());
 await import('/school-mobile-header.mjs');
 await roles[role](screen);
@@ -68,12 +77,12 @@ test('workspace roles stay within device width; table scroll and mobile targets 
  const chromium=await instantiate();
  try{
   for(const width of [320,390,720,1280]) for(const role of ['student','parent','teacher','owner','parent-attendance','parent-leave','parent-fees']){
-   const page=await chromium.newPage({viewport:{width,height:800},isMobile:width!==1280,hasTouch:width!==1280});
+   const page=await chromium.newPage({viewport:{width,height:800},isMobile:width!==1280,hasTouch:width!==1280,...(width!==1280?{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'}:{})});
    await page.route('https://school.test/**',async(route)=>{
     const path=new URL(route.request().url()).pathname;
     if(path==='/app.html')return route.fulfill({body:process.env.BASELINE?app:app.replace('</head>',stylesheet+'</head>'),contentType:'text/html'});
     if(path==='/fixture.mjs')return route.fulfill({body:fixture,contentType:'text/javascript'});
-    if(!/^\/[a-z0-9-]+\.(css|mjs)$/.test(path))return route.abort();
+    if(!/^\/[a-z0-9-]+\.(css|mjs|js)$/.test(path))return route.abort();
     try{await route.fulfill({body:await fs.readFile(new URL(path.slice(1),root)),contentType:path.endsWith('.css')?'text/css':'text/javascript'});}
     catch{return route.fulfill({status:404,body:'Not found'});}
    });
@@ -98,6 +107,20 @@ test('workspace roles stay within device width; table scroll and mobile targets 
       assert.equal(await page.locator('#'+id).count(),1);
     }
     if(role==='owner'){
+      const edge=await page.locator('#sidebar').boundingBox();
+      await page.touchscreen.tap((edge.width+width)/2,190);
+      assert.equal(await page.locator('#open-nav').getAttribute('aria-expanded'),'false','Outside tap closes the drawer');
+      assert.equal(await page.locator('html').getAttribute('data-screen-tapped'),null,'Outside tap does not activate the page behind');
+      assert.equal(await page.locator('#open-nav').evaluate(b=>document.activeElement===b),true);
+      await page.locator('#screen').evaluate(s=>{const spacer=document.createElement('div');spacer.style.height='1600px';s.append(spacer);window.scrollTo(0,window.innerHeight);});
+      await page.locator('#open-nav').click();
+      if(!await page.locator('#mobile-workspace-controls').evaluate(d=>d.open))await page.getByText('School & account',{exact:true}).click();
+      await page.locator('#schools-install').tap();
+      assert.equal(await page.locator('#open-nav').getAttribute('aria-expanded'),'false','Install dismisses the drawer');
+      await page.getByText(/On iPhone or iPad: open this page in Safari/).waitFor();
+      await page.waitForFunction(()=>{const r=document.querySelector('#schools-install-hint').getBoundingClientRect();return r.top>=60&&r.bottom<=innerHeight;});
+      await page.locator('#open-nav').click();
+      if(!await page.locator('#mobile-workspace-controls').evaluate(d=>d.open))await page.getByText('School & account',{exact:true}).click();
       await page.locator('#my-profile').evaluate(b=>b.hidden=true);
       await page.locator('#mobile-account').evaluate(b=>b.hidden=false);
       assert.ok((await page.locator('#mobile-account').boundingBox()).width>=44);
