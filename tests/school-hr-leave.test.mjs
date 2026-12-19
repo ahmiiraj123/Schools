@@ -62,3 +62,25 @@ test('teacher with no directory entry can request owned staff leave and refresh 
   assert.ok(!find(root,x=>x.textContent==='Save decision'));
  }finally{globalThis.document=oldDoc;globalThis.Option=oldOption;globalThis.fetch=oldFetch;}
 });
+
+test('Owner sees review and directory only, even when initial view requests My Leave or Owner also teaches',async()=>{
+ const oldDoc=globalThis.document,oldOption=globalThis.Option,oldFetch=globalThis.fetch;
+ const head=element('head');
+ globalThis.document={createElement:element,head,querySelector(){return null;}};
+ globalThis.Option=class{constructor(text,value){this.textContent=text;this.value=value;}};
+ const calls=[];
+ globalThis.fetch=async (url,opts)=>{calls.push([String(url),opts.method]);return {ok:true,json:async()=>[]};};
+ try{
+  for(const roles of [['owner'],['owner','teacher'],['administrator'],['teacher']]){
+   const root=Object.assign(element('main'),{isConnected:true});
+   await mountSchoolHr(root,{url:'https://schools.example',key:'key',token:'test',schoolId:school,userId:teacher,roles,initialView:'my'});
+   const owner=roles.includes('owner'), manager=owner||roles.includes('administrator');
+   assert.equal(Boolean(find(root,x=>x.textContent==='My Leave')),!owner,roles.join('/'));
+   assert.equal(Boolean(find(root,x=>x.textContent==='Request leave for yourself')),!owner,roles.join('/'));
+   assert.equal(Boolean(find(root,x=>x.textContent==='Staff Directory')),manager,roles.join('/'));
+   assert.equal(Boolean(find(root,x=>x.textContent==='Review Requests')),manager,roles.join('/'));
+   if(owner)assert.equal(find(root,x=>x.tag==='button'&&x.textContent==='Review Requests')['aria-pressed'],'true');
+  }
+  assert.ok(!calls.some(([url])=>url.endsWith('rpc/schools_request_staff_leave')));
+ }finally{globalThis.document=oldDoc;globalThis.Option=oldOption;globalThis.fetch=oldFetch;}
+});
