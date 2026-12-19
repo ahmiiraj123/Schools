@@ -79,3 +79,7 @@ test('a checkout return is not entitlement, and canonical period gaps or future 
  x.state.paid_through=priorStart;assert.equal(recommendSandboxMembershipReconciliation(x).reason,'paid_period_gap');
  x.state.paid_through=start;x.as_of=end;assert.equal(recommendSandboxMembershipReconciliation(x).reason,'outside_current_pay_period');
 });
+
+test('missing or null canonical input returns a safe review recommendation',()=>{
+ for(const src of [undefined,null,{}])assert.deepEqual(recommendSandboxMembershipReconciliation(src),{action:'manual_review',reason:'invalid_sandbox_binding'});
+});
