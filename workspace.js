@@ -14,6 +14,9 @@ const pickerState={sequence:0,timer:null,offset:0,more:false,rows:[]};
 let platformRequestCount=null, platformCountSequence=0, platformCountTimer=null, platformCountRunning=false;
 function releaseReports(){if(typeof reportCleanup==='function')reportCleanup();reportCleanup=null;}
 const screen=$('screen');
+const triedResultProof=new Set();
+const scannedResultToken=()=>/^#result-proof=([0-9a-f]{64})$/.exec(window.location?.hash??'')?.[1]??null;
+
 function clear(el){el.replaceChildren();el.hidden=true;}
 function authMessage(text){$('auth-message').textContent=text}
 function finishOpening(signedIn){const opening=$('session-opening');if(opening)opening.hidden=true;$('gate').hidden=signedIn;}
@@ -669,6 +672,26 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  try{
  if(name==='Overview'&&studentOnly()){
   const school=state.school.id,user=state.account?.id;
+  const proof=scannedResultToken(),proofAttempt=proof&&[school,user,proof].join('/');
+  if(proofAttempt&&!triedResultProof.has(proofAttempt)){
+   triedResultProof.add(proofAttempt);
+   const checking=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&studentOnly();
+   try{
+    const verified=await rpc('schools_resolve_my_exam_result_card',{p_school_id:school,p_token:proof});
+    if(!checking())return;
+    if(verified&&Array.isArray(verified.subjects)){
+     const {renderOwnVerifiedResult}=await import('./school-result-verifier.mjs?v=1');
+     if(!checking())return;
+     state.screen='Exams';renderNav();
+     screen.innerHTML=title('Verified result','Compare these official published scores with the PDF.')+
+      '<div id="verified-result" class="card"></div>'+button('Back to Exams','Exams');
+     renderOwnVerifiedResult($('verified-result'),verified);
+     try{window.history.replaceState(null,'',window.location.pathname);}catch{}
+     return;
+    }
+    notice='This result could not be opened with this account. Use the student login and the school shown on the verification page.';
+   }catch{if(!checking())return;notice='The result could not be loaded. Reopen the verification link to try again.';}
+  }
   const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===user&&studentOnly();
   const bound=(method,body={})=>{if(!current())throw new ApiError(403);return rpc(method,{...body,p_school_id:school});};
   const loadLearning=async()=>{
@@ -1336,7 +1359,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   };
   screen.innerHTML=title(name,editable?'Manage exam dates and results separately.':teacher?'Enter marks for your assigned subjects and submit them for owner approval.':'See your exam dates and published results.')+
    '<section id="class-exams" class="stack"><p role="status">Loading exams…</p></section>';
-  const {mountSchoolExams}=await import('./school-exams.mjs?v=student-sections-1'),panel=$('class-exams');
+  const {mountSchoolExams}=await import('./school-exams.mjs?v=result-verification-1'),panel=$('class-exams');
   if(active()&&panel)await mountSchoolExams(panel,{active,editable,teacher,owner,student:studentOnly(),schoolName:state.school.name,
    errorText:e=>['22023','55000','23505','40001'].includes(e.code)&&e.serverMessage?e.serverMessage:nameError(e),
    read:(view,limit,offset)=>call('schools_exam_feed',{p_branch_id:branch,p_view:view,p_limit:limit,p_offset:offset}),
@@ -1352,6 +1375,12 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    loadSubjects:async cls=>(await all('school_class_subjects','subject_id,school_subjects(name)',{class_id:cls},'subject_id.asc'))
      .map(r=>({id:r.subject_id,name:r.school_subjects?.name})).filter(r=>r.name).sort((a,b)=>a.name.localeCompare(b.name)),
    loadMarks:(id,limit,offset)=>call('schools_exam_paper_marks',{p_paper_id:id,p_limit:limit,p_offset:offset}),
+   issueProof:studentOnly()?exam=>{if(!studentOnly()||!uuid(exam?.id))throw new ApiError(403);
+    return call('schools_issue_exam_result_card',{p_exam_id:exam.id,p_legacy:exam.legacy===true});
+   }:null,
+   resolveProof:studentOnly()?token=>{if(!studentOnly()||!/^[0-9a-f]{64}$/.test(token??''))throw new ApiError(403);
+    return call('schools_resolve_my_exam_result_card',{p_token:token});
+   }:null,
    loadStudents:cls=>all('school_students','id,display_name',{class_id:cls},'display_name.asc,id.asc')
   });
   return;
@@ -1372,7 +1401,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  name==='Students'?(teacherWorkspace()?rpc('schools_teacher_student_directory',{p_school_id:state.school.id,p_branch_id:state.branch?.id??null,p_limit:51,p_offset:offset}):uuid(admissionStudent)?q('school_students',1,0,{id:admissionStudent}):q('school_students',51,offset)):
  name==='Admissions'?q('school_admissions',51,offset):
  name==='Attendance'?records('school_students',core.school_students,{limit:51,offset,order:'student_number.asc,id.asc'}):
- name==='Timetable'?[]:external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order,...(name==='Learning'?{assignmentView:state.learningView}:{})}):[],
+ (name==='Timetable'||(name==='Fees & finance'&&studentOnly()))?[]:external[name]?records(external[name].table,external[name].columns,{limit:51,offset,order:external[name].order,...(name==='Learning'?{assignmentView:state.learningView}:{})}):[],
  name==='Attendance'?q('school_attendance',2000,0,{day:state.date}):name==='Communications'?records('school_announcement_receipts','announcement_id',{limit:500}):[],
  scheduling?rpc('schools_timetable_teachers',{p_school_id:state.school.id}).catch(()=>null):[],
  null,teacherLearning?rpc('schools_assignment_choices',{p_school_id:state.school.id,p_branch_id:state.branch?.id??null}).catch(()=>null):null
@@ -1727,8 +1756,8 @@ function draw(name,{list,branches,classes,students,subjects,extra,teachers,class
 
  case 'Exams':return (editable&&classes.length&&subjects.length?form('exam','Add exam',classPicker()+subjectPicker()+field('Exam title','text','title','required maxlength="120"')+field('Scheduled (your local time)','datetime-local','when'),'Create draft exam'):'')+
  (rows.length?table(['Exam','Class','Scheduled','Status','Results'],rows.map(r=>[text(r.name),text(lookup(classes,r.class_id)),text(displayDate(r.scheduled_at)),status(r.published?'published':'draft'),'<div class="row"><button type="button" class="quiet" data-results="'+text(r.id)+'">View results</button>'+(editable&&!r.published?'<form data-form="publishExam"><input type="hidden" name="id" value="'+text(r.id)+'"><button type="submit" class="quiet">Publish exam</button><div role="status"></div></form>':'')+'</div>'])):empty('No accessible exams.'))+'<section id="exam-results" class="card" hidden></section>';
- case 'Fees & finance':return '<section id="monthly-fee-report" class="card"><p role="status">Loading monthly fees…</p></section>'+(editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Invoice amount','number','amount','required min="0" step="any"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
- '<h2>All invoices and receipts</h2>'+(rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Actions'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency,r.minor_digits)),text(money(r.paid_minor,r.currency,r.minor_digits)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency,r.minor_digits)),text(money(r.outstanding_minor,r.currency,r.minor_digits)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>'+' <button type="button" class="quiet" data-bank-options="'+text(id)+'">Invoice / payment options</button>']})):empty('No accessible invoices.'))+'<section id="fee-payment-options" class="card" hidden></section><section id="fee-receipts" class="card" hidden></section>';
+ case 'Fees & finance':return '<section id="monthly-fee-report" class="card"><p role="status">Loading monthly fees…</p></section>'+(studentOnly()?'':(editable?directoryFilter('finance'):'')+(editable&&students.length?form('fee','Issue invoice',select('Student','student',collection(students,'display_name'))+field('Invoice label','text','label','required maxlength="100"')+field('Currency (ISO code)','text','currency','required pattern="[A-Za-z]{3}" value="GBP"')+field('Invoice amount','number','amount','required min="0" step="any"')+field('Due date','date','date'),'Issue invoice'):editable?directoryEmpty('finance'):'')+
+ '<h2>All invoices and receipts</h2>'+(rows.length?table(['Invoice','Label','Billed','Net paid','Refunds recorded','Outstanding','Actions'],rows.map(r=>{const id=r.invoice_id??r.id;return[text(r.invoice_reference??id),text(r.label),text(money(r.amount_minor,r.currency,r.minor_digits)),text(money(r.paid_minor,r.currency,r.minor_digits)),r.refunded_minor==null?'—':text(money(r.refunded_minor,r.currency,r.minor_digits)),text(money(r.outstanding_minor,r.currency,r.minor_digits)),'<button type="button" class="quiet" data-receipts="'+text(id)+'">View receipts</button>'+' <button type="button" class="quiet" data-bank-options="'+text(id)+'">Invoice / payment options</button>']})):empty('No accessible invoices.'))+'<section id="fee-payment-options" class="card" hidden></section><section id="fee-receipts" class="card" hidden></section>');
  case 'Library':return (editable?form('title','Add book title',field('Title','text','title','required maxlength="140"')+field('Author','text','author','maxlength="120"')+field('ISBN','text','isbn','maxlength="25"'),'Add title'):'')+
  (rows.length?table(['Title','Author','ISBN','State','Copies and loans'],rows.map(r=>[text(r.title),text(r.author||'—'),text(r.isbn||'—'),status(r.archived?'archived':'in catalogue'),'<button class="quiet" type="button" data-circulation="'+text(r.id)+'">View copies</button>'])):empty('No catalogue entries yet.'))+'<section class="card" id="circulation" hidden></section>';
  case 'Transport':return (editable?form('route','Add route',field('Route name','text','name','required maxlength="120"')+field('Vehicle label','text','vehicle','required maxlength="100"')+field('Capacity','number','capacity','required min="1" step="1"')+field('Existing driver account UUID (optional)','text','driver','maxlength="36"'),'Add route'):'')+(rows.length?table(['Route','Vehicle','Capacity','Stops and allocation'],rows.map(r=>[text(r.name),text(r.vehicle_label),text(r.capacity),'<button class="quiet" type="button" data-route="'+text(r.id)+'">View route</button>'])):empty('No accessible routes.'))+'<section class="card" id="route-detail" hidden></section>';
@@ -2141,7 +2170,7 @@ async function setupMonthlyFeeReport(run,students){
  const key=[school,branch,state.account?.id].join('/');
  if(!monthlyFeeFilters.has(key))monthlyFeeFilters.set(key,{});
  try{
-  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=international-billing-2'),schoolFinanceContext(school)]);
+  const [ui,ctx]=await Promise.all([import('./school-monthly-fees.mjs?v=monthly-fee-dialogs-1'),schoolFinanceContext(school)]);
   if(!active())return;
   const call=(name,body)=>{if(!active())throw new ApiError(403);return rpc(name,{p_school_id:school,...body});};
   const manual=screen.querySelector('form[data-form="fee"] input[name="currency"]');
@@ -2150,8 +2179,19 @@ async function setupMonthlyFeeReport(run,students){
    errorText:e=>e.code==='22023'&&e.serverMessage?e.serverMessage:nameError(e),
    read:(month,status,offset)=>call('schools_monthly_fee_report',{p_branch_id:branch,p_month:month,p_status:status,p_limit:51,p_offset:offset}),
    add:data=>{if(!staff||!can['Fees & finance']())throw new ApiError(403);return call('schools_add_next_month_fee',{...data,p_branch_id:branch});},
-   openInvoice:row=>{if(!active())return;if(!state.cache.list.some(x=>(x.invoice_id??x.id)===row.id))state.cache.list.push(row);
+   readTotal:async()=>{
+    if(!studentOnly()||!active())throw new ApiError(403);
+    const balances=[];
+    for(let offset=0;offset<5000;offset+=250){
+     const page=await records('school_fee_balances','outstanding_minor,currency,minor_digits,id',{school,limit:250,offset,order:'id.asc',allBranches:true});
+     if(!active()||!Array.isArray(page))throw new ApiError(403);
+     balances.push(...page);if(page.length<250)return balances;
+    }
+    throw new ApiError(400);
+   },
+   openInvoice:(row,mode)=>{if(!active())return;if(!state.cache.list.some(x=>(x.invoice_id??x.id)===row.id))state.cache.list.push(row);
     if(staff)void details('receipts',row.id).then(()=>$('fee-receipts')?.scrollIntoView?.({block:'nearest'}));
+    else if(mode)void openBankOptions(row.id,mode);
     else void openBankOptions(row.id).then(()=>$('fee-payment-options')?.scrollIntoView?.({block:'nearest'}));}
   });
  }catch(error){if(active())panel.textContent=nameError(error);}
@@ -2168,17 +2208,17 @@ async function setupClassMonthlyFee(school,classId,panel,active){
   });
  }catch(e){if(active())panel.textContent=nameError(e);}
 }
-async function openBankOptions(id){
+async function openBankOptions(id,mode='combined'){
  if(state.screen!=='Fees & finance'||!uuid(id))return;
  const school=state.school?.id, run=controller(), panel=$('fee-payment-options');
  const invoice=state.cache.list.find(r=>(r.invoice_id??r.id)===id);
  if(!school||!panel||!invoice)return;
  const selection=Symbol();panel._selection=selection;panel.hidden=false;panel.textContent='Checking available payment options…';
- const current=()=>still(run)&&state.school?.id===school&&state.screen==='Fees & finance'&&panel._selection===selection;
+ const current=()=>still(run)&&state.school?.id===school&&state.screen==='Fees & finance'&&panel._selection===selection&&(mode==='combined'||panel.closest('dialog')?.open===true);
  const call=(name,args)=>{if(!current())throw new ApiError(403);return rpc(name,{...args,p_school_id:school})};
  try{
-  const {mountInvoiceDocuments}=await import('./school-billing-documents.mjs?v=bank-import-1');
-  if(current())await mountInvoiceDocuments(panel,{invoiceId:id,call,current});
+  const {mountInvoiceDocuments}=await import('./school-billing-documents.mjs?v=fee-document-dialogs-1');
+  if(current())await mountInvoiceDocuments(panel,{invoiceId:id,call,current,mode});
  }catch{if(current())panel.textContent='Payment options are unavailable. Try refreshing the invoice.';}
 }
 async function loadBankSettings(run){
