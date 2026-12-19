@@ -1,6 +1,19 @@
 const root=document.getElementById('application-portal');
 const cfg=window.SCHOOLS_PILOT??{};
 const authKey='dawn:applicant-session';
+const analyticsSeen=new Set();
+async function signalApplication(kind,event,confirmed=false){
+ try{
+  const page=kind==='admission'?'admissions':kind==='job'?'jobs':null;
+  if(!page||!base||analyticsSeen.has(page+':'+event)||localStorage.getItem('school-website-analytics-choice:dsc')!=='yes')return;
+  const {makeWebsiteEvent}=await import('./school-public-site-insights.mjs?v=1');
+  if(localStorage.getItem('school-website-analytics-choice:dsc')!=='yes')return;
+  const payload=makeWebsiteEvent({slug:'dsc',page,event,consent:true,confirmed});if(!payload)return;
+  analyticsSeen.add(page+':'+event);
+  await fetch(base+'/rest/v1/rpc/schools_record_public_site_event',{method:'POST',cache:'no-store',credentials:'omit',
+   keepalive:true,redirect:'error',headers:{apikey:cfg.key,'content-type':'application/json'},body:JSON.stringify(payload)});
+ }catch{}
+}
 const code=/^[a-f0-9]{64}$/;
 const number=/^(?:ADM|JOB)-[A-F0-9]{16}$/;
 const withTxt=(tag,txt)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;return n;};
@@ -21,6 +34,7 @@ async function call(payload,edge='schools-application-portal'){
 function signedOut(){session='';putSession(null);renderEpoch++;lookup();}
 const stages={submitted:'Submitted',received:'Received',reviewing:'Under review',interview:'Interview',accepted:'Accepted',declined:'Not accepted',closed:'Closed'};
 const report=(x,fromSubmit=false)=>{
+ if(fromSubmit&&x.status==='submitted'&&number.test(x.applicationNumber??''))void signalApplication(x.kind,'application_submit',true);
  const label=stages[x.stage];
  if(!number.test(x.applicationNumber??'')||!label)throw new Error('expired');
  const stage=withTxt('p',label);stage.className='application-stage';
@@ -34,9 +48,11 @@ async function openSession(){
  try{
   const ctx=await call({action:'intake',session});
   if(!active())return;
+  void signalApplication(ctx.kind,'portal_visit');
   if(ctx.applicationNumber){report(await call({action:'status',session}));return;}
   const exit=button('Sign out',signedOut),container=withTxt('div');
   root.replaceChildren(container,exit);
+  container.addEventListener('input',()=>void signalApplication(ctx.kind,'application_start'),{once:true});
   if(ctx.kind==='admission'){
    const [{mountVerifiedAdmissionWizard},opts]=await Promise.all([import('./school-verified-admissions.mjs'),call({action:'options'},'schools-public-admissions')]);
    if(!active())return;
