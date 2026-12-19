@@ -19,7 +19,9 @@ export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,scho
  status.setAttribute('role','status');
  container.append(elt('h2','Staff and leave'),status); root.replaceChildren(container);
  const hr=roles.some(r=>['owner','administrator','hr_manager'].includes(r));
+ const owner=roles.includes('owner');
  const staffRoles=['owner','principal','vice_principal','administrator','receptionist','accountant','hr_manager','teacher','librarian','transport_manager','driver','exam_officer','support_staff','nurse'];
+ const canRequestOwnLeave=!owner&&roles.some(role=>staffRoles.includes(role));
  const query='school_id=eq.'+encodeURIComponent(schoolId);
  const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  if(!uuid.test(schoolId||'') || !uuid.test(userId||'') || !token){status.textContent='Sign in and select a school.';return;}
@@ -32,7 +34,7 @@ export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,scho
  };
  const controls=section(),nav=elt('nav'),dashboard=section('hr-dashboard'),my=section(),directoryPane=section(),review=section();
  nav.className='row hr-navigation';nav.setAttribute('aria-label','Staff and leave views');
- const views=[['my','My Leave',my],...(hr?[['review','Review Requests',review],['directory','Staff Directory',directoryPane]]:[])];
+ const views=[...(!owner?[['my','My Leave',my]]:[]),...(hr?[['review','Review Requests',review],['directory','Staff Directory',directoryPane]]:[])];
  let view=views.some(([key])=>key===initialView)?initialView:(hr?'review':'my');
  const activate=(key)=>{view=key;for(const [id,,pane,tab] of views){pane.hidden=id!==view;tab.setAttribute('aria-pressed',String(id===view));}};
  for(const entry of views){const [id,label,pane]=entry;const tab=action(label,()=>activate(id));entry.push(tab);nav.append(tab);pane.setAttribute('aria-label',label);}
@@ -58,7 +60,8 @@ export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,scho
     const card=section('hr-count card');card.append(elt('strong',String(count)),elt('span',label));dashboard.append(card);
    }
    dashboard.setAttribute('aria-label','Counts for records loaded in this view');
-   my.append(elt('h2','My Leave'));directoryPane.append(elt('h2','Staff Directory'),controls);
+   if(!owner)my.append(elt('h2','My Leave'));
+   directoryPane.append(elt('h2','Staff Directory'),controls);
    review.append(elt('h2','Review Requests'));
    if(hr){
      const form=elt('form');form.append(elt('h3','Set up a staff record'));
@@ -77,7 +80,7 @@ export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,scho
      }
      controls.append(form);
    }
-   if(roles.some(role=>staffRoles.includes(role))){
+   if(canRequestOwnLeave){
      const form=elt('form');form.append(elt('h3','Request leave for yourself'),elt('p','Your request stays pending until an authorised colleague approves it.'));
      const from=field(form,'Start date','input',{required:true,type:'date'}), to=field(form,'End date','input',{required:true,type:'date'}), category=choices(form,'Category',['annual','personal','other']);
      submit(form,'Request leave',async()=>{if(!root.contains(form)||!from.value||!to.value||to.value<from.value)throw new Error('Incorrect date order');const id=await read('rpc/schools_request_staff_leave','POST',{p_school_id:schoolId,p_starts_on:from.value,p_ends_on:to.value,p_category:category.value});if(!uuid.test(id||''))throw new Error('Leave request unconfirmed');if(root.contains(form))await refresh('Leave request submitted for approval.');});
@@ -130,7 +133,8 @@ export async function mountSchoolHr(root, {url,key,token,getToken=()=>token,scho
     for(const el of [state,category,from,to])el.addEventListener('input',draw);
     filter.append(action('Clear filters',()=>{state.value=category.value=from.value=to.value='';draw();}));pane.append(filter,counter,list);draw();
    }
-   requests(my,true);if(hr)requests(review,false);
+   if(!owner)requests(my,true);
+   if(hr)requests(review,false);
  }catch{status.textContent='Staff or leave could not be loaded for this school.';}
  finally{root.removeAttribute('aria-busy');}
 }
