@@ -77,7 +77,7 @@ declare lost_membership boolean:=false;
 begin
  if old.role='teacher' and old.active then
   if tg_op='DELETE' then lost_membership:=true;
-  else lost_membership:=not new.active or new.role is distinct from old.role
+  else lost_membership:=new.active is distinct from true or new.role is distinct from old.role
     or new.user_id is distinct from old.user_id or new.school_id is distinct from old.school_id;
   end if;
   if lost_membership then
