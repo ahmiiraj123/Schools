@@ -64,7 +64,7 @@ export function studentCalendarCells(month,days,today){
  })];
 }
 
-export async function mountStudentAttendanceCalendar(root,{rpc,current=()=>true,errorText=()=> 'Try again.'}){
+export async function mountStudentAttendanceCalendar(root,{rpc,current=()=>true,errorText=()=> 'Try again.',detailsDialog=false}){
  const doc=root.ownerDocument??document;
  const node=(tag,value,cls)=>{const el=doc.createElement(tag);if(value!=null)el.textContent=String(value);if(cls)el.className=cls;return el;};
  const attr=(el,rows)=>{for(const [key,value] of Object.entries(rows))el.setAttribute(key,value);return el;};
@@ -113,8 +113,19 @@ export async function mountStudentAttendanceCalendar(root,{rpc,current=()=>true,
    for(const name of weekdayLabels)heads.append(attr(node('abbr',name.slice(0,3)),{title:name,'aria-label':name}));
    const calendar=attr(node('ol',null,'student-attendance-days'),{role:'list','aria-label':title+' attendance'});
    const detail=attr(node('section',null,'student-attendance-detail'),{'aria-live':'polite','aria-label':'Selected date details'});
-   detail.append(node('h3','Lesson details'),node('p','Select a date above to see which subjects you attended.','muted'));
+   const dialog=detailsDialog?attr(node('dialog',null,'platform-dialog'),{'aria-label':'Lesson attendance details'}):null;
+   const modal=typeof dialog?.showModal==='function';
    let selection=0,selectedButton=null;
+   if(modal){
+    const close=button('Close',()=>dialog.close());
+    dialog.append(close,detail);
+    dialog.addEventListener('close',()=>{
+     selection++;
+     selectedButton?.setAttribute('aria-pressed','false');
+     selectedButton?.focus();
+     selectedButton=null;
+    });
+   }else detail.append(node('h3','Lesson details'),node('p','Select a date above to see which subjects you attended.','muted'));
    const monthTotals=Object.fromEntries(lessonStatuses.map(k=>[k,0]));
    for(const cell of cells)for(const key of lessonStatuses)monthTotals[key]+=countOf(cell?.counts,key);
    const summary=node('div',null,'student-attendance-totals');
@@ -127,7 +138,7 @@ export async function mountStudentAttendanceCalendar(root,{rpc,current=()=>true,
     if(!active()||b.disabled)return;
     if(selectedButton)selectedButton.setAttribute('aria-pressed','false');
     selectedButton=b;b.setAttribute('aria-pressed','true');
-    const seq=++selection,live=()=>active()&&seq===selection;
+    const seq=++selection,live=()=>active()&&seq===selection&&(!modal||dialog.open);
     const heading=node('h3',dayLabel.format(utcDate(cell.date))),stats=node('ul',null,'student-attendance-breakdown');
     const shares=lessonShares(cell.counts);
     for(const p of shares){
@@ -136,7 +147,8 @@ export async function mountStudentAttendanceCalendar(root,{rpc,current=()=>true,
     }
     const rows=node('div',null,'student-attendance-lesson-rows');rows.append(note('Loading lessons…'));
     detail.replaceChildren(heading,...(shares.length?[stats]:[]),rows);
-    detail.scrollIntoView?.({block:"nearest"});
+    if(modal){if(!dialog.open)dialog.showModal();}
+    else detail.scrollIntoView?.({block:"nearest"});
     try{
      const day=await rpc('schools_my_attendance_day',{p_day:cell.date});
      if(!live())return;
@@ -162,6 +174,7 @@ export async function mountStudentAttendanceCalendar(root,{rpc,current=()=>true,
     const item=attr(node('li',null,'student-attendance-day'),{'data-status':shown||cell.status,'aria-label':caption});
     const pick=attr(button('',null),{'aria-label':caption,'aria-pressed':'false'});
     pick.className='student-attendance-tile';
+    if(modal)pick.setAttribute('aria-haspopup','dialog');
     if(cell.date===data.today){item.setAttribute('aria-current','date');pick.setAttribute('aria-current','date');}
     if(cell.status==='future'){item.setAttribute('aria-disabled','true');pick.disabled=true;}
     const background=cell.counts?lessonBackground(cell.counts):model.bg;
@@ -174,7 +187,7 @@ export async function mountStudentAttendanceCalendar(root,{rpc,current=()=>true,
    for(const [key,model] of Object.entries(statuses)){
     const n=node('li',model.label);n.setAttribute('data-mark',key);legend.append(n);
    }
-   body.append(help,...(showTotals?[summary]:[]),heads,calendar,legend,detail);
+   body.append(help,...(showTotals?[summary]:[]),heads,calendar,legend,modal?dialog:detail);
 
   }catch(error){if(active()){message.textContent='Could not load the attendance calendar. '+errorText(error);message.setAttribute('role','alert');body.append(button('Retry',()=>{if(active())void show(target,focus);}));}}
  }
