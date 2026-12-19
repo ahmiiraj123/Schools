@@ -134,3 +134,11 @@ input[type=checkbox]{width:1.1rem;height:1.1rem;flex:none;accent-color:var(--tea
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* Optional analytics preference, discreet and keyboard accessible. */
+.dawn-analytics:empty{display:none}
+.dawn-analytics{padding-block:.75rem;color:#e2edea}
+.dawn-analytics .website-insights-choice{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.dawn-analytics p{flex:1 1 17rem;margin:0;font-size:.87rem;color:inherit}
+.dawn-analytics button{min-height:44px;padding:.45rem .8rem;border:1px solid #9bbeb4;background:#f5fbf8;color:#123c38;border-radius:.65rem;cursor:pointer}
+.dawn-analytics button:focus-visible{outline:2px solid #a0f7d3;outline-offset:2px}

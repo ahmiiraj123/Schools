@@ -24,12 +24,12 @@ for(const route of routes){
  for(const link of routes)a.ok(page.includes('href="./dawn-science-school'+link+'.html"'));
  a.match(page,/href="\.\/app\.html"/);
  a.doesNotMatch(page,/href="(?:tel:|mailto:)/);
- a.equal(page.includes('type="module"'),route==='-admissions'||route==='-jobs');
+ a.equal(page.includes('type="module" src="./dawn-science-school.mjs?'),route==='-admissions'||route==='-jobs');
 }
 const siteFiles=routes.map(route=>readFileSync(new URL('../dawn-science-school'+route+'.html',import.meta.url),'utf8'));
 for(const page of siteFiles){
  a.match(page,/<head>[\s\S]*<title>/);
- a.match(page,/\.\/dawn-science-school\.css\?v=public-visual-2/);
+ a.match(page,/\.\/dawn-science-school\.css\?v=static-insights-1/);
  a.equal((page.match(/<h1>/g)||[]).length,1);
  a.match(page,/class="skip" href="#main"/);
  a.match(page,/<main id="main">/);
