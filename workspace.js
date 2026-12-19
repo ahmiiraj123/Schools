@@ -539,9 +539,14 @@ async function refreshProfileHeader(){
  const current=()=>run===headerPhotoRun&&state.school?.id===school&&state.account?.id===account&&schoolOwnProfileAllowed();
  if(!current())return;
  try{
-  const [ui,photo]=await Promise.all([import('./school-profile-photo.mjs?v=avatar-actions-1'),rpc('schools_my_profile_photo',{p_school_id:school,p_action:'read',p_jpeg_base64:null})]);
+  const [ui,photo]=await Promise.all([import('./school-profile-photo.mjs?v=staff-visibility-1'),rpc('schools_my_profile_photo',{p_school_id:school,p_action:'read',p_jpeg_base64:null})]);
   if(current())ui.paintProfileButton($('my-profile'),photo?.jpeg_base64);
  }catch{}
+}
+async function staffDirectoryPhotoBatch(school,surface,rows,offset,current){
+ if(!current()||state.school?.id!==school)return {photos:new Map(),nextOffset:null};
+ const {loadStaffDirectoryAvatars}=await import('./school-staff-directory-avatars.mjs?v=1');
+ return loadStaffDirectoryAvatars({rpc,schoolId:school,surface,rows,offset,active:()=>current()&&state.school?.id===school});
 }
 function schoolOwnProfileAllowed(){
  const school=state.school?.id;
@@ -557,11 +562,15 @@ async function setupOwnProfilePhoto(wrapper,run){
  if(!current())return;
  const pane=document.createElement('section');wrapper.append(pane);
  try{
-  const ui=await import('./school-profile-photo.mjs?v=avatar-actions-1');
+  const ui=await import('./school-profile-photo.mjs?v=staff-visibility-1');
   if(!current())return;
   const roleLabel=state.members.filter(m=>m.school_id===school&&m.active!==false).map(m=>short(m.role)).join(' · ');
   await ui.mountSchoolProfilePhoto(pane,{current,schoolName:state.school?.name,roleLabel,
    onPhotoChange:photo=>{if(current()){headerPhotoRun++;ui.paintProfileButton($('my-profile'),photo);}},
+   visibility:role(...employees)?{
+    read:()=>{if(!current())throw new ApiError(403);return rpc('schools_my_staff_photo_visibility',{p_school_id:school});},
+    save:(show,confirm)=>{if(!current()||typeof show!=='boolean')throw new ApiError(403);return rpc('schools_my_staff_photo_visibility',{p_school_id:school,p_show:show,p_adult_confirmed:confirm});}
+   }:null,
    call:(action,data=null)=>{if(!current()||!['read','save','remove'].includes(action))throw new ApiError(403);
     return rpc('schools_my_profile_photo',{p_school_id:school,p_action:action,p_jpeg_base64:action==='save'?data:null});}
   });
@@ -945,7 +954,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const id=state.school.id,account=state.account?.id;
   const active=()=>still(run)&&state.school?.id===id&&state.account?.id===account&&state.screen===name&&role('owner');
   const [ui,invite,rows,settings]=await Promise.all([
-   import('./school-staff-access.mjs?v=1'),import('./school-staff-invites.mjs?v=2'),
+   import('./school-staff-access.mjs?v=staff-avatars-1'),import('./school-staff-invites.mjs?v=2'),
    records('school_memberships','user_id,role,active',{school:id,limit:1000,order:'role.asc,user_id.asc',allBranches:true}),
    records('school_settings','currency',{school:id,limit:1,allBranches:true})
   ]);
@@ -959,6 +968,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const validCurrency=typeof currency==='string'&&/^[A-Z]{3}$/.test(currency);
   const errorText=e=>e?.code==='40001'?'The salary changed. Close and reopen the profile before saving.':nameError(e);
   await ui.mountStaffAccess(pane,{active,rows,userId:account,canRemove:claims(state.token)?.aal==='aal2',roleChoices:staffRoleChoices,errorText,
+   loadAvatars:(staff,offset)=>staffDirectoryPhotoBatch(id,'staff_access',staff,offset,active),
    loadNames:()=>{if(!active())throw new ApiError(403);return rpc('schools_staff_onboarding_roster',{p_school_id:id});},
    mountInvite:(node,isCurrent)=>invite.mountStaffInvite(node,{ready,active:isCurrent,send:body=>{
     if(!ready||!active()||!isCurrent())throw new ApiError(403);
@@ -1078,7 +1088,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  if(name==='Teachers'){
   const school=state.school.id,branch=state.branch?.id??null,branchName=state.branch?.name??null,token=state.token;
   const active=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&can.Classes();
-  const mod=await import('./school-teachers.mjs?v=registered-actions-1');if(!active())return;
+  const mod=await import('./school-teachers.mjs?v=staff-avatars-1');if(!active())return;
   screen.innerHTML=title(name,intros[name])+'<div id="teachers-panel" class="stack"></div>'+refreshButtons();
   const accessCall=(method,teacherId,patch={})=>{
    if(!active()||!role('owner')||!uuid(teacherId))throw new ApiError(403);
@@ -1098,7 +1108,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
    const existingMark={key:legacyMarkKey,label:'Mark and publish attendance',description:'Mark and publish attendance for assigned lessons within their usual editing window.',allowed:legacy.can_mark_attendance};
    return {actions:[existingMark,...registered.actions]};
   };
-  await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,errorText:e=>e?.code==='42501'?'Owner verification is required. Verify with your authenticator, then try again.':nameError(e),mountPayRules,actionAccess:role('owner')?{
+  await mod.mountSchoolTeachers($('teachers-panel'),{active,branchName,loadAvatars:(roster,offset)=>staffDirectoryPhotoBatch(school,'teachers',roster,offset,active),errorText:e=>e?.code==='42501'?'Owner verification is required. Verify with your authenticator, then try again.':nameError(e),mountPayRules,actionAccess:role('owner')?{
    read:readActions,
    save:async (id,action,allowed)=>{
     if(!active()||!role('owner')||typeof allowed!=='boolean'||!/^[a-z][a-z0-9_]{1,62}$/.test(action??''))throw new ApiError(403);

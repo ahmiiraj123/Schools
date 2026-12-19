@@ -14,9 +14,9 @@ export function teacherAvatar(value,origin=globalThis.location?.origin){
   return url.origin===origin&&url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
  }catch{return null;}
 }
-function avatar(root,teacher){
+function avatar(root,teacher,shared=null){
  const box=make(root,'span');box.className='teacher-avatar';box.setAttribute('aria-hidden','true');
- const fallback=make(box,'span',teacherInitials(teacher.name)),photo=teacherAvatar(teacher.avatar_url);
+ const fallback=make(box,'span',teacherInitials(teacher.name)),photo=shared||teacherAvatar(teacher.avatar_url);
  if(photo){
   const img=make(box,'img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.hidden=true;
   img.addEventListener('load',()=>{img.hidden=false;fallback.hidden=true;});img.src=photo;
@@ -28,8 +28,8 @@ export const teacherPanelChoices=[
  ['staff_time','Staff time'],['library','Library'],['calendar_progression','Calendar & progression'],
  ['canteen','Canteen'],['transport','Transport'],['payroll','Payroll'],['family_services','Family services'],['staff_leave','Staff & leave']
 ];
-export async function mountSchoolTeachers(root,{call,active,errorText,branchName,panelAccess,actionAccess,mountPayRules}){
- let seq=0,busy=false,teachers=[],teacher=null,classes=[],profileActive=false,focusReturn=null;
+export async function mountSchoolTeachers(root,{call,active,errorText,branchName,panelAccess,actionAccess,mountPayRules,loadAvatars}){
+ let seq=0,busy=false,teachers=[],teacher=null,classes=[],profileActive=false,focusReturn=null,avatarOffset=0,avatarsLoading=false;const photos=new Map();
  const directory=make(root,'section');directory.className='card';
  make(directory,'h2','Teacher directory');
  make(directory,'p',branchName?'Teachers are shared across the school. Class choices are limited to '+branchName+'.':'Choose a teacher to manage their class subjects.');
@@ -43,12 +43,25 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
   report.textContent=filtered.length?filtered.length+' teacher'+(filtered.length===1?'':'s'):'No teachers found.';
   for(const t of filtered){
    const tile=button(grid,null,()=>{if(!busy){focusReturn=tile;void openTeacher(t);}},'teacher-profile-card');
-   avatar(tile,t);make(tile,'strong',t.name);if(!t.active)make(tile,'small','Inactive');
+   avatar(tile,t,photos.get(t.id));make(tile,'strong',t.name);if(!t.active)make(tile,'small','Inactive');
   }
+  if(avatarOffset!==null&&typeof loadAvatars==='function'&&teachers.length){
+   const more=button(grid,avatarsLoading?'Loading profile photos…':'Load more profile photos',()=>void fetchAvatars());more.disabled=avatarsLoading;
+  }
+ }
+ async function fetchAvatars(){
+  if(!active()||avatarsLoading||avatarOffset===null||typeof loadAvatars!=='function')return;
+  avatarsLoading=true;
+  try{
+   const {photos:incoming,nextOffset}=await loadAvatars(teachers,avatarOffset);if(!active())return;
+   for(const [id,src] of incoming)photos.set(id,src);
+   avatarOffset=nextOffset;
+  }catch{avatarOffset=null;}
+  finally{avatarsLoading=false;if(active()&&!directory.hidden)drawDirectory();}
  }
  function backDirectory(){if(busy||!active())return;seq++;main.hidden=true;main.replaceChildren();directory.hidden=false;focusReturn?.focus?.();}
  search.addEventListener('input',drawDirectory);
- try{const result=await call({});if(!active())return;teachers=result.teachers;if(!Array.isArray(teachers))throw Error();drawDirectory();}
+ try{const result=await call({});if(!active())return;teachers=result.teachers;if(!Array.isArray(teachers))throw Error();drawDirectory();if(typeof loadAvatars==='function'&&teachers.length)void fetchAvatars();}
  catch(e){if(active())report.textContent=errorText(e);return;}
  const title=(label,back,action,edit=null,pay=null)=>{
   main.replaceChildren();main.hidden=false;
@@ -56,6 +69,7 @@ export async function mountSchoolTeachers(root,{call,active,errorText,branchName
   button(actions,back,action);
   if(edit)button(actions,'Edit access',edit).setAttribute('aria-haspopup','dialog');
   if(pay)button(actions,'Salary',pay).setAttribute('aria-haspopup','dialog');
+  if(teacher&&photos.has(teacher.id))avatar(main,teacher,photos.get(teacher.id));
   const head=make(main,'h2',label);head.tabIndex=-1;head.focus?.();
  };
  async function openTeacher(t){
