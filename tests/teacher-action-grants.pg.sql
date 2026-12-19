@@ -24,6 +24,7 @@ insert into public.school_memberships values
  ('10000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000004','teacher',true);
 do $$begin
  if has_function_privilege('anon','public.schools_my_teacher_actions(uuid)','EXECUTE')
+  or has_function_privilege('authenticated','schools_private.lock_teacher_action_allowed(uuid,text)','EXECUTE')
   or has_function_privilege('authenticated','schools_private.teacher_action_allowed(uuid,text)','EXECUTE') then raise exception 'Private actions were exposed';end if;
 end$$;
 set role authenticated;
@@ -111,4 +112,13 @@ do $$begin
   or not exists(select from schools_private.teacher_action_grant_audit where source='owner' and action_key='student_leave_decide' and previous_allowed and not new_allowed)
   or not exists(select from schools_private.teacher_action_grant_audit where source='membership_removed' and action_key='create_paper' and previous_allowed and not new_allowed)
  then raise exception 'Wrong audit state changes';end if;
+end$$;
+set test.actor='20000000-0000-0000-0000-000000000001';
+select public.schools_teacher_action_grants('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','create_paper',true);
+set test.actor='20000000-0000-0000-0000-000000000002';
+do $$begin
+ if not schools_private.lock_teacher_action_allowed('10000000-0000-0000-0000-000000000001','create_paper')
+   or schools_private.lock_teacher_action_allowed('10000000-0000-0000-0000-000000000001','student_leave_decide')
+   or schools_private.lock_teacher_action_allowed('10000000-0000-0000-0000-000000000002','create_paper')
+ then raise exception 'Write-side permission mismatched scoped grants';end if;
 end$$;
