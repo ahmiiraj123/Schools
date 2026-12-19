@@ -866,16 +866,25 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   return;
  }
  if(name==='Overview'&&teacherWorkspace()){
-  const school=state.school.id,branch=state.branch?.id??null;
-  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&(state.branch?.id??null)===branch&&teacherWorkspace();
+  const school=state.school.id,branch=state.branch?.id??null,account=state.account?.id;
+  const current=()=>still(run)&&state.screen===name&&state.school?.id===school&&state.account?.id===account&&(state.branch?.id??null)===branch&&teacherWorkspace();
   const [ui]=await Promise.all([import('./school-teacher-overview.mjs?v=charts-1'),state.teacherAccessReady]);if(!current())return;
   screen.innerHTML=title('Overview','Your linked classes and scheduled teaching periods.')+
    (notice?'<p class="note" role="status">'+escapeText(notice)+'</p>':'');
-  const pane=document.createElement('section');pane.className='stack';screen.append(pane);
-  await ui.mountTeacherOverview(pane,{current,schoolId:school,branchId:branch,branchName:state.branch?.name??'',
+  const pane=document.createElement('section'),appointments=document.createElement('section');
+  pane.className=appointments.className='stack';screen.append(pane,appointments);
+  const overviewReady=ui.mountTeacherOverview(pane,{current,schoolId:school,branchId:branch,branchName:state.branch?.name??'',
    panels:[...(state.teacherAccess?.panels??[])],navigate:target=>{if(current())void openPage(target);},errorText:nameError,
    rpc:(route,args)=>{if(!current()||!['schools_attendance_subject_dashboard','schools_attendance_lessons'].includes(route))throw new ApiError(403);return rpc(route,{...args,p_school_id:school});}
   });
+  const appointmentsReady=import('./school-teacher-appointments.mjs?v=1').then(({mountTeacherAppointments})=>{
+   if(!current())return;
+   return mountTeacherAppointments(appointments,{current,call:(view,offset=0)=>{
+    if(!current()||!['upcoming','past'].includes(view)||!Number.isInteger(offset)||offset<0||offset>10000)throw new ApiError(403);
+    return rpc('schools_my_teacher_appointments',{p_school_id:school,p_view:view,p_offset:offset});
+   }});
+  }).catch(()=>{if(current())appointments.textContent='My Appointments could not load. Refresh to try again.';});
+  await Promise.all([overviewReady,appointmentsReady]);
   return;
  }
  if(name==='Overview'&&guardianOnly()){
