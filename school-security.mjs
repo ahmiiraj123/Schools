@@ -1,7 +1,15 @@
+const deviceLabels={iphone:'iPhone',ipad:'iPad',android:'Android',windows:'Windows',mac:'Mac',linux:'Linux',chromeos:'ChromeOS'};
+const browserLabels={edge:'Edge',opera:'Opera',samsung:'Samsung Internet',firefox:'Firefox',chrome:'Chrome',safari:'Safari'};
+const ownLabel=(labels,key)=>typeof key==='string'&&Object.hasOwn(labels,key)?labels[key]:'';
+const activityTime=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+const formatTime=value=>{
+ if(typeof value!=='string')return '';
+ const when=Date.parse(value);return Number.isFinite(when)?activityTime.format(when):'';
+};
 const authenticatorLabels={enabled:'Enabled',not_enabled:'Not set up',unknown:'Status unavailable'};
 
 export function mountSchoolSecurity(root,{
- current,email,authenticator='unknown',canEnroll=false,enroll,signOut
+ current,email,authenticator='unknown',canEnroll=false,enroll,signOut,loadSessions
 }){
  if(!current())return;
  const doc=root.ownerDocument;
@@ -49,5 +57,38 @@ export function mountSchoolSecurity(root,{
   session.append(el('p','Sign out here when you’re finished, especially on a shared device.','muted'));
   action(session,'Sign out of this session',signOut,'Could not sign out. Try again.');
  }
+ const sessions=typeof loadSessions==='function'?card('Sign-in sessions','Your browsers and devices','student-overview-card-schedule'):null;
+ let request=0;
+ async function updateSessions(){
+  if(!current()||!sessions)return;
+  const run=++request,active=()=>current()&&run===request;
+  sessions.setAttribute('aria-live','polite');
+  sessions.replaceChildren(el('p','Loading sign-in sessions…','muted'));
+  try{
+   const value=await loadSessions();
+   if(!active())return;
+   if(!Array.isArray(value?.sessions))throw Error('Missing sessions');
+   const data=value.sessions.filter(row=>row&&typeof row==='object').slice(0,20);
+   if(!data.length){sessions.replaceChildren(el('p','No sign-in sessions to show.','muted'));return;}
+   const list=el('ul','','student-overview-list');
+   for(const item of data){
+    const row=el('li'),device=ownLabel(deviceLabels,item.device),browser=ownLabel(browserLabels,item.browser);
+    row.append(el('strong',[browser,device].filter(Boolean).join(' · ')||'Unknown device or browser'));
+    if(item.current===true)row.append(el('p','Current session','student-overview-chip'));
+    const start=formatTime(item.created_at),refresh=formatTime(item.last_refreshed_at);
+    row.append(el('p',start?'Signed in: '+start:'Sign-in time unavailable','muted'),
+     el('p',refresh?'Last session refresh: '+refresh:'No refresh recorded','muted'));
+    list.append(row);
+   }
+   sessions.replaceChildren(el('p','Device labels are approximate. Session refresh shows when sign-in was renewed, not when this device last used Schools. Times use this device’s time zone.','muted'),list);
+   if(value.has_more===true)sessions.append(el('p','Showing up to 20 sessions, with your current session first.','muted'));
+  }catch{
+   if(active()){
+    sessions.replaceChildren(el('p','Could not load sign-in sessions.','note warn'));
+    action(sessions,'Retry sign-in sessions',updateSessions,'Could not load sign-in sessions.');
+   }
+  }
+ }
  pane.append(grid);root.replaceChildren(stylesheet,pane);
+ return sessions?updateSessions():undefined;
 }
