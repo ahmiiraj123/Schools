@@ -1,4 +1,5 @@
 const credential=/^[a-f0-9]{64}$/;
+const targetPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const numberPattern=/^(?:ADM|JOB)-[A-F0-9]{16}$/;
 const stages={admission:new Set(['submitted','interview','accepted','declined']),job:new Set(['received','reviewing','interview','closed','declined'])};
 const kinds=new Set(Object.keys(stages));
@@ -27,6 +28,13 @@ export function createPortalHandler({origin,enabled=false,rpc,verifyChallenge,se
    try{data=JSON.parse(await new Blob(parts).text());}catch{return reply(400,{error:'invalid_request'});}
    if(!data||Object.getPrototypeOf(data)!==Object.prototype)return reply(400,{error:'invalid_request'});
    if(size>8192&&data.action!=='job-submit')return reply(413,{error:'invalid_request'});
+   if(data.action==='options'){
+    if(!kinds.has(data.kind))return reply(400,{error:'invalid_request'});
+    const targets=await rpc('options',{kind:data.kind});
+    if(!Array.isArray(targets))return reply(503,{error:'unavailable'});
+    return reply(200,{targets:targets.filter(x=>typeof x?.id==='string'&&targetPattern.test(x.id)&&
+     typeof x.label==='string'&&x.label.trim().length>0&&x.label.length<=120).slice(0,100).map(x=>({id:x.id,label:x.label}))});
+   }
    if(['intake','admission-draft','admission-submit','job-submit'].includes(data.action)){
     if(!credential.test(data.session??''))return reply(400,{error:'invalid_request'});
     const input=data.input??{};
@@ -47,7 +55,7 @@ export function createPortalHandler({origin,enabled=false,rpc,verifyChallenge,se
      (begin?num!=='':(!numberPattern.test(num)||!correctKind(kind,num)))||
      typeof data.challenge!=='string'||data.challenge.length<1||data.challenge.length>2048||
      (begin&&!['self','guardian'].includes(data.contactType))||(kind==='job'&&begin&&data.contactType!=='self')||
-     (begin&&typeof data.target!=='string')||(begin&&!/^[0-9a-f-]{36}$/.test(data.target)))
+     (begin&&typeof data.target!=='string')||(begin&&!targetPattern.test(data.target)))
      return reply(400,{error:'invalid_request'});
     if(!await verifyChallenge(data.challenge))return reply(400,{error:'invalid_request'});
     const result=await rpc(begin?'begin':'request-link',{kind,email,applicationNumber:num,contactType:data.contactType,target:data.target});

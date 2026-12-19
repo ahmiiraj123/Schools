@@ -111,6 +111,30 @@ export async function mountSchoolRecruitment(root,{call,current=()=>true,errorTe
    const card=el('article',null,'card stack');
    card.append(el('h3',a.name),el('p',a.email),el('p','Received '+stamp(a.submitted_at),'muted'));
    if(a.message){const message=el('p',a.message);message.style.whiteSpace='pre-wrap';message.style.overflowWrap='anywhere';card.append(message);}
+   if(a.contact_verified===true)card.append(el('p','Email confirmed','muted'));
+   if(a.cv_available===true){
+    const cvStatus=status();
+    const download=button('Download CV (PDF)',async()=>{
+     if(!active(run)||download.disabled)return;
+     download.disabled=true;cvStatus.textContent='Preparing private download…';
+     try{
+      const data=await call('download_cv',{id:a.id});
+      if(!active(run))return;
+      const encoded=data?.pdf_base64;
+      if(typeof encoded!=='string'||encoded.length>2900000)throw Error();
+      const raw=atob(encoded);
+      if(raw.length<12||raw.length>2*1024*1024||raw.slice(0,5)!=='%PDF-')throw Error();
+      // Attachment only. Do not preview this applicant-supplied document in the app.
+      const file=new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'application/octet-stream'});
+      const url=URL.createObjectURL(file);
+      const a=el('a');a.href=url;a.download='Applicant-CV.pdf';a.rel='noopener';doc.body.append(a);
+      try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+      cvStatus.textContent='Download requested.';
+     }catch{if(active(run))cvStatus.textContent='The CV could not be downloaded.';}
+     finally{if(active(run))download.disabled=false;}
+    });
+    card.append(download,cvStatus);
+   }
    const form=el('form',null,'stack'), state=select(Object.entries(reviewStatus),a.status), reviewer=textarea(a.review_notes,1500),
     save=el('button','Save review','quiet'),msg=status();
    save.type='submit';
