@@ -526,12 +526,21 @@ const can={
  'Fees & finance':()=>role(...finance),'School settings':()=>role('owner','administrator'),'Staff access':()=>role('owner'),
  Exams:()=>role(...academics),Timetable:()=>role(...academics),Learning:()=>role(...academics,'teacher'),Communications:()=>role(...managers),Library:()=>role(...librarians),Transport:()=>role(...transporters)
 };
-let headerPhotoRun=0;
+let headerPhotoRun=0,ownPhotoValue=null,profilePhotoTools=null;
+function paintOwnPhotoTargets(){
+ if(!profilePhotoTools)return;
+ profilePhotoTools.paintProfileButton($('my-profile'),ownPhotoValue);
+ for(const node of screen.querySelectorAll?.('[data-own-photo-avatar]')??[]){
+  profilePhotoTools.paintOwnNameAvatar?.(node,ownPhotoValue);
+ }
+}
+function decorateOwnPhoto(node){if(node){node.dataset.ownPhotoAvatar='';profilePhotoTools?.paintOwnNameAvatar?.(node,ownPhotoValue);}}
+
 function wipeHeaderPhoto(){
- headerPhotoRun++;
+ headerPhotoRun++;ownPhotoValue=null;paintOwnPhotoTargets();
  const button=$('my-profile'),image=button?.querySelector?.('[data-school-header-photo]'),fallback=button?.querySelector?.('svg');
  if(image){image.hidden=true;image.removeAttribute('src');}
- if(fallback)fallback.hidden=false;
+ if(fallback)fallback.removeAttribute('hidden');
 }
 async function refreshProfileHeader(){
  wipeHeaderPhoto();
@@ -539,8 +548,8 @@ async function refreshProfileHeader(){
  const current=()=>run===headerPhotoRun&&state.school?.id===school&&state.account?.id===account&&schoolOwnProfileAllowed();
  if(!current())return;
  try{
-  const [ui,photo]=await Promise.all([import('./school-profile-photo.mjs?v=staff-visibility-1'),rpc('schools_my_profile_photo',{p_school_id:school,p_action:'read',p_jpeg_base64:null})]);
-  if(current())ui.paintProfileButton($('my-profile'),photo?.jpeg_base64);
+  const [ui,photo]=await Promise.all([import('./school-profile-photo.mjs?v=avatar-spacing-1'),rpc('schools_my_profile_photo',{p_school_id:school,p_action:'read',p_jpeg_base64:null})]);
+  if(current()){profilePhotoTools=ui;ownPhotoValue=photo?.jpeg_base64;paintOwnPhotoTargets();}
  }catch{}
 }
 async function staffDirectoryPhotoBatch(school,surface,rows,offset,current){
@@ -562,11 +571,11 @@ async function setupOwnProfilePhoto(wrapper,run){
  if(!current())return;
  const pane=document.createElement('section');wrapper.append(pane);
  try{
-  const ui=await import('./school-profile-photo.mjs?v=staff-visibility-1');
+  const ui=await import('./school-profile-photo.mjs?v=avatar-spacing-1');
   if(!current())return;
   const roleLabel=state.members.filter(m=>m.school_id===school&&m.active!==false).map(m=>short(m.role)).join(' · ');
   await ui.mountSchoolProfilePhoto(pane,{current,schoolName:state.school?.name,roleLabel,
-   onPhotoChange:photo=>{if(current()){headerPhotoRun++;ui.paintProfileButton($('my-profile'),photo);}},
+   onPhotoChange:photo=>{if(current()){headerPhotoRun++;profilePhotoTools=ui;ownPhotoValue=photo;paintOwnPhotoTargets();}},
    visibility:role(...employees)?{
     read:()=>{if(!current())throw new ApiError(403);return rpc('schools_my_staff_photo_visibility',{p_school_id:school});},
     save:(show,confirm)=>{if(!current()||typeof show!=='boolean')throw new ApiError(403);return rpc('schools_my_staff_photo_visibility',{p_school_id:school,p_show:show,p_adult_confirmed:confirm});}
@@ -1388,8 +1397,8 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   screen.innerHTML=title('My profile','Manage your personal teacher profile.');
   const wrapper=ownProfileContent();void setupOwnProfilePhoto(wrapper,run);
   const pane=document.createElement('section');pane.className='teacher-my-profile';wrapper.append(pane);
-  const {mountTeacherMyProfile}=await import('./school-teacher-my-profile.mjs?v=professional-1');
-  if(current())await mountTeacherMyProfile(pane,{schoolId,getToken,url:host,key,current});
+  const {mountTeacherMyProfile}=await import('./school-teacher-my-profile.mjs?v=own-avatar-1');
+  if(current())await mountTeacherMyProfile(pane,{schoolId,getToken,url:host,key,current,decorateAvatar:decorateOwnPhoto});
   return;
  }
  if(name==='My profile'&&!role('student')){
@@ -1399,7 +1408,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
  }
  if(['Student details','My profile'].includes(name)){
   const school=state.school.id,branch=state.branch?.id??null,selected=name==='Student details'?state.studentDetail:null;
-  const {mountStudentProfile}=await import('./school-student-profile.mjs?v=student-class-tools-1');
+  const {mountStudentProfile}=await import('./school-student-profile.mjs?v=own-avatar-1');
   if(!still(run))return;
   const current=()=>still(run)&&state.school?.id===school&&(state.branch?.id??null)===branch&&state.screen===name&&(name==='My profile'?role('student'):manageStudentProfiles())&&(!selected||state.studentDetail===selected);
   const call=(method,params={})=>{if(!current())throw new ApiError(403);return rpc(method,{...params,p_school_id:school});};
@@ -1411,7 +1420,7 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   const wrapper=name==='My profile'?ownProfileContent():screen;
   if(name==='My profile')void setupOwnProfilePhoto(wrapper,run);
   const pane=document.createElement('section');pane.className='student-profile';wrapper.append(pane);
-  await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',
+  await mountStudentProfile(pane,{call,current,errorText:nameError,studentId:selected,own:name==='My profile',decorateAvatar:name==='My profile'?decorateOwnPhoto:null,
    onDeleted:name==='Student details'?()=>{if(current()){state.studentDetail=null;void openPage('Students','Student deleted.');}}:null,
    sendGuardian:name==='Student details'&&role('owner')&&cfg.onboardingInvitesReady===true&&cfg.sessionOrigin===window.location?.origin
     ?payload=>{if(!current()||payload.student_id!==selected||!role('owner'))throw new ApiError(403,'not_authorized');
@@ -2779,7 +2788,7 @@ async function openStudentRequests(){
  },{once:true});
  dialog.showModal();
  try{
-  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=student-class-tools-1'),import('./school-student-login-requests.mjs?v=1')]);
+  const [profileModule,loginModule]=await Promise.all([import('./school-student-profile.mjs?v=own-avatar-1'),import('./school-student-login-requests.mjs?v=1')]);
   if(!current())return;
   const call=(method,values)=>{if(!current())throw new ApiError(403);return rpc(method,{...values,p_school_id:school,p_branch_id:branch});};
   const profile=document.createElement('section');profile.className='card student-requests-group';profile.setAttribute('aria-label','Profile changes');
