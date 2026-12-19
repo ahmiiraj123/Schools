@@ -22,6 +22,10 @@ test('renders only safe signed-in account metadata and available actions',async(
   platform:'hidden platform info',session:{access_token:'hidden token'}});
  assert.match(page.copy,/account@example\.invalid/);
  assert.match(page.copy,/Not set up/);
+ const recovery=page.all.find(n=>n.tag==='a');
+ assert.equal(recovery.href,'./account.html');
+ assert.equal(recovery.textContent,'Reset password by email');
+ assert.equal(recovery.handlers.size,0);
  await button(page,'Set up authenticator').click();
  await button(page,'Sign out of this session').click();
  assert.deepEqual(moves,['enroll','sign-out']);
