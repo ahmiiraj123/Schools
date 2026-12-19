@@ -91,7 +91,7 @@ export function renderPublicSchoolSite(root,site){
  if(site.sections.length){
   const container=add(main,'div',{cls:'public-wrap public-section-grid'});
   for(const section of site.sections){
-   const card=add(container,'section',{cls:'public-section'});
+   const card=add(container,'section',{cls:'public-section',attrs:{'data-analytics-section':section.key}});
    add(card,'h2',{text:pages[site.page].sections[section.key]});
    add(card,'p',{text:section.text});
   }
@@ -112,6 +112,15 @@ export async function mountPublicSchoolSite(root,{path,config,fetchFn,signal=glo
  const route=parsePublicSitePath(path);
  const page=await fetchPublicSitePage(route,{config,fetchFn,signal});
  renderPublicSchoolSite(root,page);
+ if(page&&config?.websiteAnalyticsEnabled===true){
+  const {mountPublicSiteInsights}=await import('./school-public-site-insights.mjs?v=1');
+  mountPublicSiteInsights(root,{slug:page.slug,page:page.page,
+   send:payload=>(fetchFn??globalThis.fetch)(host+'/rest/v1/rpc/schools_record_public_site_event',{
+    method:'POST',credentials:'omit',cache:'no-store',redirect:'error',keepalive:true,
+    headers:{apikey:config.key,'content-type':'application/json'},body:JSON.stringify(payload)
+   })
+  });
+ }
 }
 const root=globalThis.document?.getElementById('public-school-site');
 if(root) await mountPublicSchoolSite(root,{path:location.pathname,config:globalThis.SCHOOLS_PILOT});
