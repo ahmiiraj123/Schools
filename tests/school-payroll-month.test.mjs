@@ -1,0 +1,3 @@
+import {payrollMonthBounds,payrollTotals} from '../school-payroll-month.mjs';
+if(payrollMonthBounds('2024-02').ends_on!=='2024-02-29'||payrollMonthBounds('2025-02').ends_on!=='2025-02-28'||payrollMonthBounds('2025-12').next_on!=='2026-01-01'||payrollMonthBounds('2026-00')!==null||payrollMonthBounds('2026-12-05')!==null)throw new Error('Calendar bounds');
+if(payrollTotals([{gross_minor:'100',deductions_minor:'22',net_minor:'78'},{gross_minor:20,deductions_minor:0,net_minor:20}]).net_minor!==98||payrollTotals([{gross_minor:10,deductions_minor:20,net_minor:0}])!==null||payrollTotals([{gross_minor:null,deductions_minor:0,net_minor:0}])!==null)throw new Error('Totals validation');
