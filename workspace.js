@@ -873,12 +873,12 @@ async function openPage(name,notice='',admissionStudent=null,classId=null,planne
   pane.append(controls,enquiries);
   const review=async()=>{
    const staged=cfg.stagedAdmissionReview,origin=window.location?.origin;
-   if(staged?.enabled!==true||staged.origin!==origin||!origin||origin==='https://schools-workspace-live.pages.dev'||state.branch)return;
+   if(staged?.enabled!==true||staged.origin!==origin||staged.apiOrigin!==host||!origin||origin==='https://schools-workspace-live.pages.dev'||state.branch)return;
    try{
     const [{stagedAdmissionReview},{mountVerifiedAdmissionsReview}]=await Promise.all([
      import('./school-application-staging-review.mjs?v=1'),import('./school-verified-admissions.mjs?v=2')]);
     const reviewCurrent=()=>current()&&!state.branch;
-    const call=stagedAdmissionReview({config:staged,origin,school,ownerOrAdmin:role('owner','administrator'),
+    const call=stagedAdmissionReview({config:staged,origin,apiOrigin:host,school,ownerOrAdmin:role('owner','administrator'),
      branch:state.branch,current:reviewCurrent,call:params=>rpc('schools_verified_admissions_review',params)});
     if(!call)return;
     const verified=document.createElement('section');pane.append(verified);

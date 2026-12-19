@@ -4,17 +4,18 @@ import {stagedAdmissionReview} from '../school-application-staging-review.mjs';
 import {runSyntheticReceipt} from '../scripts/school-application-synthetic-receipts.mjs';
 
 const origin='https://stage.example.test';
-const config={enabled:true,origin};
+const apiOrigin='https://synthetic.supabase.co';
+const config={enabled:true,origin,apiOrigin};
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [school,portalId,leaseId]=[1,2,3].map(id);
 
 test('staff entry exists only in an explicitly matched staging school-wide Owner or Admin view',async()=>{
- for(const extra of [{config:null},{origin:'https://schools-workspace-live.pages.dev'},{ownerOrAdmin:false},{branch:id(4)},{current:()=>false}]){
-  assert.equal(stagedAdmissionReview({config,origin,school,ownerOrAdmin:true,current:()=>true,call:()=>{throw Error('must not read');},...extra}),null);
+ for(const extra of [{config:null},{origin:'https://schools-workspace-live.pages.dev'},{ownerOrAdmin:false},{branch:id(4)},{current:()=>false},{apiOrigin:'https://rjtqpzdybheyvbobelml.supabase.co',config:{...config,apiOrigin:'https://rjtqpzdybheyvbobelml.supabase.co'}}]){
+  assert.equal(stagedAdmissionReview({config,origin,apiOrigin,school,ownerOrAdmin:true,current:()=>true,call:()=>{throw Error('must not read');},...extra}),null);
  }
  let current=true;
  const requests=[];
- const call=stagedAdmissionReview({config,origin,school,ownerOrAdmin:true,current:()=>current,call:params=>requests.push(params)});
+ const call=stagedAdmissionReview({config,origin,apiOrigin,school,ownerOrAdmin:true,current:()=>current,call:params=>requests.push(params)});
  call({p_action:'list',p_offset:0,p_school_id:id(8)});
  assert.deepEqual(requests,[{p_action:'list',p_offset:0,p_school_id:school}]);
  assert.throws(()=>call({p_action:'hire'}));
@@ -62,7 +63,7 @@ test('real workspace admissions entry keeps legacy review and calls new RPC only
  const end=source.indexOf(" if(name==='Recruitment'",start);
  assert.ok(start>=0&&end>start,'The actual workspace admissions entry must be exercised');
  const entry=source.slice(start,end).replaceAll(/import\('\.\/([^']+)'\)/g,"fixtureImport('$1')");
- const compile=new Function('name','role','state','run','still','fixtureImport','screen','title','document','cfg','window','rpc','ApiError',
+ const compile=new Function('name','role','state','run','still','fixtureImport','screen','title','document','cfg','window','rpc','ApiError','host',
   'return (async()=>{'+entry+'})();');
  const requests=[];
  let mounted=null;
@@ -73,16 +74,19 @@ test('real workspace admissions entry keeps legacy review and calls new RPC only
   'school-verified-admissions.mjs?v=2':{mountVerifiedAdmissionsReview:async(_,opts)=>{mounted=opts;await opts.call({p_action:'list',p_offset:0});}},
  };
  const element=()=>({append(){},innerHTML:''});
- const run=async({site=origin,flag=config,branch=null,hasRole=true}={})=>{
+ const run=async({site=origin,flag=config,branch=null,hasRole=true,service=apiOrigin}={})=>{
   const state={school:{id:school},account:{id:'fixture-admin'},screen:'Online admissions enquiries',branch};
   await compile(state.screen,()=>hasRole,state,{},()=>true,p=>fixtures[p],element(),()=>'enquiries',
-   {createElement:element},{stagedAdmissionReview:flag},{location:{origin:site}},(...args)=>requests.push(args),Error);
+   {createElement:element},{stagedAdmissionReview:flag},{location:{origin:site}},(...args)=>requests.push(args),Error,service);
   return state;
  };
  await run({flag:null});
  assert.deepEqual(requests.splice(0).map(x=>x[0]).sort(),['schools_public_admissions_schedule','schools_review_public_admissions']);
  assert.equal(mounted,null);
  await run({site:'https://schools-workspace-live.pages.dev',flag:{enabled:true,origin:'https://schools-workspace-live.pages.dev'}});
+ assert.equal(requests.splice(0).some(x=>x[0]==='schools_verified_admissions_review'),false);
+ const prod='https://rjtqpzdybheyvbobelml.supabase.co';
+ await run({service:prod,flag:{...config,apiOrigin:prod}});
  assert.equal(requests.splice(0).some(x=>x[0]==='schools_verified_admissions_review'),false);
  await run({branch:{id:id(5)}});
  assert.equal(requests.splice(0).some(x=>x[0]==='schools_verified_admissions_review'),false);
