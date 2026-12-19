@@ -178,6 +178,7 @@
 @media screen and (max-width: 720px) {
   html:has(#sidebar.open:not([hidden])) { overflow: hidden; }
   .shell #sidebar.side {
+    z-index: 5;
     inline-size: min(320px, calc(100vw - 48px));
     padding: max(1rem, env(safe-area-inset-top)) 1rem max(1.25rem, env(safe-area-inset-bottom));
     padding-inline-start: max(1rem, env(safe-area-inset-left));
@@ -189,7 +190,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 3;
+    z-index: 4;
     background: #09152b80;
     touch-action: none;
   }

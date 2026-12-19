@@ -108,7 +108,7 @@ test('workspace roles stay within device width; table scroll and mobile targets 
     }
     if(role==='owner'){
       const edge=await page.locator('#sidebar').boundingBox();
-      await page.touchscreen.tap((edge.width+width)/2,190);
+      await page.touchscreen.tap((edge.width+width)/2,25);
       assert.equal(await page.locator('#open-nav').getAttribute('aria-expanded'),'false','Outside tap closes the drawer');
       assert.equal(await page.locator('html').getAttribute('data-screen-tapped'),null,'Outside tap does not activate the page behind');
       assert.equal(await page.locator('#open-nav').evaluate(b=>document.activeElement===b),true);
