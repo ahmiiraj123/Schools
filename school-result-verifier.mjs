@@ -5,18 +5,25 @@ export function resultToken(fragment){
  return /^#result-proof=([0-9a-f]{64})$/.exec(fragment)?.[1]??null;
 }
 export function privateResultProofLink(token){return opaque.test(token??'')?'/app#result-proof='+token:null;}
+export function resultReleaseLabel(value){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value??''))return 'Not available';
+ const date=new Date(value+'T00:00:00Z');
+ if(!Number.isFinite(+date)||date.toISOString().slice(0,10)!==value)return 'Not available';
+ return new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}).format(date);
+}
 export function publicResultProof(value,now=Date.now()){
  if(value?.verified!==true)return null;
  const school=safeText(value.school_name),exam=safeText(value.exam_name),reference=safeText(value.reference),issuedAt=safeText(value.issued_at);
  if(!school||!exam||!reference||!Number.isFinite(Date.parse(issuedAt)))return null;
  const proof={school,exam,reference,issuedAt};
+ if(typeof value.result_released_on==='string'&&resultReleaseLabel(value.result_released_on)!=='Not available')proof.resultReleasedOn=value.result_released_on;
  const until=safeText(value.marks_shared_until),ends=Date.parse(until),checked=typeof now==='string'?Date.parse(now):Number(now);
- if(Number.isFinite(ends)&&Number.isFinite(checked)&&ends>checked&&Array.isArray(value.subjects)){
+ if((value.marks_access==='link'||Number.isFinite(ends)&&Number.isFinite(checked)&&ends>checked)&&Array.isArray(value.subjects)){
   const subjects=value.subjects.slice(0,200).flatMap(row=>{
    const raw=row?.score_percent,n=Number(raw),subject=safeText(row?.subject);
    return subject&&(typeof raw==='number'||typeof raw==='string'&&raw.trim()!=='')&&Number.isFinite(n)&&n>=0&&n<=100?[{subject,score_percent:n}]:[];
   });
-  if(subjects.length){proof.subjects=subjects;proof.marksSharedUntil=until;}
+  if(subjects.length){proof.subjects=subjects;if(value.marks_access!=='link')proof.marksSharedUntil=until;}
  }
  return proof;
 }
@@ -54,7 +61,7 @@ export async function mountPublicResultVerifier(root,{token,verify}){
    const data=publicResultProof(await verify(token));
    if(!data){root.replaceChildren(el('h2','Result card could not be verified'),el('p','The link may be incorrect, or the result may have changed. Ask for a fresh copy from Schools.'));return;}
    const heading=el('h2','Official result card'),tag=el('p','VERIFIED','proof-badge'),details=el('dl','','proof-details');
-   for(const [label,value] of [['School',data.school],['Exam',data.exam],['Reference',data.reference],['Issued',new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(data.issuedAt))]]){
+   for(const [label,value] of [['School',data.school],['Exam',data.exam],['Reference',data.reference],['Result released',resultReleaseLabel(data.resultReleasedOn)]]){
     const line=el('div');line.append(el('dt',label),el('dd',value));details.append(line);
    }
    if(data.subjects){

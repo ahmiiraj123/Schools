@@ -37,7 +37,7 @@ export async function loadStudentExamSchedules(read,now){
  const [h,r]=await Promise.all([all('history'),all('results')]);
  return partitionStudentExams(h,r,now);
 }
-export function studentResultMarkup(exam,card){
+export function studentResultMarkup(exam,card,downloadControls=null){
  const rows=Array.isArray(card?.rows)?card.rows:[];
  const graded=rows.filter(r=>r.score!=null&&String(r.score).trim()!==''&&Number.isFinite(Number(r.score)));
  const avg=graded.length?Math.round(graded.reduce((sum,r)=>sum+Number(r.score),0)/graded.length*10)/10:null;
@@ -46,7 +46,7 @@ export function studentResultMarkup(exam,card){
  '<div class="student-exam-result-body"><h4>Released subjects</h4>'+
  (rows.length?'<ul class="student-exam-result-subjects">'+rows.map(r=>'<li><strong>'+esc(r.subject)+'</strong><span>'+
   (graded.includes(r)?esc(r.score)+'%':'Not graded')+'</span><span class="student-exam-remark" data-tone="'+(r.remark==='Pass'?'good':r.remark==='Fail'?'bad':'neutral')+'">'+esc(r.remark==='Not set'?'—':r.remark)+'</span></li>').join('')+'</ul>':'<p>No released marks to show.</p>')+
- (graded.length?'<button type="button" class="action" data-exam-action="download-card" data-id="'+esc(exam.id)+'">Download result card</button>':'')+'</div></article>';
+ (graded.length?(downloadControls??'<button type="button" class="action" data-exam-action="download-card" data-id="'+esc(exam.id)+'">Download result card</button>'):'')+'</div></article>';
 }
 export function ensureStudentExamStyle(doc){
  if(!doc?.head||doc.head.querySelector('link[data-school-student-exams]'))return;
