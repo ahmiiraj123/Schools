@@ -1,3 +1,4 @@
+import {payrollMonthBounds,payrollTotals,payrollMonthLabel} from './school-payroll-month.mjs?v=1';
 export function payrollRuleGross(rateMinor,completedUnits,max=1000000000000) {
  const raw=String(completedUnits??'').trim();
  if(!/^\d{1,8}$/.test(raw)||!Number.isSafeInteger(Number(rateMinor))||Number(rateMinor)<=0)return null;
@@ -91,23 +92,31 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
    }
    list.append(counts,el('p','Counts reflect the latest '+runs.length+' loaded periods.'));
   }
-  if(canPrepare)list.append(form([['start','Period start','date'],['end','Period end (inclusive)','date'],['currency','Currency code','text',null,'GBP']],
-   'Open payroll period',v=>rpc('schools_open_payroll',{p_school_id:schoolId,p_starts_on:v.start,p_ends_on:v.end,p_currency:v.currency.trim().toUpperCase()})));
+  if(canPrepare)list.append(form([['month','Payroll month','month'],['currency','Currency code','text',null,'GBP']],
+   'Create monthly draft',v=>{
+    const range=payrollMonthBounds(v.month);if(!range)throw Error('Invalid payroll month');
+    return rpc('schools_open_payroll',{p_school_id:schoolId,p_starts_on:range.starts_on,p_ends_on:range.ends_on,p_currency:v.currency.trim().toUpperCase()});
+   }));
   if(!runs.length)list.append(el('p',canPrepare?'No payroll periods.':'No approved payslips.'));
   for(const r of runs){
    const panel=el('details'),summary=el('summary'),detail=el('div');
    panel.className='payroll-run';summary.className='payroll-run-summary';detail.className='stack payroll-run-detail';
-   const title=el('strong',r.starts_on+' to '+r.ends_on),badge=el('span',r.status==='draft'?'Draft':String(r.status??'').replaceAll('_',' '));
+   const month=String(r.starts_on??'').slice(0,7),bounds=payrollMonthBounds(month);
+   const heading=bounds?.starts_on===r.starts_on&&bounds.ends_on===r.ends_on?payrollMonthLabel(month):r.starts_on+' to '+r.ends_on;
+   const title=el('strong',heading),badge=el('span',r.status==='draft'?'Draft':String(r.status??'').replaceAll('_',' '));
    badge.className=r.status==='draft'?'payroll-run-badge draft':'payroll-run-badge';
    const currency=el('small',r.currency);summary.append(title,currency,badge);panel.append(summary,detail);list.append(panel);
    panel.addEventListener('toggle',async()=>{
     if(!panel.open)return;
     detail.replaceChildren(el('p','Loading…'));
     try{
-     const rows=await api(base+'school_payroll_lines?'+scope+'&run_id=eq.'+encode(r.id)+'&order=employee_name.asc&limit=100');
+     const rows=await api(base+'school_payroll_lines?'+scope+'&run_id=eq.'+encode(r.id)+'&order=employee_name.asc&limit=101');
      detail.replaceChildren();
      if(!rows.length)detail.append(el('p','No payroll lines.'));
-     for(const row of rows)detail.append(el('p',row.employee_name+' · Gross '+money(row.gross_minor,r.currency)+' · Deductions '+money(row.deductions_minor,r.currency)+' · Net '+money(row.net_minor,r.currency)));
+     const totals=rows.length<=100?payrollTotals(rows):null;
+     if(totals){const metrics=el('div');metrics.className='payroll-run-metrics';for(const [label,key] of [['Gross','gross_minor'],['Deductions','deductions_minor'],['Net','net_minor']]){const card=el('div');card.className='payroll-run-metric';card.append(el('strong',money(totals[key],r.currency)),el('span',label));metrics.append(card);}detail.append(metrics);}
+     else if(rows.length)detail.append(el('p','Full run totals are unavailable for this list.'));
+     for(const row of rows.slice(0,100))detail.append(el('p',row.employee_name+' · Gross '+money(row.gross_minor,r.currency)+' · Deductions '+money(row.deductions_minor,r.currency)+' · Net '+money(row.net_minor,r.currency)));
      if(r.status==='draft'&&canPrepare){
       const options=await rpc('schools_payroll_staff_options',{p_school_id:schoolId,p_query:''});
       if(options.length){
@@ -118,7 +127,8 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
       }
       else detail.append(el('p','Add staff to the HR directory before preparing payroll.'));
      }
-     if(r.status==='draft'&&canApprove&&rows.length){
+     if(r.status==='draft'&&canApprove&&rows.length>100)detail.append(el('p','Approval is unavailable here because this page does not show all lines.'));
+     if(r.status==='draft'&&canApprove&&rows.length&&rows.length<=100){
       detail.append(form([['confirm','Type APPROVE to freeze the period','text']],'Approve and freeze payroll',v=>{
        if(v.confirm!=='APPROVE')throw Error('Confirmation required');
        return rpc('schools_approve_payroll',{p_school_id:schoolId,p_run_id:r.id});
@@ -130,8 +140,9 @@ export async function mountPayroll(root,{api,rpc,schoolId,canPrepare=false,canAp
   view.replaceChildren(list);
  }
  async function loadRuns(){
-  try{await refresh();runsLoaded=true;state.textContent='';}
+  try{await refresh();state.textContent='';}
   catch{state.textContent='Could not load payroll for this school.';}
  }
  await loadRuns();
 }
+

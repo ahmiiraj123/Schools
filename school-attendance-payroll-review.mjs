@@ -1,11 +1,10 @@
+import {payrollMonthBounds,payrollTotals,payrollMonthLabel} from './school-payroll-month.mjs?v=1';
 const UUID=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const bases={monthly:'Monthly',per_day:'Per day',per_hour:'Per hour',per_period:'Per period'};
 const num=v=>(typeof v==='number'||typeof v==='string'&&/^\d+$/.test(v))&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
 export function attendancePayrollMonth(month,currentMonth){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'1900-01'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(currentMonth)||month>=currentMonth)return null;
- const [year,m]=month.split('-').map(Number);
- const next=new Date(Date.UTC(year,m,1)),last=new Date(+next-86400000);
- return {starts_on:month+'-01',ends_on:last.toISOString().slice(0,10),next_on:next.toISOString().slice(0,10)};
+ return payrollMonthBounds(month);
 }
 export function attendancePayrollReady(result,scope,currentMonth){
  const range=attendancePayrollMonth(scope.month,currentMonth);
@@ -48,7 +47,7 @@ export async function mountAttendancePayrollReview(root,{
   selector=e('section','','card stack'),people=e('div','','attendance-payroll-people'),resultBox=e('section','','stack attendance-payroll-result');
  panel.append(header,selector,live,resultBox);root.replaceChildren(panel);
  const current=()=>active()&&root.isConnected!==false&&root.contains(panel);
- let roster=[],selected=new Set(),version=0,pending=false,building=false,ticket=null,receipt=null;
+ let roster=[],selected=new Set(),version=0,previewDelay=null,pending=false,building=false,ticket=null,receipt=null;
  const month=e('input');month.type='month';month.required=true;
  const today=()=>monthAt(now(),timeZone);
  month.value=month.max=previous(today());month.min='1900-01';
@@ -74,8 +73,10 @@ export async function mountAttendancePayrollReview(root,{
   for(const n of people.querySelectorAll('input'))n.disabled=building;
  }
  function invalidate(){
+  clearTimeout(previewDelay);
   version++;pending=false;ticket=null;receipt=null;check.checked=false;
   resultBox.replaceChildren();live.textContent='';locks();
+  if(current()&&!ask.disabled)previewDelay=setTimeout(()=>void runPreview(),350);
  }
  month.addEventListener('input',invalidate);month.addEventListener('change',locks);check.addEventListener('input',locks);
  function drawRoster(){
@@ -92,8 +93,16 @@ export async function mountAttendancePayrollReview(root,{
  }
  function display(data,scope){
   const lines=Array.isArray(data?.lines)?data.lines:[],known=new Map(roster.map(r=>[r.id,r.name])),section=e('section','','card stack'),heading=e('div','','attendance-payroll-preview-heading');
-  heading.append(e('h3','Month review'),e('p',String(data?.starts_on||scope.month)+' to '+String(data?.ends_on||scope.month)+' · '+currency,'muted'));section.append(heading);
+  heading.append(e('h3','Month review'),e('p',(payrollMonthLabel(scope.month)??scope.month)+' · '+currency,'muted'));section.append(heading);
   const cash=value=>num(value)===null?'Not available':new Intl.NumberFormat(undefined,{style:'currency',currency,minimumFractionDigits:minorDigits,maximumFractionDigits:minorDigits}).format(Number(value)/10**minorDigits);
+  const totals=attendancePayrollReady(data,scope,today())?payrollTotals(lines):null;
+  if(totals){
+   const group=e('dl','','attendance-payroll-numbers');
+   for(const [label,key] of [['Gross','gross_minor'],['Deductions','deductions_minor'],['Net','net_minor']]){
+    const item=e('div');item.append(e('dt',label),e('dd',cash(totals[key])));group.append(item);
+   }
+   section.append(e('h4','Selected employee totals · preview only'),group);
+  }
   for(const x of lines.filter(row=>scope.employee_ids.includes(row?.employee_id))){
    const row=e('article','','attendance-payroll-entry'),top=e('header');
    top.append(e('strong',typeof x.display_name==='string'?x.display_name:known.get(x.employee_id)||'Employee'),e('span',(bases[x.basis]||'Salary basis unavailable')+' · '+cash(x.rate_minor),'muted'));row.append(top);
@@ -115,6 +124,7 @@ export async function mountAttendancePayrollReview(root,{
   resultBox.replaceChildren(section);locks();
  }
  async function runPreview(){
+  clearTimeout(previewDelay);
   if(!current()||pending||building||!attendancePayrollMonth(month.value,today())||!selected.size||selected.size>100)return;
   const seq=++version,scope=picked(),sig=snapshot(scope);pending=true;ticket=null;receipt=null;check.checked=false;
   resultBox.replaceChildren();live.textContent='Checking the full month of attendance…';locks();
@@ -155,3 +165,4 @@ export async function mountAttendancePayrollReview(root,{
  }
  locks();await rosterFetch();
 }
+
