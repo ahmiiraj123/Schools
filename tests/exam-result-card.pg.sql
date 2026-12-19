@@ -25,6 +25,7 @@ language sql stable security definer as $$
 $$;
 
 \ir ../supabase/migrations/20261219001500_schools_exam_result_cards.sql
+\ir ../supabase/migrations/20261219004500_schools_result_card_direct_sharing.sql
 
 insert into public.schools values
  ('10000000-0000-0000-0000-000000000001','Alpha Synthetic School','active'),
@@ -106,10 +107,36 @@ begin
 end
 $$;
 reset role;
+set role authenticated;
+set request.jwt.claim.sub='30000000-0000-0000-0000-000000000001';
+do $$declare shared jsonb;begin
+ shared:=public.schools_issue_shared_exam_result_card('10000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001');
+ if shared->>'marks_shared_until' is null then raise exception 'No expiry';end if;
+ perform set_config('test.shared_card',shared->>'token',false);
+ perform set_config('test.expiring_card',public.schools_issue_shared_exam_result_card('10000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001')->>'token',false);
+end$$;
+reset role;
+update schools_private.exam_result_card_issues set issued_at=statement_timestamp()-interval '32 days',marks_shared_until=statement_timestamp()-interval '2 days'
+ where token_hash=extensions.digest(current_setting('test.expiring_card'),'sha256');
+set role anon;
+reset request.jwt.claim.sub;
+do $$declare v jsonb;begin
+ v:=public.schools_verify_exam_result_card(current_setting('test.shared_card'));
+ if v->'subjects' is distinct from '[{"subject":"Mathematics","score_percent":83}]'::jsonb
+  or (select count(*) from jsonb_object_keys(v))<>7 or v ?| array['student_name','student_id','student_number','passing_percentage']
+  then raise exception 'Direct share reveals wrong data: %',v;end if;
+ if public.schools_verify_exam_result_card(current_setting('test.expiring_card')) ? 'subjects' or
+  public.schools_verify_exam_result_card(current_setting('test.result_card_token')) ? 'subjects'
+  then raise exception 'Expired or private card revealed scores';end if;
+ if has_function_privilege(current_user,'public.schools_issue_shared_exam_result_card(uuid,uuid,boolean)','EXECUTE')
+  then raise exception 'Anonymous share issuance';end if;
+end$$;
+reset role;
 update public.school_exam_results set score_percent=84
  where exam_id='70000000-0000-0000-0000-000000000001' and student_id='20000000-0000-0000-0000-000000000001';
 do $$begin
- if public.schools_verify_exam_result_card(current_setting('test.result_card_token'))<>'{"verified":false}'::jsonb then raise exception 'Corrected score did not invalidate the copied card';end if;
+ if public.schools_verify_exam_result_card(current_setting('test.result_card_token'))<>'{"verified":false}'::jsonb or
+ public.schools_verify_exam_result_card(current_setting('test.shared_card'))<>'{"verified":false}'::jsonb then raise exception 'Corrected score did not invalidate the copied card';end if;
 end$$;
 set role authenticated;
 set request.jwt.claim.sub='30000000-0000-0000-0000-000000000001';
